@@ -66,6 +66,16 @@ Rust extensions migrate their NumPy/PyO3 dependencies together as described in
 The `half` crate is a dev-only differential
 oracle for Eunomia's native reduced-precision conversion tests.
 
+## Feature flags
+
+The default configuration enables `std` and `derive`. The `derive` feature
+exports the `Pod` and `Zeroable` derive macros; the native marker traits and
+byte-layout operations remain available without it. A consumer that disables
+default features and uses either derive macro must explicitly enable
+`features = ["derive"]` on its Eunomia dependency. The selected Eunomia
+release or Git revision must advertise that feature before Cargo can resolve
+the dependency.
+
 ## Provenance
 
 The core numeric vocabulary migrated from `hermes-numeric` (which declared

@@ -36,6 +36,10 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
 criterion = "0.5"
 
+[[test]]
+name = "layout_derive"
+required-features = ["derive"]
+
 # Reduced-precision conversion throughput: F16C-accelerated bulk paths vs the
 # scalar kernel, and the SIMD packed-unpack dispatch. Baselines gate regressions.
 [[bench]]

@@ -12,6 +12,10 @@ All notable changes to Eunomia are documented here.
 
 ### Breaking
 
+- [major] `--no-default-features` no longer exports the `Pod` and `Zeroable`
+  derive macros. The native marker traits and byte-layout operations remain
+  available, and the default configuration retains both derives through the
+  `derive` feature.
 - [major] `Complex<T>` is a `NumericElement` only for
   `T: RealElement + Neg<Output = T>`. `Complex<Complex<T>>` is no longer a
   `NumericElement`: its `min_scalar` and `max_scalar` returned the second
@@ -21,6 +25,9 @@ All notable changes to Eunomia are documented here.
 
 ### Migration
 
+- Consumers that set `default-features = false` and use `#[derive(Pod)]` or
+  `#[derive(Zeroable)]` add `features = ["derive"]` to their Eunomia dependency
+  after selecting a release or Git revision that advertises the feature.
 - Use a real component, such as `Complex<f64>`, where `Complex<Complex<f64>>`
   was spelled; a pair of complex values is a `[Complex<f64>; 2]` or a domain
   type.

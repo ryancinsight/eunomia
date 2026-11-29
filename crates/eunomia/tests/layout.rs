@@ -5,7 +5,26 @@ use eunomia::layout::{
     bytes_of, bytes_of_mut, cast_slice, cast_slice_mut, from_bytes, pod_read_unaligned,
     try_cast_slice, try_cast_vec, try_from_bytes, try_pod_read_unaligned, PodCastError,
 };
-use eunomia::{Bf16, Complex32, Zeroable, F16};
+use eunomia::{Bf16, Complex32, Pod, Zeroable, F16};
+
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct NativeIndex(u32);
+
+// SAFETY: `NativeIndex` is transparent over `u32`, whose all-zero bit pattern
+// is valid.
+unsafe impl Zeroable for NativeIndex {}
+// SAFETY: the transparent `u32` representation has no padding or invalid bit
+// patterns, and `NativeIndex` is `Copy + 'static`.
+unsafe impl Pod for NativeIndex {}
+
+#[test]
+fn native_markers_support_user_types_without_derive_macros() {
+    assert_eq!(NativeIndex::zeroed(), NativeIndex(0));
+
+    let values = [NativeIndex(7), NativeIndex(11)];
+    assert_eq!(cast_slice::<NativeIndex, u32>(&values), &[7, 11]);
+}
 
 #[test]
 fn zeroed_is_all_zero_bytes() {
