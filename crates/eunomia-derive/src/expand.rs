@@ -79,22 +79,22 @@ fn expand_marker_impl(input: &DeriveInput, marker: Marker) -> Result<proc_macro2
     let ident = &input.ident;
     let (_, type_generics, _) = input.generics.split_for_impl();
 
-    let layout_assertion = layout_assertion(input, &field_types);
     let expansion = match marker {
         Marker::Zeroable => quote! {
-            #layout_assertion
-
             // SAFETY: the derive requires a stable C/transparent representation;
             // every field proves all-zero validity through the generated bounds.
             unsafe impl #impl_generics ::eunomia::Zeroable for #ident #type_generics #where_clause {}
         },
-        Marker::Pod => quote! {
-            #layout_assertion
+        Marker::Pod => {
+            let layout_assertion = pod_layout_assertion(input, &field_types);
+            quote! {
+                #layout_assertion
 
-            // SAFETY: the derive requires a stable C/transparent representation;
-            // every field is Eunomia Pod, and the layout assertion rejects padding.
-            unsafe impl #impl_generics ::eunomia::Pod for #ident #type_generics #where_clause {}
-        },
+                // SAFETY: the derive requires a stable C/transparent representation;
+                // every field is Eunomia Pod, and the layout assertion rejects padding.
+                unsafe impl #impl_generics ::eunomia::Pod for #ident #type_generics #where_clause {}
+            }
+        }
     };
 
     Ok(expansion)
@@ -150,7 +150,10 @@ fn has_transparent_representation(input: &DeriveInput) -> bool {
     })
 }
 
-fn layout_assertion(input: &DeriveInput, field_types: &[&syn::Type]) -> proc_macro2::TokenStream {
+fn pod_layout_assertion(
+    input: &DeriveInput,
+    field_types: &[&syn::Type],
+) -> proc_macro2::TokenStream {
     // Generic transparent wrappers are padding-free by representation
     // contract. Generic C representations are rejected before reaching this
     // function because stable Rust cannot express their size equality as a

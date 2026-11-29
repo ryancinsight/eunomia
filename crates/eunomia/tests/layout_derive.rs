@@ -17,6 +17,13 @@ struct DeviceIndex(u32);
 #[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
 struct GenericParameters<T>(T);
 
+#[repr(C)]
+#[derive(Zeroable)]
+struct PaddedParameters {
+    tag: u8,
+    count: u32,
+}
+
 #[test]
 fn derives_provide_zeroed_and_byte_views() {
     let zero = DeviceParameters::zeroed();
@@ -42,4 +49,8 @@ fn derives_provide_zeroed_and_byte_views() {
     assert_eq!(values, [DeviceIndex(13), DeviceIndex(17)]);
 
     assert_eq!(GenericParameters::<u32>::zeroed().0, 0);
+
+    assert_eq!(core::mem::size_of::<PaddedParameters>(), 8);
+    let padded = PaddedParameters::zeroed();
+    assert_eq!((padded.tag, padded.count), (0, 0));
 }
