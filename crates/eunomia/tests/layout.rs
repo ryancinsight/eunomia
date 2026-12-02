@@ -28,7 +28,7 @@ fn native_markers_support_user_types_without_derive_macros() {
 
 fn cargo_dependency_tree(extra_args: &[&str]) -> String {
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Cargo.toml");
+    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
     let output = std::process::Command::new(cargo)
         .current_dir(std::env::temp_dir())
         .args(["tree", "--locked", "-p", "eunomia"])
@@ -51,6 +51,26 @@ fn cargo_dependency_tree(extra_args: &[&str]) -> String {
         String::from_utf8_lossy(&output.stderr)
     );
     String::from_utf8(output.stdout).expect("cargo tree should emit UTF-8")
+}
+
+fn bytemuck_derive_enabled(tree: &str) -> bool {
+    tree.lines()
+        .any(|line| line.starts_with("bytemuck_derive "))
+        || tree
+            .lines()
+            .filter(|line| line.starts_with("bytemuck "))
+            .any(|line| {
+                line.split_whitespace()
+                    .skip(2)
+                    .flat_map(|features| features.split(','))
+                    .any(|feature| feature == "derive")
+            })
+}
+
+#[test]
+fn bytemuck_feature_parser_detects_comma_delimited_derive() {
+    let tree = "bytemuck v1.25.2 bytemuck_derive,derive";
+    assert!(bytemuck_derive_enabled(tree));
 }
 
 #[test]
@@ -83,16 +103,9 @@ fn derive_feature_controls_only_the_optional_macro_crate() {
     );
 
     for tree in [&default_tree, &no_default_tree] {
-        let bytemuck = tree
-            .lines()
-            .find(|line| line.starts_with("bytemuck "))
-            .expect("bytemuck should remain in the runtime graph");
         assert!(
-            !bytemuck
-                .split_whitespace()
-                .skip(2)
-                .any(|feature| feature == "derive"),
-            "bytemuck's procedural derive feature must stay disabled:\n{bytemuck}"
+            !bytemuck_derive_enabled(tree),
+            "bytemuck's procedural derive feature must stay disabled:\n{tree}"
         );
     }
 }
