@@ -26,12 +26,12 @@ fn native_markers_support_user_types_without_derive_macros() {
     assert_eq!(cast_slice::<NativeIndex, u32>(&values), &[7, 11]);
 }
 
-fn cargo_dependency_tree(extra_args: &[&str]) -> String {
+fn cargo_dependency_tree(package: &str, extra_args: &[&str]) -> String {
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
     let output = std::process::Command::new(cargo)
         .current_dir(std::env::temp_dir())
-        .args(["tree", "--locked", "-p", "eunomia"])
+        .args(["tree", "--locked", "-p", package])
         .args([
             "--edges",
             "normal,build",
@@ -68,80 +68,34 @@ fn bytemuck_derive_detection_distinguishes_package_from_path() {
     assert!(!bytemuck_derive_enabled(disabled));
 }
 
-/// The version and local source Cargo assigns to a package.
+/// The line Cargo renders for a package itself.
 ///
-/// The identity comes from `cargo pkgid`, so a registry copy of a workspace
-/// package cannot satisfy a check that expects the workspace member.
-fn cargo_package_identity(package: &str) -> (String, Option<String>) {
-    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
-    let output = std::process::Command::new(cargo)
-        .current_dir(std::env::temp_dir())
-        .args(["pkgid", "--locked", "-p", package])
-        .arg("--manifest-path")
-        .arg(manifest)
-        .output()
-        .expect("cargo pkgid should execute");
-    assert!(
-        output.status.success(),
-        "cargo pkgid failed: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let identifier = String::from_utf8(output.stdout).expect("cargo pkgid should emit UTF-8");
-    let identifier = identifier.trim();
-    let (source, revision) = identifier
-        .rsplit_once('#')
-        .expect("a package identifier carries a revision");
-    let version = revision
-        .rsplit_once('@')
-        .map_or(revision, |(_, version)| version);
-    let local_path = source
-        .strip_prefix("path+file://")
-        .map(|path| path.trim_start_matches('/').to_string());
-    (version.to_string(), local_path)
-}
-
-/// Whether the tree resolves exactly this package.
-///
-/// A path package's Cargo identifier is `path+file://<directory>#<version>`,
-/// and `cargo tree` renders that identifier as the package name, the version,
-/// and the package directory. Comparing the name, the version, and the whole
-/// directory therefore compares the package identifiers: a copy of the package
-/// in another directory, or a registry copy of the same name and version, does
-/// not satisfy the check.
-fn tree_resolves(tree: &str, name: &str, version: &str, local_path: &str) -> bool {
-    let prefix = format!("{name} v{version} ");
-    let expected = format!("({})", local_path.replace('\\', "/"));
-    tree.lines()
-        .filter(|line| line.starts_with(&prefix))
-        .map(|line| line.replace('\\', "/"))
-        .any(|line| {
-            if cfg!(windows) {
-                line.to_ascii_lowercase()
-                    .ends_with(&expected.to_ascii_lowercase())
-            } else {
-                line.ends_with(&expected)
-            }
-        })
+/// Cargo renders a package as its name, version, kind and source, so the
+/// rendering of the workspace member and the rendering of the same package
+/// inside another package's graph are the same string when the resolved
+/// package is that member. Both sides come from Cargo, so the comparison needs
+/// no path parsing: a copy of the package in another directory, or a registry
+/// copy of the same name and version, renders differently and fails.
+fn cargo_package_line(package: &str) -> String {
+    cargo_dependency_tree(package, &[])
+        .lines()
+        .next()
+        .expect("cargo tree should render the package")
+        .trim()
+        .to_string()
 }
 
 #[test]
 fn derive_feature_controls_only_the_optional_macro_crate() {
-    let (derive_version, derive_path) = cargo_package_identity("eunomia-derive");
-    let derive_path = derive_path.expect("the derive package is a workspace path dependency");
+    let derive_line = cargo_package_line("eunomia-derive");
 
-    let default_tree = cargo_dependency_tree(&[]);
+    let default_tree = cargo_dependency_tree("eunomia", &[]);
     assert!(
-        tree_resolves(
-            &default_tree,
-            "eunomia-derive",
-            &derive_version,
-            &derive_path
-        ),
+        default_tree.lines().any(|line| line.trim() == derive_line),
         "the default graph must resolve the workspace eunomia-derive package:\n{default_tree}"
     );
 
-    let no_default_tree = cargo_dependency_tree(&["--no-default-features"]);
+    let no_default_tree = cargo_dependency_tree("eunomia", &["--no-default-features"]);
     assert!(
         !no_default_tree
             .lines()
@@ -160,14 +114,12 @@ fn derive_feature_controls_only_the_optional_macro_crate() {
         "the no-default graph must contain only the native runtime dependencies:\n{no_default_tree}"
     );
 
-    let derive_tree = cargo_dependency_tree(&["--no-default-features", "--features", "derive"]);
+    let derive_tree = cargo_dependency_tree(
+        "eunomia",
+        &["--no-default-features", "--features", "derive"],
+    );
     assert!(
-        tree_resolves(
-            &derive_tree,
-            "eunomia-derive",
-            &derive_version,
-            &derive_path
-        ),
+        derive_tree.lines().any(|line| line.trim() == derive_line),
         "the derive feature must resolve the workspace eunomia-derive package:\n{derive_tree}"
     );
 
@@ -181,7 +133,7 @@ fn derive_feature_controls_only_the_optional_macro_crate() {
 
 #[test]
 fn eunomia_derive_stays_off_when_another_provider_enables_its_derive_feature() {
-    let tree = cargo_dependency_tree(&["--no-default-features", "--features", "serde"]);
+    let tree = cargo_dependency_tree("eunomia", &["--no-default-features", "--features", "serde"]);
     assert!(
         !tree.lines().any(|line| line.starts_with("eunomia-derive ")),
         "another provider's derive feature must not enable eunomia's derive macros:\n{tree}"
