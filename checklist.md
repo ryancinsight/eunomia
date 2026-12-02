@@ -2,71 +2,96 @@
 
 ## Stable release checklist
 
-Published baseline: `eunomia` and `eunomia-derive` 0.12.1. First release
-from `main`: 0.13.0. Both crates follow the
-[versioned sprint plan](backlog/milestones.md) and
-[backlog](backlog.md#eunomia-stable-qualification).
-Keep evidence tied to the exact candidate revision.
+Published baseline for both crates: 0.12.1. First mainline target: 0.13.0.
+[Per-crate sprint exits](backlog/milestones.md) ·
+[Backlog](backlog.md#eunomia-stable-qualification) ·
+[Reviewed source and baseline tests](gap_audit.md#incremental-release-baseline)
 
-### 0.12.2 · conditional maintenance
+For each row, attach the exact candidate SHA, expected evidence, observed
+outcome and review. Record whether the sprint closes with an authorized
+release, verification only, or an explicit carry-forward. An absent or
+skipped required gate keeps the sprint open.
 
-- [ ] Record the affected 0.12.x consumer and compatible backport, or mark
-  this checkpoint skipped and carry the tests forward.
-- [ ] If needed, branch at the two 0.12.1 tags. Verify both API/macro
-  contracts against 0.12.1, absence of `RealElement`, and a fresh locked
-  `^0.12.1` consumer before using the approved maintenance release path.
+### 0.12.x · conditional maintenance
 
-### 0.13.0 · real complex components and padded Zeroable
+Use the [maintenance ladder](backlog/milestones.md#M-012-maintenance)
+from the released tag. Record the pinned consumer and the next actual
+patch number before proposing a cut.
 
-- [ ] Review [#237](https://github.com/ryancinsight/eunomia/pull/237) at its
-  integrated head and retain all ten formats, the old pins, the reported
-  eight-format carry-drop result, and the F4/Bf4 limitations.
-- [ ] Prove the ADR 0013 positive and rejection cases, existing layout
-  bytes, complex folds, and the already-shipped digamma contract.
-- [ ] Package both crates and replay the padded `Zeroable` positive
-  fixture, padded and generic C `Pod` rejection, and Electra smoke test.
-- [ ] Qualify the patched Leto `Scalar` bound against both staged
-  archives and cover Coeus’s `FloatElement` and Apollo’s F16 call site.
-  Hold the version bump until the co-evolution review and release
-  approval. After indexing, verify Leto against the released pair.
+- [ ] **0.12.2** — Decide whether a pinned consumer needs a power fix.
+  Replay original and carry-boundary rows on the tag-derived branch.
+- [ ] **0.12.3** — Qualify a padded `Zeroable` backport only if needed.
+  Prove padded `Pod` rejection and default/no-default derive availability.
+- [ ] **0.12.4** — Triage published count or rounding discrepancies
+  with width-specific boundaries and typed error comparisons.
+- [ ] **0.12.5** — Triage byte-view discrepancies and verify length,
+  alignment and vector ownership compatibility.
+- [ ] **0.12.6** — Triage archive discrepancies with old and new
+  checked archive fixtures, including empty and odd logical lengths.
+- [ ] **0.12.7** — Triage NumPy bridge discrepancies against the pinned
+  Rust/Python graph and runtime dtype/array fixture.
+- [ ] **0.12.8** — Triage native dispatch discrepancies with actual
+  target execution and scalar comparison.
+- [ ] **0.12.9** — Record every maintenance disposition, exact
+  historical package provenance and forward-port status.
+- [ ] **0.12.10+**, if needed — Open consecutive compatible patch
+  sprints only for a continuing pinned consumer.
 
-### 0.13.1 · numeric and macro regression patch
+### 0.13.x · scalar and macro contracts
 
-- [ ] Resolve the power-bound margin, quotient-bias, saturation-guard,
-  checked-count, and signed-zero evidence. Record published behavior
-  changes for 0.14.0 review.
-- [ ] Verify packaged positive/negative derive fixtures and matching
-  consumer-visible API, feature, macro, and layout contracts versus 0.13.0.
-- [ ] Capture the conversion, unpack, layout-cast, and allocation
-  benchmark baselines for platform qualification.
+Use the [0.13 sprint exits](backlog/milestones.md#M-real-components).
 
-### 0.14.0 · feature and API decisions
+- [ ] **0.13.0** — Prove ADR 0013, padded `Zeroable`, and Leto's staged
+  and registry-pair tests. Record Coeus, Apollo F16 and Electra results.
+- [ ] **0.13.1** — Qualify [#237](https://github.com/ryancinsight/eunomia/pull/237)
+  and the remaining bound, bias and saturation cases across all formats.
+- [ ] **0.13.2** — Verify checked conversions, independent rounding
+  references, const/runtime parity and supported pointer widths.
+- [ ] **0.13.3** — Record real and complex signed-zero, NaN, selection
+  order and fold results. File observed contract changes for 0.14.0.
+- [ ] **0.13.4** — Confirm digamma, Bessel and root budgets and macro
+  availability on MSRV.
+- [ ] **0.13.5** — Record complex range and branch-cut reference rows,
+  effects on callers and choices for 0.14.0.
+- [ ] **0.13.6** — Inventory native/intermediate precision, rounding,
+  accumulators, layouts and Atlas parity evidence.
+- [ ] **0.13.7** — Qualify packaged proc-macro compile-pass/fail cases,
+  including direct/re-exported derives and dependency aliases.
+- [ ] **0.13.8** — Stage [#239](https://github.com/ryancinsight/eunomia/pull/239)
+  and the independent bytemuck preview. Record isolated and unified
+  affected consumer graphs.
+- [ ] **0.13.9** — Resolve ADR 0007, the API/behavior and macro decisions.
+  Compare both crate contracts to 0.13.0 and attach migration evidence.
+- [ ] **0.13.10+**, if needed — Close remaining compatible work and
+  rerun minor-exit evidence on the last 0.13.x patch.
 
-- [ ] Qualify [#239](https://github.com/ryancinsight/eunomia/pull/239) with
-  default and explicit derive builds, the Electra lean graph, and
-  no-default consumers in Apollo, Kwavers GPU, RITK Snap and Metis
-  Platform. Run Helios with defaults as a control.
-- [ ] Review the E-027 downstream GPU ABI graphs before E-026. Qualify
-  native layout and the default-on bytemuck bridge independently of
-  the derive flag. Record the ADR 0003 decision and packaged behavior on
-  both feature paths.
-- [ ] Resolve ADR 0007 and the `from_f64` naming decision. Record an
-  accept/defer decision for the `RealField` constants and material
-  signed-zero behavior changes. Publish actionable migration notes and
-  compare the gated public API of both crates before release approval.
+### 0.14.x · feature transition and platform qualification
 
-### 0.14.1 · platform and artifact qualification
+Use the [0.14 sprint exits](backlog/milestones.md#M-layout-derives).
 
-- [ ] Execute native AArch64 NEON f8 and applicable x86-64 SIMD/scalar
-  differential rows. Record actual CPU dispatch, tail/alignment,
-  no-std/AVX-512, and unsupported-target results.
-- [ ] Run native/differential, rkyv/serde and NumPy interoperability
-  checks and the derive fixtures on the supported target and MSRV
-  matrix. Verify interoperability under the declared interpreter
-  versions and report which versions actually ran.
-- [ ] Compare repeatable benchmark and allocation/codegen evidence to
-  the accepted baseline and record reviewed limits and results before
-  freeze.
+- [ ] **0.14.0** — Apply approved ABI/API and feature decisions, run
+  affected consumer previews, and verify derive-first release order.
+- [ ] **0.14.1** — Compare both packaged feature graphs. Exercise the
+  lean Electra witness and a feature-unified control.
+- [ ] **0.14.2** — Verify byte views, vector ownership, derived layout
+  and GPU ABI witnesses with target evidence.
+- [ ] **0.14.3** — Run native SIMD with CPU-feature receipts and
+  confirm the no-std dispatch paths.
+- [ ] **0.14.4** — Qualify packed and archival compatibility, validated
+  views, serde, COW and logical/archived length policy.
+- [ ] **0.14.5** — Run NumPy array interchange across supported runtime
+  combinations, including contiguous and strided cases.
+- [ ] **0.14.6** — Compare core throughput, memory/ownership and
+  proc-macro build cost with the 0.13.0 baseline.
+- [ ] **0.14.7** — Close NUM-REP/NUM-PROMOTE and platform matrix gaps.
+  Record execution, compile-only and excluded cases.
+- [ ] **0.14.8** — Verify the book, generated figures, Rustdoc,
+  migration examples and matching contents of both packages.
+- [ ] **0.14.9** — Review the two-crate freeze packet, pending-publisher
+  controls, exact package graph and consumer receipts.
+- [ ] **0.14.10+**, if needed — Close remaining compatible work and
+  rerun freeze-entry gates. Use a new minor line for any required break.
+
 
 ### 1.0.0-beta.1 · freeze
 

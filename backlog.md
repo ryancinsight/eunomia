@@ -2,60 +2,78 @@
 
 <a id="eunomia-stable-qualification"></a>
 ## EUNOMIA-STABLE-QUALIFICATION — qualify both crates for 1.0.0 [patch]
-- status: todo; priority: verification; milestone: M-1.0; needs: EUNOMIA-REAL-COMPONENT-RELEASE, EUNOMIA-V1-NUMERIC-REGRESSIONS, EUNOMIA-V1-MACRO-CONTRACT, EUNOMIA-V1-FEATURE-COHORT, EUNOMIA-V1-PLATFORM-QUALIFICATION; basis: `eb44a5014ad8`.
-- Outcome: Ship and qualify `eunomia` and `eunomia-derive` in lockstep.
-  The latest published pair is 0.12.1. The sequence from `main` is
-  **0.13.0 → 0.13.1 → 0.14.0 → 0.14.1 → 1.0.0-beta.1 →
-  1.0.0-rc.1 → 1.0.0**. A 0.12.2 maintenance release is conditional
-  and starts at the 0.12.1 tags.
+- status: todo; priority: verification; milestone: M-1.0; needs: EUNOMIA-REAL-COMPONENT-RELEASE, EUNOMIA-V1-NUMERIC-REGRESSIONS, EUNOMIA-V1-COMPLEX-RANGE, EUNOMIA-V1-MACRO-CONTRACT, EUNOMIA-V1-FEATURE-COHORT, EUNOMIA-V1-PLATFORM-QUALIFICATION; basis: `eb44a5014ad8`.
+- Outcome: Qualify `eunomia` and `eunomia-derive` in lockstep. The latest
+  published pair is 0.12.1. Plan conditional maintenance checkpoints
+  **0.12.2–0.12.9** from the release tags. Mainline runs
+  **0.13.0–0.13.9**, then **0.14.0–0.14.9**, followed by
+  **1.0.0-beta.1 → 1.0.0-rc.1 → 1.0.0**. Every listed patch has its own
+  work and exit for both crates. Keep the line open for `.10+` as needed.
 - Acceptance: Complete the [versioned sprint exits](backlog/milestones.md)
-  and [release checklist](checklist.md#stable-release-checklist). Record
-  exact-head evidence for numerical contracts, both public APIs, feature
-  and target behavior, package consumer identity, and approved release
-  controls. The [gap audit](gap_audit.md#incremental-release-baseline)
-  records the planning baseline.
-- Next step: Continue the existing [powi sweep PR #237](https://github.com/ryancinsight/eunomia/pull/237) and stage the Leto candidate for 0.13.0.
+  and [release checklist](checklist.md#stable-release-checklist). Attach
+  exact-head evidence for numeric contracts, APIs and macros, features
+  and targets, packaged consumers and release controls. See the
+  [gap audit](gap_audit.md#incremental-release-baseline) for baseline tests.
+- Next step: Stage Leto against the 0.13.0 packages and keep the power
+  sweep [#237](https://github.com/ryancinsight/eunomia/pull/237) in its
+  existing review lane. The 0.13.1 sprint collects the remaining proof.
 
 <a id="EUNOMIA-V1-NUMERIC-REGRESSIONS"></a>
-## EUNOMIA-V1-NUMERIC-REGRESSIONS — qualify numeric contracts in 0.13.1 [patch]
+## EUNOMIA-V1-NUMERIC-REGRESSIONS — qualify scalar contracts in 0.13.1–0.13.6 [patch]
 - status: todo; priority: verification; milestone: M-numeric-hardening; needs: EUNOMIA-REAL-COMPONENT-RELEASE.
-- Scope: Outstanding power, signed-zero, checked-count, and count-lint
-  items below. Use the existing issue-level acceptance criteria.
-- Acceptance: Record the independent value/bit oracle, target-width
-  count limits, expected mutant failures, and equivalence evidence where
-  applicable. Compare with 0.13.0 and schedule any change to a published
-  behavior contract in the 0.14.0 API decision.
+- Scope: 0.13.1 for the integer-power oracle and residual mutants, 0.13.2
+  for count/rounding evidence, 0.13.3 for extrema and zero signs, 0.13.4 for
+  special functions and 0.13.6 for representation/promotion. The complex
+  range audit owns 0.13.5.
+- Acceptance: Apply the issue-level acceptance criteria below, plus
+  independent value/bit oracles, pointer-width thresholds and stated
+  error bounds. Compare with 0.13.0. Route a change in the published
+  behavior contract to the 0.14.0 API decision.
+
+<a id="EUNOMIA-V1-COMPLEX-RANGE"></a>
+## EUNOMIA-V1-COMPLEX-RANGE — qualify complex range and branch cuts in 0.13.5 [patch]
+- status: todo; priority: correctness; milestone: M-numeric-hardening; needs: EUNOMIA-REAL-COMPONENT-RELEASE.
+- Evidence: [Baseline probes](gap_audit.md#native-replay-and-focused-probes)
+  reproduce infinity and zero from `Complex64::norm` with representable
+  nonzero reference magnitudes.
+- Scope: `norm` and `norm_sqr` in `types/complex/float.rs` and callers with
+  a documented magnitude, logarithm, root or power contract.
+- Acceptance: Pin large and small inputs, zero signs, NaN/infinity
+  behavior and branch-cut rows using a scale-safe reference. Record which
+  dependent methods and formats need changes. Qualify layout and reduction
+  behavior in staged consumers. Route agreed observable changes to 0.14.0.
 
 <a id="EUNOMIA-V1-MACRO-CONTRACT"></a>
-## EUNOMIA-V1-MACRO-CONTRACT — qualify packaged layout derives in 0.13.1 [patch]
+## EUNOMIA-V1-MACRO-CONTRACT — qualify packaged layout derives in 0.13.7 [patch]
 - status: todo; priority: verification; milestone: M-numeric-hardening; needs: EUNOMIA-REAL-COMPONENT-RELEASE.
 - Scope: `eunomia-derive` expansions and `eunomia` re-exports, building on
   the landed padded `Zeroable` repair.
-- Acceptance: Clean packaged fixtures distinguish padded `Zeroable`,
-  padding-free `Pod`, transparent generics, unsupported representations,
-  and incorrect field bounds. Capture comparable compile acceptance at
-  0.13.0 and exercise direct and re-exported macros at the supported MSRV.
+- Acceptance: Compile fixtures for padded `Zeroable`, padding-free `Pod`,
+  transparent generics, unsupported representations, incorrect field
+  bounds and the observed aliased-dependency E0433. Exercise direct and
+  re-exported macros at MSRV in packaged consumers. Compare to 0.13.0
+  and review alias support in 0.13.9.
 
 <a id="EUNOMIA-V1-FEATURE-COHORT"></a>
 ## EUNOMIA-V1-FEATURE-COHORT — qualify features and API decisions in 0.14.0 [major]
-- status: todo; priority: correctness; milestone: M-layout-derives; needs: EUNOMIA-V1-NUMERIC-REGRESSIONS, EUNOMIA-V1-MACRO-CONTRACT.
+- status: todo; priority: correctness; milestone: M-layout-derives; needs: EUNOMIA-V1-NUMERIC-REGRESSIONS, EUNOMIA-V1-COMPLEX-RANGE, EUNOMIA-V1-MACRO-CONTRACT.
 - Scope: [PR #239](https://github.com/ryancinsight/eunomia/pull/239)
   derive availability, E-027 consumer migration, E-026 bytemuck bridge,
-  ADR 0007, the `from_f64` naming decision, and remaining numeric API decisions.
-- Acceptance: Both opt-outs are tested independently with default and
-  no-default downstream feature graphs. Qualify each known derive
-  consumer and the GPU ABI witnesses, record ADR decisions, and publish
-  migration guidance for every approved break.
+  ADR 0007, `from_f64` naming and remaining numeric/macro API decisions.
+  Stage the preview in 0.13.8 and close the decisions in 0.13.9.
+- Acceptance: Prove both feature opt-outs independently with default and
+  no-default downstream graphs. Qualify derive users and GPU ABI witnesses,
+  record ADR decisions and prepare migration guidance for approved breaks.
 
 <a id="EUNOMIA-V1-PLATFORM-QUALIFICATION"></a>
-## EUNOMIA-V1-PLATFORM-QUALIFICATION — execute platform gates in 0.14.1 [patch]
+## EUNOMIA-V1-PLATFORM-QUALIFICATION — execute platform and artifact gates in 0.14.1–0.14.9 [patch]
 - status: todo; priority: verification; milestone: M-platform-qualification; needs: EUNOMIA-V1-FEATURE-COHORT.
-- Scope: E-030 native AArch64 NEON, x86-64/scalar equivalence, no-std
-  dispatch, `rkyv`, serde, NumPy and both crates' supported target/MSRV
-  matrix. Use the sprint's performance baselines.
-- Acceptance: Preserve exact bits where promised, reject malformed
-  archives at the boundary, and resolve benchmark or allocation
-  regressions using reproducible results from the affected targets.
+- Scope: 0.14.1 packaged graphs, 0.14.2 GPU ABI, 0.14.3 native SIMD and
+  no-std dispatch, 0.14.4 archives, 0.14.5 NumPy, 0.14.6 performance,
+  0.14.7 platform/parity, 0.14.8 docs, 0.14.9 freeze entry.
+- Acceptance: Preserve promised representation bits, qualify checked
+  archive views, measure benchmark or allocation regressions on the
+  affected targets, and obtain an exact two-crate freeze-entry review.
 
 
 <a id="EUNOMIA-REAL-COMPONENT-RELEASE"></a>
@@ -273,13 +291,13 @@
 - Scope: `docs/adr/0003-native-byte-layout-and-reduced-precision.md`, `docs/adr/0012-release-scope-1-0.md`, `backlog/milestones.md`, `backlog.md` (E-026), `gap_audit.md` (`:71`, `:172`).
 
 <a id="EUNOMIA-CHANGELOG-NEON-VERIFIED"></a>
-## EUNOMIA-CHANGELOG-NEON-VERIFIED — the CHANGELOG says the NEON f8 decode was verified on aarch64 and no aarch64 run exists [patch]
+## EUNOMIA-CHANGELOG-NEON-VERIFIED — tie the NEON f8 claim to the witnessed revision [patch]
 - status: todo; priority: verification; milestone: M-platform-qualification; needs: none; basis: 0a6bfda3a8a67d548edbcb3f4bb830b5c7f2af9f.
-- Outcome: the `CHANGELOG.md` E-030 entry states what ran: the exhaustive differential exists as an aarch64-only test that has not been executed (E-030), or cites its run once E-030 closes.
+- Outcome: the `CHANGELOG.md` E-030 entry distinguishes the original record from the later native run. Cite the [baseline receipt](gap_audit.md#native-replay-and-focused-probes) with its revision and target.
 - Evidence (`0a6bfda3a8a67d548edbcb3f4bb830b5c7f2af9f`, read; judge of eunomia#226, filed): `CHANGELOG.md:248-253` reads "bit-exact against the scalar conversion kernel ... verified by an exhaustive phase-and-length differential test on aarch64";
   the test `neon_f8_unpack_bit_matches_scalar_for_every_byte_and_phase` is `cfg(target_arch = "aarch64")` (`crates/eunomia/tests/subbyte_convert.rs:307`) and every `runs-on` under `.github/workflows` is `ubuntu-latest` (`ci.yml:40,68,150,198`, `msrv.yml:39`, `book-pages.yml:54`); E-030 records that the test "was not executed". `gap_audit.md` G-T2 carried the same claim and is corrected by the filing PR.
 - Acceptance: `git grep -n 'verified by an exhaustive phase-and-length differential test on' -- CHANGELOG.md` prints nothing (`:251` at the basis); `git grep -c 'neon::unpack_f8_to_f32' -- CHANGELOG.md` prints 1 (the entry survives; deleting it fails);
-  `git grep -n -i 'not executed' -- CHANGELOG.md` prints a line inside that entry (none at the basis), unless E-030 has closed with a recorded run, which the entry then cites.
+  the entry links to the native Apple Silicon receipt at `eb44a5014ad8`. Record final-candidate execution separately in the 0.14.3 sprint.
 - Next step: reword `CHANGELOG.md:248-253` from E-030's text.
 - Scope: `CHANGELOG.md`.
 
@@ -418,17 +436,13 @@ E-030 (aarch64 execution evidence), E-032 (recorded finding).
   naming `bytemuck`, and 134 lines matching `derive\(.*(Pod|Zeroable)`; coeus (origin/main
   `fbfbaafff8d2`) has `bytemuck` in 7 manifests and 8 `.rs` files and 0 such lines.
   The remaining migration is coeus.
-- **E-030 [patch] — NEON f8 decode delivered; aarch64 execution evidence open**
-  `neon::unpack_f8_to_f32` is a branchless 16-element arithmetic decode ([CHANGELOG.md](CHANGELOG.md);
-  `crates/eunomia/src/packed/unpack/intrinsics/neon.rs`). Open: the exhaustive NEON-versus-scalar
-  differential `neon_f8_unpack_bit_matches_scalar_for_every_byte_and_phase`
-  (`crates/eunomia/tests/subbyte_convert.rs`; 256 values x 16 phases x 257 lengths) is
-  `cfg(target_arch = "aarch64")` and was not executed. The aarch64 lib and test-target checks passed
-  under the 1.95.0 toolchain pinned then (`rust-toolchain.toml` now pins 1.97.0),
-  `.github/workflows/ci.yml` has no aarch64 job, the
-  ~700-byte rodata/text reduction is an analytical estimate (no two-revision release build), and the
-  `[patch]` SemVer class is by analysis (no mechanical run). An aarch64 hardware or CI run remains
-  the open execution evidence.
+- **E-030 [patch] — NEON f8 decode delivered; baseline replay passed**
+  The exhaustive NEON-versus-scalar differential
+  `neon_f8_unpack_bit_matches_scalar_for_every_byte_and_phase`
+  passed on Apple Silicon at the [reviewed baseline](gap_audit.md#native-replay-and-focused-probes).
+  The existing ~700-byte size estimate and the original SemVer assessment
+  remain analytical. Rerun native AArch64 on the 0.14.3 candidate and retain
+  target, CPU-feature and revision evidence before the 0.14.x exit.
 - **E-032 [patch] — investigated, no change (finding recorded)** AVX2
   `unpack_f8_to_f32` optimization: the E-031 benchmark flagged it at ~7 Gelem/s
   (gather-bound hypothesis). A branchless SIMD E4M3 decode (`significand × 2^scale`,
