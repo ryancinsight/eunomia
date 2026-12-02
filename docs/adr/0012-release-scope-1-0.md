@@ -2,53 +2,61 @@
 
 Status: Accepted  \
 Date: 2026-11-10  \
-Change class: [arch] (pre-1.0 ladder; no numeric kernel, representation, or public-surface change)  \
-Delivery: backlog/milestones.md
+Change class: [arch] (pre-1.0 ladder and qualification scope)  \
+Delivery: [versioned sprint ladder](../../backlog/milestones.md)
+
+Revision 2026-12-02: Record the published 0.12 cohort, add ADR 0013's first
+release and Leto co-evolution to 0.13.0, and sequence the compatibility
+patches, feature decisions and stable qualification as distinct sprints.
 
 ## Context
 
-Eunomia (workspace 0.12.0) provides the stack's scalar datatype law: native
-complex, reduced-precision conversion kernels, the `RealField`/`ComplexField`
-scalar field surface, const native float construction, and the unit-scalar
-provider seam. The backlog carries open provider work (the blocked 0.12 cohort
-bundle, the landed digamma provider (PR #185), the in-progress layout-derive
-migration) and consumer-owned migrations chained through apollo, and no
-milestone ladder exists to 1.0.
+Eunomia provides the Atlas scalar datatype contract: native complex,
+reduced-precision conversions, scalar field traits, native float
+construction, and the unit-scalar provider seam. The workspace releases
+`eunomia` and `eunomia-derive` together. The NumPy/PyO3 0.30 cohort and
+0.12.1 maintenance pair are published. Main carries the real-component
+bound from [ADR 0013](0013-real-complex-components.md). Native byte-layout
+derives have shipped, and feature gating needs downstream qualification.
 
 ## Decision
 
-Adopt a five-milestone ladder to 1.0 recorded in `backlog/milestones.md`:
+Use the versioned sprint ladder as the schedule and the stable-release
+checklist as its execution record.
 
-- **M-special-functions** (0.13.0): the special-function surface (digamma
-  provider) lands with hosted gates.
-- **M-layout-derives** (0.13.0): the provider-owned `Pod`/`Zeroable` derives
-  and the bytemuck-optional gating land with consumer GPU-buffer verification.
-- **M-0.12-cohort** (0.12.0): the blocked NumPy 0.30 bundle publishes with
-  receipts.
-- **M-1.0** (1.0.0): stable scalar-law surface (authority-gated) with
-  documented contracts and release gates satisfied.
-- **M-ecosystem** (needs M-1.0): consumer-owned migrations (apollo-first chain,
-  ritk, CFDrs, gaia remainder) and on-demand OCP-MXFP formats proceed against
-  the stable surface; they do not gate 1.0.
+- **0.12.2** is a conditional maintenance patch from the shared 0.12.1
+  tag commit for a documented 0.12.x consumer need.
+- **0.13.0** carries the ADR 0013 bound with Leto co-evolution and qualifies
+  the landed layout-derive repair. **0.13.1** closes compatible numeric
+  and macro regression work.
+- **0.14.0** resolves the remaining public API and feature decisions,
+  including E-027 consumer migration, E-026 bytemuck bridge gating, and
+  the separate derive-feature proposal. **0.14.1** closes platform,
+  artifact and performance qualification.
+- **1.0.0-beta.1**, **1.0.0-rc.1** and **1.0.0** freeze, rehearse and
+  stabilize the documented two-crate contract respectively. Promotion
+  depends on passing evidence at the tested revision and release approval.
+- **M-ecosystem** follows 1.0. The broader Apollo-first dependency
+  migrations and on-demand OCP-MXFP work remain consumer-owned.
 
-## Alternatives
+## Rationale
 
-- Leave progress implicit in backlog items: rejected because stack policy
-  requires a runnable capability ladder, and every ladder above Eunomia cites
-  scalar law.
-- Target 1.0 in one step: rejected because the blocked cohort bundle and the
-  in-flight provider migrations are unresolved.
-- Gate 1.0 on the apollo-first consumer chain: rejected because consumer-owned
-  migrations follow the stable surface; ordering is M-ecosystem needs M-1.0,
-  not the reverse.
+A single release would couple the known Leto bound migration to the
+draft derive change, the bytemuck decision, and native target evidence.
+Separate incompatible lines permit staged consumers and a registry
+baseline for each compatibility patch. The 0.12.x maintenance branch
+lets caret consumers receive fixes while keeping their bound contract.
 
 ## Consequences
 
-- Open items carry `milestone:` assignments; milestones close only when exit
-  checks pass on fetched default commits; 1.0 release/publication remains
-  authority-gated.
-- Proposed ADR 0007 (retire CastFrom/CastTo) must resolve to Accepted or
-  Declined before M-1.0 closes; the ladder does not prejudge it.
-- E-024 (OCP-MXFP formats) stays on-demand: it enters M-ecosystem only when a
-  driving quantization consumer appears.
-- This ADR is rewritten in place as scope evidence changes.
+- Keep both package versions and the workspace derive requirement
+  coherent. Verify both packages in dependency order and resolve clean
+  staged and registry-only consumers.
+- Resolve [ADR 0007](0007-retire-castfrom.md) to Accepted or Declined
+  before freeze. Record any associated consumer changes and release
+  notes in the last pre-freeze API sprint.
+- Keep provider-owned Atlas NUM-REP and NUM-PROMOTE evidence scoped to
+  representation, promotion, precision, rounding, and rejection. Native
+  target, macro, and package evidence must identify the exact candidate.
+- Keep version changes off the publishing branch until authorized release
+  gates pass. This plan does not authorize publishing.

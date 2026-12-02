@@ -2,9 +2,27 @@
 
 ## Incremental release baseline
 
-Reviewed [eunomia 0.12.1](crates/eunomia/Cargo.toml) at [31f90b4808c0](https://github.com/ryancinsight/eunomia/tree/31f90b4808c0847d48b3af8a96baf685cdeacdbe). The exact version appears in the [registry](https://crates.io/crates/eunomia/0.12.1).
+Reviewed live `main` at
+[`eb44a5014ad8`](https://github.com/ryancinsight/eunomia/commit/eb44a5014ad84e386ba045b4020bffa0e90d4710)
+on 2026-12-02. The manifest remains 0.12.1. The latest tagged and
+documented pair is [eunomia 0.12.1](https://docs.rs/crate/eunomia/0.12.1)
+and [eunomia-derive 0.12.1](https://docs.rs/crate/eunomia-derive/0.12.1).
+Use their shared release commit as the published comparator.
 
-The next [patch] checkpoint uses [powi subnormal](crates/eunomia/tests/float_element/powi_subnormal.rs). [Target version and acceptance criteria](checklist.md#stable-release-checklist).
+| Area | Evidence at planning time | Remaining release gate |
+| --- | --- | --- |
+| Core trait/API | [#229](https://github.com/ryancinsight/eunomia/pull/229) merged the `Complex<T>` bound. Leto `main` still has the earlier generic `Scalar` bound. | 0.13.0 candidate/package test with Leto's `RealElement` bound. A 0.12.2 backport starts at the released tag. |
+| Integer-power proof | Draft [#237](https://github.com/ryancinsight/eunomia/pull/237) carries the all-format sweep and prior pins. Its local evidence identifies carry-loss sensitivity on eight formats and a distinct surviving branch mutation. | Review and rerun on integrated source. Retain the F4/Bf4 limitations and remaining power evidence in 0.13.1. |
+| Checked counts | `convert/integer.rs` derives the range from the integer type's `BITS`. The existing [`usize` test item](backlog.md#EUNOMIA-USIZE-CHECKED-COUNT-ROWS) proposes 64-bit rows. | Record target-width-aware positive and rejection boundaries for supported targets. |
+| Macro acceptance | [#241](https://github.com/ryancinsight/eunomia/pull/241) landed padded C `Zeroable` acceptance alongside `Pod` rejection. The derive macros are available with defaults disabled at the baseline. | Qualify packaged compile-pass and compile-fail fixtures before freezing macro acceptance. |
+| Feature boundaries | Draft [#239](https://github.com/ryancinsight/eunomia/pull/239) separates derive availability. `bytemuck` remains unconditional in `crates/eunomia/Cargo.toml`, and ADR 0003 currently describes that contract. | Resolve the two feature decisions independently and prove the actual downstream opt-in/opt-out and GPU ABI graphs in 0.14.0. |
+| Supported targets | [Linux CI](https://github.com/ryancinsight/eunomia/actions/runs/46290187611) and the [Rust 1.95 MSRV check](https://github.com/ryancinsight/eunomia/actions/runs/46290187265) passed at the reviewed head. The NEON differential is AArch64-only. | Obtain native AArch64 execution, target-specific dispatch, archive/NumPy and performance evidence before beta. |
+| Release controls | Main pushes and a schedule can activate pending-version publication. The explicit SemVer job names only `eunomia`. | Keep version bumps gated, compare both public surfaces, run macro compile fixtures, and record derive-first publication plus a registry-only consumer graph. |
+
+See the [sprint ladder](backlog/milestones.md) and
+[execution checklist](checklist.md#stable-release-checklist) for the
+assigned versions and gates.
+
 
 ## Apollo-facing surface — zero-cost verification, 2026-09-06 — clean
 

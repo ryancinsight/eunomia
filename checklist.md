@@ -2,18 +2,106 @@
 
 ## Stable release checklist
 
-Basis `31f90b4808c0`, representative manifest `eunomia 0.12.1`. Target 1.0.0. [Backlog item](backlog.md#eunomia-stable-qualification).
+Published baseline: `eunomia` and `eunomia-derive` 0.12.1. First release
+from `main`: 0.13.0. Both crates follow the
+[versioned sprint plan](backlog/milestones.md) and
+[backlog](backlog.md#eunomia-stable-qualification).
+Keep evidence tied to the exact candidate revision.
 
-- [ ] [patch] Compare the subnormal sweeps and boundary rows in EUNOMIA-POWI-SUBNORMAL-SWEEP to the derived error bound. Establish which carry-drop mutant is detected in each format and retain the exact original regressions.
-- [ ] [patch] Reconcile the 0.12 cohort milestone with the indexed 0.12.1 pair. Re-run layout-derive contracts in a Hephaestus consumer and verify the scalar law shared with Aequitas.
-- [ ] [major] Freeze numeric representation and promotion contracts with explicit rounding, accumulator and rejection cases for owned parity rows. Attach target-specific results before release review.
-- [ ] [patch] **0.12.2.** Replay subnormal integer powers across supported formats at the carry boundary. Record the reference result, bound in ULPs, and a failing case for a dropped carry. Cut it from a branch at the `0.12.1` tag: `main` carries the breaking `Complex` bound of ADR 0013 ([EUNOMIA-REAL-COMPONENT-RELEASE](backlog.md#EUNOMIA-REAL-COMPONENT-RELEASE)). [Source and baseline](gap_audit.md#incremental-release-baseline).
-- [ ] [minor] **0.13.0.** Qualify special functions and layout derives as separate exits. Check representation in a Hephaestus consumer and scalar behavior in Aequitas with one resolved provider.
-- [ ] [major] **1.0.0-beta.1 → 1.0.0-rc.1 → 1.0.0.** Freeze the supported surface at beta. The number-format and layout guarantees survive a packaged downstream build, with rounding and exceptional values covered. Repeat the applicable exits on the exact RC before stable promotion. Run the [release scope](docs/adr/0012-release-scope-1-0.md) exits and attach reviewed, exact-revision evidence for this member’s [Atlas qualification criteria](https://github.com/ryancinsight/atlas/blob/17b0124a7548ad81e817284afc5cb115c1d1bc78/docs/parity/repositories.json).
+### 0.12.2 · conditional maintenance
 
-Target version: 0.12.1
+- [ ] Record the affected 0.12.x consumer and compatible backport, or mark
+  this checkpoint skipped and carry the tests forward.
+- [ ] If needed, branch at the two 0.12.1 tags. Verify both API/macro
+  contracts against 0.12.1, absence of `RealElement`, and a fresh locked
+  `^0.12.1` consumer before using the approved maintenance release path.
 
-Sprint phase: Execution
+### 0.13.0 · real complex components and padded Zeroable
+
+- [ ] Review [#237](https://github.com/ryancinsight/eunomia/pull/237) at its
+  integrated head and retain all ten formats, the old pins, the reported
+  eight-format carry-drop result, and the F4/Bf4 limitations.
+- [ ] Prove the ADR 0013 positive and rejection cases, existing layout
+  bytes, complex folds, and the already-shipped digamma contract.
+- [ ] Package both crates and replay the padded `Zeroable` positive
+  fixture, padded and generic C `Pod` rejection, and Electra smoke test.
+- [ ] Qualify the patched Leto `Scalar` bound against both staged
+  archives and cover Coeus’s `FloatElement` and Apollo’s F16 call site.
+  Hold the version bump until the co-evolution review and release
+  approval. After indexing, verify Leto against the released pair.
+
+### 0.13.1 · numeric and macro regression patch
+
+- [ ] Resolve the power-bound margin, quotient-bias, saturation-guard,
+  checked-count, and signed-zero evidence. Record published behavior
+  changes for 0.14.0 review.
+- [ ] Verify packaged positive/negative derive fixtures and matching
+  consumer-visible API, feature, macro, and layout contracts versus 0.13.0.
+- [ ] Capture the conversion, unpack, layout-cast, and allocation
+  benchmark baselines for platform qualification.
+
+### 0.14.0 · feature and API decisions
+
+- [ ] Qualify [#239](https://github.com/ryancinsight/eunomia/pull/239) with
+  default and explicit derive builds, the Electra lean graph, and
+  no-default consumers in Apollo, Kwavers GPU, RITK Snap and Metis
+  Platform. Run Helios with defaults as a control.
+- [ ] Review the E-027 downstream GPU ABI graphs before E-026. Qualify
+  native layout and the default-on bytemuck bridge independently of
+  the derive flag. Record the ADR 0003 decision and packaged behavior on
+  both feature paths.
+- [ ] Resolve ADR 0007 and the `from_f64` naming decision. Record an
+  accept/defer decision for the `RealField` constants and material
+  signed-zero behavior changes. Publish actionable migration notes and
+  compare the gated public API of both crates before release approval.
+
+### 0.14.1 · platform and artifact qualification
+
+- [ ] Execute native AArch64 NEON f8 and applicable x86-64 SIMD/scalar
+  differential rows. Record actual CPU dispatch, tail/alignment,
+  no-std/AVX-512, and unsupported-target results.
+- [ ] Run native/differential, rkyv/serde and NumPy interoperability
+  checks and the derive fixtures on the supported target and MSRV
+  matrix. Verify interoperability under the declared interpreter
+  versions and report which versions actually ran.
+- [ ] Compare repeatable benchmark and allocation/codegen evidence to
+  the accepted baseline and record reviewed limits and results before
+  freeze.
+
+### 1.0.0-beta.1 · freeze
+
+- [ ] Close the outstanding stable-scope decisions. Freeze both public
+  surfaces, feature defaults, macro acceptance, and representation and
+  promotion guarantees. Attach owned Atlas NUM-REP/NUM-PROMOTE evidence
+  and refresh the book, rustdoc, and migration examples.
+- [ ] Test the exact beta packages in clean downstream fixtures and
+  review the evidence with all required feature and target results.
+
+### 1.0.0-rc.1 · release rehearsal
+
+- [ ] Rerun the complete shared gates with staged RC archives and fresh
+  isolated consumers. Capture exact dependency resolution and all
+  applicable downstream ABI, numeric, macro, and optional-feature tests.
+- [ ] Review SemVer and macro behavior on both crates, package contents
+  and provenance, dependency publication order, and the recovery path
+  if one crate indexes first.
+
+### 1.0.0 · stable release
+
+- [ ] Approve the exact final commit and run the full release gates
+  before the version bump reaches `main` and can trigger publishing.
+- [ ] Verify derive then scalar indexing, both checksums and tags,
+  archive source identity, live docs, and post-index consumer tests.
+  Advance Atlas after recording the exact version pair and consumer
+  receipts.
+
+### Gates for each release cut
+
+- [ ] Record source SHA, versions, toolchain and target, feature graphs,
+  API/macro verdict, and exact pass/fail/skip results. Run the
+  [shared gates](backlog/milestones.md#shared-release-gates) and record
+  the approvals for the candidate.
+
 
 ## EUNOMIA-0121 [patch] — release the accepted numeric corrections
 
@@ -23,9 +111,13 @@ Sprint phase: Execution
       The published 0.12.0 consumer reproduces the failures. The
       maintenance source passes 237 tests, 196 API checks, and strict
       Clippy. The derive crate source matches 0.12.0.
-- [ ] Publish derive before the scalar crate and verify registry-only consumers.
+- [x] Both 0.12.1 crates are indexed and both release tags point at the
+      same source commit. [Scalar](https://docs.rs/crate/eunomia/0.12.1) ·
+      [Derive](https://docs.rs/crate/eunomia-derive/0.12.1)
+- [ ] Attach the original derive-first publisher receipt and the clean
+      registry-only consumer result when reconciling release provenance.
 
-## EUNOMIA-NUMPY-030-UNRELEASED-BUNDLE [major] — 0.12.0 cohort integration
+## EUNOMIA-NUMPY-030-UNRELEASED-BUNDLE [major] — published 0.12.0 cohort
 
 - [x] Record the approved 0.11/0.4/binding 0.2/common FFI 0.30 plan as resolved.
 - [x] Stage the assessed optional NumPy/PyO30.30 requirements and lock delta in
@@ -39,11 +131,14 @@ Sprint phase: Execution
 - [ ] Renew all final-head feature/native/NumPy/MSRV/API/package/supply-chain/
       documentation gates and independent review on the integrated source.
 - [ ] Satisfy actual GitHub checks/reviews and coordinated consumer floors.
-- [ ] Merge in approved bridge-first order, then verify immutable publication.
+- [x] Both packages are indexed at 0.12.0.
+      [Scalar](https://docs.rs/crate/eunomia/0.12.0) ·
+      [Derive](https://docs.rs/crate/eunomia-derive/0.12.0)
+- [ ] Record the original bridge-first ordering, archive checksums and
+      source identity with the release receipts.
 
-Earlier factory-only receipts below keep their original revision scope; they
-do not certify this combined bundle. No publication is authorized before the combined final-head gates and
-bridge-first integration requirements pass.
+Earlier factory-only receipts remain scoped to their original revision.
+The remaining boxes in this section track historical evidence.
 
 ## EUNOMIA-CONST-NATIVE-FLOAT [minor] — current slice
 
