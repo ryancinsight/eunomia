@@ -10,6 +10,13 @@ All notable changes to Eunomia are documented here.
   the primitive floats and integers, `F16`, `Bf16`, `F32`, `F64`, `Bf8`, `Bf4`,
   `F8`, `F4`, `I8`, `I16` and `I32`. `FloatElement` has it as a supertrait.
 
+### Changed
+
+- The core dependency graph no longer enables `bytemuck`'s procedural derive
+  feature. Eunomia's `bytemuck::{Pod, Zeroable}` implementations remain
+  available, while no-default builds avoid the derive crate and parser
+  dependencies.
+
 ### Breaking
 
 - [major] `--no-default-features` no longer exports the `Pod` and `Zeroable`
