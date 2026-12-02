@@ -200,18 +200,7 @@ impl<'a, T: Packable4> Packed4SliceMut<'a, T> {
     /// Get an element at the given logical index.
     #[inline]
     pub fn get(&self, index: usize) -> Option<T> {
-        if index >= self.len {
-            None
-        } else {
-            let byte_idx = index / 2;
-            let byte = self.data[byte_idx];
-            let (low, high) = T::unpack_pair(byte);
-            if index.is_multiple_of(2) {
-                Some(low)
-            } else {
-                Some(high)
-            }
-        }
+        self.as_borrowed().get(index)
     }
 
     /// Returns true if empty.

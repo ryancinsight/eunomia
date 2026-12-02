@@ -2,11 +2,46 @@
 
 use eunomia::{
     unpack_bf4_to_bf16, unpack_bf4_to_bf16_packed, unpack_bf8_to_bf16, unpack_f4_to_f32,
-    unpack_f4_to_f32_packed, unpack_f8_to_f32, Bf16, Bf4, Bf8, NumericElement, F32, F4, F8,
+    unpack_f4_to_f32_packed, unpack_f8_to_f32, Bf16, Bf4, Bf8, NumericElement, Packable4,
+    Packed4Cow, F32, F4, F8,
 };
 
 fn assert_signed_zero(value: f32, negative: bool) {
     assert_eq!(value.to_bits(), if negative { 0x8000_0000 } else { 0 });
+}
+
+fn assert_cow_appends_at_logical_end<T: Packable4 + std::fmt::Debug + PartialEq>(codes: [T; 3]) {
+    let [first, second, third] = codes;
+    let backing = [
+        T::pack_pair(first, first),
+        T::pack_pair(third, second),
+        T::pack_pair(second, third),
+    ];
+
+    for len in 0..=2 {
+        let mut upgraded = Packed4Cow::<T>::from_packed_slice(&backing, len)
+            .expect("the backing holds the logical elements");
+        let mut copied = upgraded.clone().into_owned();
+
+        for vec in [&mut copied, upgraded.to_mut()] {
+            assert_eq!(vec.as_packed_slice(), backing);
+            let pointer = vec.as_packed_slice().as_ptr();
+            vec.extend([second, third]);
+            assert_eq!(vec.as_packed_slice().as_ptr(), pointer);
+            assert_eq!(vec.as_packed_slice()[2], backing[2]);
+            assert_eq!(vec.len(), len + 2);
+            assert!(vec
+                .as_view()
+                .into_iter()
+                .eq([first, first][..len].iter().copied().chain([second, third])));
+        }
+    }
+}
+
+#[test]
+fn packed_cow_preserves_backing_and_appends_at_logical_end() {
+    assert_cow_appends_at_logical_end([F4(1), F4(2), F4(3)]);
+    assert_cow_appends_at_logical_end([Bf4(1), Bf4(2), Bf4(3)]);
 }
 
 #[test]
