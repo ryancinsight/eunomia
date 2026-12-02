@@ -7,6 +7,23 @@ use eunomia::{
 };
 
 #[test]
+fn complex_extrema_preserve_the_left_encoding_on_zero_ties() {
+    for (negative, positive) in [
+        (Complex64::new(-0.0, 1.0), Complex64::new(0.0, 1.0)),
+        (Complex64::new(1.0, -0.0), Complex64::new(1.0, 0.0)),
+    ] {
+        for (left, right) in [(negative, positive), (positive, negative)] {
+            for selected in [left.min_scalar(right), left.max_scalar(right)] {
+                assert_eq!(
+                    [selected.re.to_bits(), selected.im.to_bits()],
+                    [left.re.to_bits(), left.im.to_bits()]
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn complex_layout_round_trips_through_plain_arrays() {
     let single = Complex32::new(1.25, -2.5);
     let double = Complex64::new(-3.5, 7.25);

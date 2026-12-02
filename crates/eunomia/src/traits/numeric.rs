@@ -3,6 +3,8 @@
 
 use super::{private, TryFromCount};
 
+mod extrema;
+
 /// Core numeric element trait. The main extension point for monomorphized operations across all precisions.
 ///
 /// # Source constructors
@@ -79,58 +81,54 @@ pub trait NumericElement:
     ///
     /// For real floating-point values, a single NaN is ignored and the
     /// non-NaN operand is returned; two NaNs produce a NaN. `min(-0, +0)` is
-    /// `-0` in the wrapper default. Native `f32` and `f64` may return either zero
-    /// on this tie. The default uses `PartialOrd` for other values.
+    /// `-0` in the wrapper default in either operand order.
+    /// Native `f32` and `f64` may return either zero on this tie.
+    /// The default uses `PartialOrd` for other values.
     /// Integer implementations take the ordinary comparison path because their
     /// `NAN` sentinel is not a NaN value.
+    ///
+    /// ```
+    /// use eunomia::{F32, NumericElement};
+    ///
+    /// let zero = F32(0.0);
+    /// let negative_zero = F32(-0.0);
+    /// let expected = (-0.0_f32).to_bits();
+    /// assert_eq!(zero.min_scalar(negative_zero).0.to_bits(), expected);
+    /// assert_eq!(negative_zero.min_scalar(zero).0.to_bits(), expected);
+    /// ```
     #[inline(always)]
     fn min_scalar(self, other: Self) -> Self
     where
         Self: PartialOrd,
     {
-        if self.is_nan() {
-            return other;
-        }
-        if other.is_nan() {
-            return self;
-        }
-        if self == Self::ZERO && other == Self::ZERO {
-            return if has_sign_bit(self) { self } else { other };
-        }
-        if self <= other {
-            self
-        } else {
-            other
-        }
+        extrema::select::<Self, false>(self, other)
     }
 
     /// Elementwise maximum with the provider's real-scalar special-value contract.
     ///
     /// For real floating-point values, a single NaN is ignored and the
     /// non-NaN operand is returned; two NaNs produce a NaN. `max(-0, +0)` is
-    /// `+0` in the wrapper default. Native `f32` and `f64` may return either zero
-    /// on this tie. The default uses `PartialOrd` for other values.
+    /// `+0` in the wrapper default in either operand order.
+    /// Native `f32` and `f64` may return either zero on this tie.
+    /// The default uses `PartialOrd` for other values.
     /// Integer implementations take the ordinary comparison path because their
     /// `NAN` sentinel is not a NaN value.
+    ///
+    /// ```
+    /// use eunomia::{F32, NumericElement};
+    ///
+    /// let zero = F32(0.0);
+    /// let negative_zero = F32(-0.0);
+    /// let expected = 0.0_f32.to_bits();
+    /// assert_eq!(zero.max_scalar(negative_zero).0.to_bits(), expected);
+    /// assert_eq!(negative_zero.max_scalar(zero).0.to_bits(), expected);
+    /// ```
     #[inline(always)]
     fn max_scalar(self, other: Self) -> Self
     where
         Self: PartialOrd,
     {
-        if self.is_nan() {
-            return other;
-        }
-        if other.is_nan() {
-            return self;
-        }
-        if self == Self::ZERO && other == Self::ZERO {
-            return if has_sign_bit(self) { other } else { self };
-        }
-        if self >= other {
-            self
-        } else {
-            other
-        }
+        extrema::select::<Self, true>(self, other)
     }
 
     /// For the ordered real element types (float formats and integers), the
@@ -279,10 +277,4 @@ pub trait NumericElement:
     fn checked_div(self, rhs: Self) -> Option<Self> {
         Some(self / rhs)
     }
-}
-
-/// Read the sign bit from the encoding. Floating-point equality treats both zeros as equal.
-#[inline(always)]
-fn has_sign_bit<T: NumericElement>(value: T) -> bool {
-    value.bitand(T::SIGN_MASK).count_ones() != 0
 }
