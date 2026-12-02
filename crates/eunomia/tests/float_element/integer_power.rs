@@ -10,11 +10,10 @@
 //! whose upward power clamps, which `powi_saturation` holds to the exact power,
 //! and a subnormal upward power, whose rounding the reciprocal carried: those
 //! rows leave the pin and `powi_subnormal::check_row` holds each to its derived
-//! bound here, on every format (weak where `B_e` reaches one, as for `F4`, whose
-//! rows the closed form and the pin hold exactly). Every pinned observation is
-//! the exact `f64` widening of the result, compared by bit pattern, so the sign
-//! of zero and of infinity is asserted and no pinned assertion carries a
-//! tolerance.
+//! bound here, on every format that has such a row (`F4` has none). Every
+//! pinned observation is the exact `f64` widening of the result, compared by
+//! bit pattern, so the sign of zero and of infinity is asserted and no pinned
+//! assertion carries a tolerance.
 
 use eunomia::{Bf16, Bf4, Bf8, FloatElement, NumericElement, F16, F32, F4, F64, F8};
 

@@ -13,9 +13,10 @@
 //! `(B̃ + 4εq̃)·ỹ + s/2` when `(4q̃ + 2)ε ≤ 1`, and `ỹ(1 ± τ)` brackets the pre-overflow value for
 //! `τ = B̃ + 8εq̃`. The extra `4εq̃ ≥ 8a·τ` (as `τ ≤ q̃` when `8εq̃ ≤ 1`) covers the at most `7a` of
 //! roundings in forming `τ`, `τ·ỹ + s/2` and the comparisons. Both conditions hold on every row:
-//! `q̃ ≤ 2^24` (`F4`, `e = 24`) and `ε ≤ 48a` in the sweeps, `q̃ < 100` and `ε < 10^-12` in the
-//! rows `integer_power` hands over. `Row::new` asserts `e·log2(m) < 1024`. For `f64` and `F64`,
-//! `a = u`, so the check holds `y` to about `17·B_e` there.
+//! the sweeps have `e ≤ 24` and `u ≤ 1/2`, so `ε ≤ 48a` and `q̃ ≤ 2^24` and both products stay
+//! under `10^-6`; the rows `integer_power` hands over have `e ≤ 1074`, `q̃ < 100` and
+//! `ε < 10^-12`, and both products stay under `10^-9`. `Row::new` asserts `e·log2(m) < 1024`.
+//! For `f64` and `F64`, `a = u`, so the check holds `y` to about `17·B_e` there.
 //!
 //! Pinned rows (exact rationals). `Bf8` `powi(7·2^-8, -3)` has `y = 2^24/343 = 48913.2` and
 //! `y(1 ± B_3)` = 73013, 24813 around `T = 61440`; the `f32` row `powi(0x2a214518, -3)` has
