@@ -93,7 +93,7 @@ impl F32 {
     #[inline]
     #[must_use]
     pub fn from_count_reciprocal(n: usize) -> Self {
-        Self(reciprocal::nearest_f32(n))
+        Self(reciprocal::nearest::<f32>(n))
     }
 }
 
@@ -139,7 +139,7 @@ impl F64 {
     #[inline]
     #[must_use]
     pub fn from_count_reciprocal(n: usize) -> Self {
-        Self(reciprocal::nearest_f64(n))
+        Self(reciprocal::nearest::<f64>(n))
     }
 }
 
