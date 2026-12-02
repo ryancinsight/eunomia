@@ -38,7 +38,7 @@ fn cargo_dependency_tree(extra_args: &[&str]) -> String {
             "--prefix",
             "none",
             "--format",
-            "{p} {f}",
+            "{p}",
         ])
         .args(extra_args)
         .arg("--manifest-path")
@@ -56,21 +56,16 @@ fn cargo_dependency_tree(extra_args: &[&str]) -> String {
 fn bytemuck_derive_enabled(tree: &str) -> bool {
     tree.lines()
         .any(|line| line.starts_with("bytemuck_derive "))
-        || tree
-            .lines()
-            .filter(|line| line.starts_with("bytemuck "))
-            .any(|line| {
-                line.split_whitespace()
-                    .skip(2)
-                    .flat_map(|features| features.split(','))
-                    .any(|feature| feature == "derive")
-            })
 }
 
 #[test]
-fn bytemuck_feature_parser_detects_comma_delimited_derive() {
-    let tree = "bytemuck v1.25.2 bytemuck_derive,derive";
-    assert!(bytemuck_derive_enabled(tree));
+fn bytemuck_derive_detection_distinguishes_package_from_path() {
+    let enabled = "bytemuck v1.25.2 bytemuck_derive,derive\n\
+                   bytemuck_derive v1.12.1 (proc-macro)";
+    assert!(bytemuck_derive_enabled(enabled));
+
+    let disabled = r"bytemuck v1.25.2 (D:\vendor,derive,cache\bytemuck)";
+    assert!(!bytemuck_derive_enabled(disabled));
 }
 
 #[test]
