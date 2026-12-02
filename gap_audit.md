@@ -2,9 +2,86 @@
 
 ## Incremental release baseline
 
-Reviewed [eunomia 0.12.1](crates/eunomia/Cargo.toml) at [31f90b4808c0](https://github.com/ryancinsight/eunomia/tree/31f90b4808c0847d48b3af8a96baf685cdeacdbe). The exact version appears in the [registry](https://crates.io/crates/eunomia/0.12.1).
+Reviewed live `main` at
+[`eb44a5014ad8`](https://github.com/ryancinsight/eunomia/commit/eb44a5014ad84e386ba045b4020bffa0e90d4710)
+on 2026-12-02. The manifest remains 0.12.1. The latest tagged and
+documented pair is [eunomia 0.12.1](https://docs.rs/crate/eunomia/0.12.1)
+and [eunomia-derive 0.12.1](https://docs.rs/crate/eunomia-derive/0.12.1).
+Use their shared release commit as the published comparator.
 
-The next [patch] checkpoint uses [powi subnormal](crates/eunomia/tests/float_element/powi_subnormal.rs). [Target version and acceptance criteria](checklist.md#stable-release-checklist).
+| Area | Evidence at planning time | Remaining release gate |
+| --- | --- | --- |
+| Core trait/API | [#229](https://github.com/ryancinsight/eunomia/pull/229) merged the `Complex<T>` bound. Leto `main` still has the earlier generic `Scalar` bound. | 0.13.0 candidate/package test with Leto's `RealElement` bound. A 0.12.2 backport starts at the released tag. |
+| Integer-power proof | Draft [#237](https://github.com/ryancinsight/eunomia/pull/237) carries the all-format sweep and prior pins. Its local evidence identifies carry-loss sensitivity on eight formats and a distinct surviving branch mutation. | Review and rerun on integrated source. Retain the F4/Bf4 limitations and remaining power evidence in 0.13.1. |
+| Checked counts | `convert/integer.rs` derives the range from the integer type's `BITS`. The existing [`usize` test item](backlog.md#EUNOMIA-USIZE-CHECKED-COUNT-ROWS) proposes 64-bit rows. | Record target-width-aware positive and rejection boundaries for supported targets. |
+| Macro acceptance | [#241](https://github.com/ryancinsight/eunomia/pull/241) landed padded C `Zeroable` acceptance alongside `Pod` rejection. The derive macros are available with defaults disabled at the baseline. | Qualify packaged compile-pass and compile-fail fixtures before freezing macro acceptance. |
+| Feature boundaries | Draft [#239](https://github.com/ryancinsight/eunomia/pull/239) separates derive availability. `bytemuck` remains unconditional in `crates/eunomia/Cargo.toml`, and ADR 0003 currently describes that contract. | Resolve the two feature decisions independently and prove the actual downstream opt-in/opt-out and GPU ABI graphs in 0.14.0. |
+| Supported targets | [Linux CI](https://github.com/ryancinsight/eunomia/actions/runs/46290187611) and the [Rust 1.95 MSRV check](https://github.com/ryancinsight/eunomia/actions/runs/46290187265) passed at the reviewed head. The NEON differential is AArch64-only. | Native AArch64 baseline now passed. Obtain final-head AArch64 and native x86-64 dispatch, archive/NumPy, and performance evidence before beta. |
+| Release controls | Main pushes and a schedule can activate pending-version publication. The explicit SemVer job names only `eunomia`. | Keep version bumps gated, compare both public surfaces, run macro compile fixtures, and record derive-first publication plus a registry-only consumer graph. |
+
+See the [sprint ladder](backlog/milestones.md) and
+[execution checklist](checklist.md#stable-release-checklist) for the
+assigned versions and gates.
+
+
+### Native replay and focused probes
+
+The baseline was reconstructed from exact Git objects at `eb44a5014ad8`
+and run on Apple Silicon (`aarch64-apple-darwin`) with Rust 1.97.0.
+The locked offline workspace suite with `rkyv,serde` passed **249 tests
+and 30 doctests**. The native test
+`neon_f8_unpack_bit_matches_scalar_for_every_byte_and_phase` passed
+with all 256 encodings, 16 phases and lengths 0 through 256. This
+provides current E-030 execution evidence for the reviewed revision.
+The final candidate still needs its own native receipt.
+
+The locked all-target workspace check with
+`--no-default-features --features rkyv,serde` passed. With CPython 3.14.7
+and NumPy 2.4.5, the locked all-feature workspace run passed **251 tests
+and 30 doctests**. Rust 1.95.0 passed the locked all-feature, all-target
+workspace check on the same host. Array transfer and interpreter-floor
+evidence remain open.
+
+| Finding and source | Observation | Sprint disposition |
+| --- | --- | --- |
+| Complex range in [`types/complex/float.rs`](crates/eunomia/src/types/complex/float.rs) | `Complex64::new(f64::MAX / 4.0, 0.0).norm()` returned infinity, and the same construction with `f64::MIN_POSITIVE` returned zero. Both magnitudes are representable. `norm` computes `sqrt(norm_sqr)` and the intermediate square changes range. | 0.13.5 pins these witnesses, audits the downstream complex methods and proposes a range/branch-cut contract for the 0.14.0 decision. |
+| Proc-macro crate path in [`expand.rs`](crates/eunomia-derive/src/expand.rs) | A fresh consumer resolved Eunomia as `datatype`. Applying `datatype::Pod` and `datatype::Zeroable` to a one-field transparent `u32` wrapper failed with E0433 for the generated `::eunomia` path. | 0.13.7 adds the packaged compile matrix and records the canonical-name requirement or the accepted alias behavior for 0.14.0. |
+| Archive compatibility in [`packed/rkyv.rs`](crates/eunomia/src/packed/rkyv.rs) | Cow and Vec record an archived logical length and verify it against archived byte capacity. The current tests exercise in-memory round-trips and rejection. The manifest selects 32-bit archive pointers. | 0.14.4 records accepted byte/length policies and uses immutable release fixtures in addition to round-trips. |
+| Runtime NumPy coverage in [`complex_provider_contract.rs`](crates/eunomia/tests/complex_provider_contract.rs) | The tests assert the selected `Element` implementation, dtype name and item size. Rust–Python array-transfer coverage remains open. | 0.14.5 adds contiguous/strided round-trips and covers the declared runtime matrix. |
+| Conversion migration in [`ADR 0007`](docs/adr/0007-retire-castfrom.md) | The public crate source contains neither `CastFrom` nor `CastTo`, and the book describes them as historical. The decision record still reads Proposed. | 0.13.9 reconciles the source, publication and consumer evidence before the last incompatible API line. |
+| SIMD dispatch, baseline versus candidate | Current native AArch64 test passed. The existing AVX2 differential covers the gather path. Current hosted CI uses Linux. Fresh x86 native and cross-platform evidence remain open. | 0.14.3 records actual CPU features and dispatch. 0.14.7 closes the remaining target matrix. |
+
+The replays used `cargo +1.97.0 nextest run --offline --locked --workspace`
+and its `cargo test --doc` counterpart under both feature profiles.
+The checks used `cargo check --offline --locked --workspace --all-targets`
+and the feature flags above. The two probes were separate path-dependent
+consumer fixtures. These receipts apply to the baseline source.
+
+
+### Staged 0.13.0 Leto handoff
+
+At [Leto `beebc302`](https://github.com/ryancinsight/leto/commit/beebc302c3e6b676860e21c6184bd5ebffbe03c3),
+the locked `leto-ops` check passed with published Eunomia 0.12.1.
+Staging both 0.13.0 archives from [#244](https://github.com/ryancinsight/eunomia/pull/244)
+and updating Leto's direct requirement and `RealElement` bound produced
+two Eunomia identities. Hermes's implementations of `LaneScalar`,
+`SimdOps` and `BackendKernel` applied to its 0.12.1 F16/Bf16 types,
+so Leto's 0.13.0 types failed the bounds.
+
+| Staged source | Requirement change exercised |
+| --- | --- |
+| Aequitas 0.5.0 archive | Point its scalar/layout dependency at 0.13.0. |
+| Hermes `87832abef93a` | Point Hermes SIMD, core and intrinsics at that same identity via the workspace requirement. |
+| Mnemosyne `e14d388d5b71` | Point the arena and memory paths at the same identity. Moirai picked it up through Mnemosyne. |
+| Leto `beebc302c3e6` | Move the direct requirement and add the ADR 0013 complex `Scalar` bound. |
+
+With those temporary provider requirement changes and Cargo path
+overrides, `cargo tree --locked --offline -p leto-ops -i eunomia`
+resolved one Eunomia 0.13.0. `cargo +1.97.0 nextest run --offline --locked
+-p leto -p leto-ops` passed **1,263 tests** on Apple Silicon. These
+receipts qualify the staged graph. Actual upstream releases/pins and
+Leto's registry-only pair remain 0.13.0 exit evidence.
+
 
 ## Apollo-facing surface — zero-cost verification, 2026-09-06 — clean
 
