@@ -117,6 +117,7 @@ jobs:
         run: |
           set -euo pipefail
           for features in \
+            "" \
             "--no-default-features" \
             "--no-default-features --features rkyv" \
             "--no-default-features --features serde" \
@@ -134,6 +135,11 @@ jobs:
 
       - name: Run native tests
         run: cargo nextest run --locked --workspace --features rkyv,serde
+
+      - name: Run derive feature contract tests
+        run: |
+          cargo nextest run --locked -p eunomia --test layout_derive
+          cargo nextest run --locked -p eunomia --test layout --no-default-features
 
       - name: Run documentation tests
         run: cargo test --locked --workspace --features rkyv,serde --doc

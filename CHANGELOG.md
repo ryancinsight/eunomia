@@ -10,19 +10,8 @@ All notable changes to Eunomia are documented here.
   the primitive floats and integers, `F16`, `Bf16`, `F32`, `F64`, `Bf8`, `Bf4`,
   `F8`, `F4`, `I8`, `I16` and `I32`. `FloatElement` has it as a supertrait.
 
-### Changed
-
-- The core dependency graph no longer enables `bytemuck`'s procedural derive
-  feature. Eunomia's `bytemuck::{Pod, Zeroable}` implementations remain
-  available, while no-default builds avoid the derive crate and parser
-  dependencies.
-
 ### Breaking
 
-- [major] `--no-default-features` no longer exports the `Pod` and `Zeroable`
-  derive macros. The native marker traits and byte-layout operations remain
-  available, and the default configuration retains both derives through the
-  `derive` feature.
 - [major] `Complex<T>` is a `NumericElement` only for
   `T: RealElement + Neg<Output = T>`. `Complex<Complex<T>>` is no longer a
   `NumericElement`: its `min_scalar` and `max_scalar` returned the second
@@ -32,9 +21,6 @@ All notable changes to Eunomia are documented here.
 
 ### Migration
 
-- Consumers that set `default-features = false` and use `#[derive(Pod)]` or
-  `#[derive(Zeroable)]` add `features = ["derive"]` to their Eunomia dependency
-  after selecting a release or Git revision that advertises the feature.
 - Use a real component, such as `Complex<f64>`, where `Complex<Complex<f64>>`
   was spelled; a pair of complex values is a `[Complex<f64>; 2]` or a domain
   type.
