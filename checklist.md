@@ -41,8 +41,11 @@ patch number before proposing a cut.
 
 Use the [0.13 sprint exits](backlog/milestones.md#M-real-components).
 
-- [ ] **0.13.0** — Prove ADR 0013, padded `Zeroable`, and Leto's staged
-  and registry-pair tests. Record Coeus, Apollo F16 and Electra results.
+- [ ] **0.13.0** — Prove ADR 0013 and padded `Zeroable`. The staged
+  Leto/Aequitas/Hermes/Mnemosyne graph passed 1,263 tests. Qualify the
+  final approved pair and repeat Leto's tests against coherent adopted
+  pins and registry packages without local overrides. Record Coeus,
+  Apollo F16 and Electra results.
 - [ ] **0.13.1** — Qualify [#237](https://github.com/ryancinsight/eunomia/pull/237)
   and the remaining bound, bias and saturation cases across all formats.
 - [ ] **0.13.2** — Verify checked conversions, independent rounding

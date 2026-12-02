@@ -58,6 +58,31 @@ and the feature flags above. The two probes were separate path-dependent
 consumer fixtures. These receipts apply to the baseline source.
 
 
+### Staged 0.13.0 Leto handoff
+
+At [Leto `beebc302`](https://github.com/ryancinsight/leto/commit/beebc302c3e6b676860e21c6184bd5ebffbe03c3),
+the locked `leto-ops` check passed with published Eunomia 0.12.1.
+Staging both 0.13.0 archives from [#244](https://github.com/ryancinsight/eunomia/pull/244)
+and updating Leto's direct requirement and `RealElement` bound produced
+two Eunomia identities. Hermes's implementations of `LaneScalar`,
+`SimdOps` and `BackendKernel` applied to its 0.12.1 F16/Bf16 types,
+so Leto's 0.13.0 types failed the bounds.
+
+| Staged source | Requirement change exercised |
+| --- | --- |
+| Aequitas 0.5.0 archive | Point its scalar/layout dependency at 0.13.0. |
+| Hermes `87832abef93a` | Point Hermes SIMD, core and intrinsics at that same identity via the workspace requirement. |
+| Mnemosyne `e14d388d5b71` | Point the arena and memory paths at the same identity. Moirai picked it up through Mnemosyne. |
+| Leto `beebc302c3e6` | Move the direct requirement and add the ADR 0013 complex `Scalar` bound. |
+
+With those temporary provider requirement changes and Cargo path
+overrides, `cargo tree --locked --offline -p leto-ops -i eunomia`
+resolved one Eunomia 0.13.0. `cargo +1.97.0 nextest run --offline --locked
+-p leto -p leto-ops` passed **1,263 tests** on Apple Silicon. These
+receipts qualify the staged graph. Actual upstream releases/pins and
+Leto's registry-only pair remain 0.13.0 exit evidence.
+
+
 ## Apollo-facing surface — zero-cost verification, 2026-09-06 — clean
 
 Method: codegen inspection of the three surfaces Apollo consumes at scale,

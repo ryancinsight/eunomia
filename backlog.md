@@ -24,7 +24,8 @@
 - Scope: 0.13.1 for the integer-power oracle and residual mutants, 0.13.2
   for count/rounding evidence, 0.13.3 for extrema and zero signs, 0.13.4 for
   special functions and 0.13.6 for representation/promotion. The complex
-  range audit owns 0.13.5.
+  range audit owns 0.13.5. Count reciprocal implementation and threshold
+  regressions are in [#244](https://github.com/ryancinsight/eunomia/pull/244).
 - Acceptance: Apply the issue-level acceptance criteria below, plus
   independent value/bit oracles, pointer-width thresholds and stated
   error bounds. Compare with 0.13.0. Route a change in the published
@@ -70,26 +71,37 @@
 - status: todo; priority: verification; milestone: M-platform-qualification; needs: EUNOMIA-V1-FEATURE-COHORT.
 - Scope: 0.14.1 packaged graphs, 0.14.2 GPU ABI, 0.14.3 native SIMD and
   no-std dispatch, 0.14.4 archives, 0.14.5 NumPy, 0.14.6 performance,
-  0.14.7 platform/parity, 0.14.8 docs, 0.14.9 freeze entry.
+  0.14.7 platform/parity, 0.14.8 docs, 0.14.9 freeze entry. The packed
+  storage changes in [#244](https://github.com/ryancinsight/eunomia/pull/244)
+  carry the append regression and allocation evidence into 0.14.4.
 - Acceptance: Preserve promised representation bits, qualify checked
   archive views, measure benchmark or allocation regressions on the
   affected targets, and obtain an exact two-crate freeze-entry review.
 
 
 <a id="EUNOMIA-REAL-COMPONENT-RELEASE"></a>
-## EUNOMIA-REAL-COMPONENT-RELEASE — the release carrying ADR 0013 is 0.13.0 and ships with the leto `RealElement` bound [major]
+## EUNOMIA-REAL-COMPONENT-RELEASE — coordinate the 0.13.0 type identity across the Leto graph [major]
 - status: blocked; priority: correctness; milestone: M-real-components; needs: none; basis: `b13d421f24b9`.
-- Outcome: no 0.12.x release carries the narrowed `Complex<T>` impl; the release that does is the next breaking 0.x, 0.13.0, and leto changes its `Complex` `Scalar` impl in the same co-evolution unit.
-- Evidence (`b13d421f24b9`, read; [ADR 0013](docs/adr/0013-real-complex-components.md) Decision 4 and revision note; eunomia#229): every stack member resolves eunomia from the crates.io registry at 0.12.1 (leto `Cargo.lock:419`, requirement `0.12.1`, caret),
-  so a 0.12.x release cut from `main` reaches leto through `cargo update` and fails there (E0277, `T: RealElement`, through `Scalar: NumericElement`); leto cannot name `eunomia::RealElement` until a release exports it.
-- Acceptance: leto `crates/leto-ops/src/domain/scalar/impls.rs:313` reads `impl<T> Scalar for Complex<T> where T: Scalar + eunomia::RealElement + core::ops::Neg<Output = T> {}` and requires the released eunomia 0.13.x; leto builds and tests against it;
-  `git ls-tree -r <tag> --name-only` and `git grep -n RealElement <tag> -- crates` show `RealElement` in the 0.13.0 tag and in no 0.12.x tag.
-- Blocker: release authority; re-open trigger: the user's release decision for eunomia 0.13.0.
-- Next step: prepare and test the Leto change against staged 0.13.0
-  archives before the release decision. After authorized publication,
-  validate the prepared Leto change on the registry pair and advance its
-  requirement as part of the same co-evolution unit.
-- Scope: leto `crates/leto-ops/src/domain/scalar/impls.rs`, eunomia workspace version.
+- Outcome: Release the [ADR 0013](docs/adr/0013-real-complex-components.md)
+  bound in 0.13.0. Leto adds `RealElement` to its complex `Scalar` impl.
+  Aequitas, Hermes and Mnemosyne must resolve the same Eunomia identity
+  before Leto adopts the published pair. Keep 0.12.x on the old bound.
+- Evidence: On Leto `beebc302c3e6`, the Leto-only change to staged 0.13.0
+  retained 0.12.1 through Aequitas 0.5.0, Hermes `87832ab`, and
+  Mnemosyne `e14d388`. `leto-ops` failed on F16/Bf16 `LaneScalar`,
+  `SimdOps` and `BackendKernel`. Staging the three provider requirements
+  against the same package pair passed 1,263 Leto and Leto Ops tests.
+  See the [staged graph and receipts](gap_audit.md#staged-0130-leto-handoff).
+- Acceptance: Stage one core and one derive identity. Verify Leto's
+  `T: Scalar + eunomia::RealElement + Neg<Output = T>` bound and run both
+  package suites. Publish Eunomia after release approval, then advance
+  the pinned/registry Aequitas, Hermes and Mnemosyne requirements, and
+  rerun the Leto tests on the resulting graph without local overrides.
+  Confirm `RealElement` is in the 0.13.0 source tag and absent in 0.12.x.
+- Blocker: release approval and a coherent downstream provider cohort.
+- Scope: Eunomia package pair, Leto workspace/complex `Scalar` bound,
+  and the adopted Aequitas, Hermes SIMD and Mnemosyne provider pins.
+
 
 <a id="EUNOMIA-POWI-SUBNORMAL-SWEEP"></a>
 ## EUNOMIA-POWI-SUBNORMAL-SWEEP — the powi subnormal bound is pinned on three rows, not swept on every format [patch]

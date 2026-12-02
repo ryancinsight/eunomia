@@ -62,7 +62,11 @@ consumer and the same compatibility gates.
 
 ## 0.13.0–0.13.9 · scalar and macro contracts
 
-Start with the 0.12.1 baseline and a staged Leto candidate. The patch
+Start with the 0.12.1 baseline and a staged Leto candidate. Update
+Aequitas, Hermes and Mnemosyne to the same candidate package identity
+before testing Leto. A Leto-only upgrade fails when Hermes traits belong
+to the old provider. Keep release and adoption receipts separate from
+the [local staging result](../gap_audit.md#staged-0130-leto-handoff). The patch
 sprints then build the compatibility, feature and migration evidence
 needed for 0.14.0. Capture 0.13.0 benchmark inputs before the feature
 change. Use 0.13.10+ for compatible fixes or remaining verification.
@@ -71,7 +75,7 @@ The 0.13.9 gate must account for the resulting exact approved head.
 
 | Version | Sprint | `eunomia` | `eunomia-derive` | Acceptance evidence |
 | --- | --- | --- | --- | --- |
-| 0.13.0 | Real complex components | Ship [ADR 0013][complex-adr] with 23 real markers, 18 admitted complex component rows, nested `NumericElement` rejection and the inherited float bound. | Ship padded `Zeroable` acceptance. Verify padded C, padding-free C, generic transparent and rejected generic C `Pod`. | Build staged Leto with `Scalar + RealElement + Neg` before any version bump. Check Coeus, Apollo F16 and Electra. Rerun Leto after indexing with one registry core identity. |
+| 0.13.0 | Real complex components | Ship [ADR 0013][complex-adr] with 23 real markers, 18 admitted complex component rows, nested `NumericElement` rejection and the inherited float bound. | Ship padded `Zeroable` acceptance. Verify padded C, padding-free C, generic transparent and rejected generic C `Pod`. | Build staged Leto with `Scalar + RealElement + Neg` and one Eunomia identity across Aequitas, Hermes and Mnemosyne. Check Coeus, Apollo F16 and Electra. Rerun Leto with adopted pins and registry packages after indexing. |
 | 0.13.1 | Integer-power proof | Review [#237][powi-pr], retain the old pins and ten format sweeps, and resolve the bound margin, quotient bias, saturation guard and extreme-value findings. | Recheck the 0.13.0 macro acceptance and packaged fixture. | Record independent error estimates, eight carry-drop detections, F4/Bf4 limitations and surviving mutant disposition. If #237 lands before `.0`, use `.1` for residual proof. |
 | 0.13.2 | Scalar conversions and checked counts | Audit `count.rs`, `integer.rs`, `odd.rs` and `kernel.rs`. Cover count reciprocal, double rounding, const/runtime parity, and 32/64-bit boundaries where supported. | Compile fixed-size scalar and array layout fixtures across target widths. | Replay ≤8-bit encoding sweeps and existing 16-bit cases with the independent oracles. Verify width-aware `ceil` conversion, typed errors and unchanged test coverage after count-test consolidation. |
 | 0.13.3 | Extrema, ordering and signed zero | Reconcile ADR 0005, primitive and wrapper ties, complex lexicographic selection, fold identities and NaN behavior. | Recheck float and complex marker acceptance. | Record both argument orders and `to_bits` for real and imaginary axes. Send proposed behavior changes to 0.14.0. |
