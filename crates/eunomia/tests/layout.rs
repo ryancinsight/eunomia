@@ -85,13 +85,103 @@ fn cargo_package_line(package: &str) -> String {
         .to_string()
 }
 
+/// The metadata Cargo reports for the workspace in the given feature
+/// configuration.
+fn cargo_metadata(extra_args: &[&str]) -> serde_json::Value {
+    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+    let output = std::process::Command::new(cargo)
+        .current_dir(std::env::temp_dir())
+        .args(["metadata", "--locked", "--format-version", "1"])
+        .args(extra_args)
+        .arg("--manifest-path")
+        .arg(manifest)
+        .output()
+        .expect("cargo metadata should execute");
+    assert!(
+        output.status.success(),
+        "cargo metadata failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).expect("cargo metadata should emit JSON")
+}
+
+/// The package identifier of a workspace member.
+fn workspace_member_id(metadata: &serde_json::Value, name: &str) -> String {
+    let members = metadata["workspace_members"]
+        .as_array()
+        .expect("the metadata should list workspace members");
+    let packages = metadata["packages"]
+        .as_array()
+        .expect("the metadata should list packages");
+    let mut identifiers = packages
+        .iter()
+        .filter(|package| {
+            package["name"] == name && members.iter().any(|member| member == &package["id"])
+        })
+        .map(|package| {
+            package["id"]
+                .as_str()
+                .expect("a package identifier should be a string")
+                .to_string()
+        });
+    let identifier = identifiers
+        .next()
+        .expect("the workspace should contain the package");
+    assert!(
+        identifiers.next().is_none(),
+        "the workspace should contain one package named {name}"
+    );
+    identifier
+}
+
+/// The package identifiers of a member's active dependency edges.
+fn active_dependency_ids(metadata: &serde_json::Value, member_id: &str) -> Vec<String> {
+    let node = metadata["resolve"]["nodes"]
+        .as_array()
+        .expect("the metadata should list resolve nodes")
+        .iter()
+        .find(|node| node["id"] == member_id)
+        .expect("the resolve graph should contain the member");
+    node["deps"]
+        .as_array()
+        .expect("a resolve node should list dependencies")
+        .iter()
+        .map(|dependency| {
+            dependency["pkg"]
+                .as_str()
+                .expect("a dependency should carry a package identifier")
+                .to_string()
+        })
+        .collect()
+}
+
 #[test]
 fn derive_feature_controls_only_the_optional_macro_crate() {
-    let derive_line = cargo_package_line("eunomia-derive");
+    let default_metadata = cargo_metadata(&[]);
+    let derive_metadata = cargo_metadata(&["--no-default-features", "--features", "derive"]);
+    let no_default_metadata = cargo_metadata(&["--no-default-features"]);
+
+    let derive_member_id = workspace_member_id(&default_metadata, "eunomia-derive");
+    let eunomia_id = workspace_member_id(&default_metadata, "eunomia");
+
+    for (configuration, metadata) in [("default", &default_metadata), ("derive", &derive_metadata)]
+    {
+        assert!(
+            active_dependency_ids(metadata, &eunomia_id).contains(&derive_member_id),
+            "the {configuration} configuration must depend on the workspace member {derive_member_id}"
+        );
+    }
+    assert!(
+        !active_dependency_ids(&no_default_metadata, &eunomia_id).contains(&derive_member_id),
+        "the no-default configuration must not depend on the derive package"
+    );
 
     let default_tree = cargo_dependency_tree("eunomia", &[]);
     assert!(
-        default_tree.lines().any(|line| line.trim() == derive_line),
+        default_tree
+            .lines()
+            .any(|line| line.trim() == cargo_package_line("eunomia-derive")),
         "the default graph must resolve the workspace eunomia-derive package:\n{default_tree}"
     );
 
@@ -119,7 +209,9 @@ fn derive_feature_controls_only_the_optional_macro_crate() {
         &["--no-default-features", "--features", "derive"],
     );
     assert!(
-        derive_tree.lines().any(|line| line.trim() == derive_line),
+        derive_tree
+            .lines()
+            .any(|line| line.trim() == cargo_package_line("eunomia-derive")),
         "the derive feature must resolve the workspace eunomia-derive package:\n{derive_tree}"
     );
 

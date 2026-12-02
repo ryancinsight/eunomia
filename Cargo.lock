@@ -213,6 +213,7 @@ dependencies = [
  "pyo3",
  "rkyv",
  "serde",
+ "serde_json",
  "tracing",
  "tracing-subscriber",
 ]

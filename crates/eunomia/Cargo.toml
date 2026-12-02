@@ -35,6 +35,10 @@ numpy = ["dep:numpy", "dep:pyo3", "std"]
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
 criterion = "0.5"
+# Reads the package identifiers that `cargo metadata` reports for the feature
+# contract test. The crate is already in the lock through criterion, so the
+# test adds no package to the dependency graph.
+serde_json = "1"
 
 [[test]]
 name = "layout_derive"
