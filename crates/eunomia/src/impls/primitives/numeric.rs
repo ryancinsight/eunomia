@@ -353,6 +353,17 @@ where
         self.re.count_ones() + self.im.count_ones()
     }
 
+    /// Selects by the real component, then by the imaginary component.
+    /// Equal pairs retain the left operand's component encodings, including
+    /// any differences in zero signs.
+    ///
+    /// ```
+    /// use eunomia::{Complex64, NumericElement};
+    ///
+    /// let negative = Complex64::new(-0.0, 1.0);
+    /// let positive = Complex64::new(0.0, 1.0);
+    /// assert_eq!(negative.min_scalar(positive).re.to_bits(), (-0.0_f64).to_bits());
+    /// ```
     #[inline(always)]
     fn min_scalar(self, other: Self) -> Self {
         if self.re < other.re || (self.re == other.re && self.im <= other.im) {
@@ -362,6 +373,9 @@ where
         }
     }
 
+    /// Selects by the real component, then by the imaginary component.
+    /// Equal pairs retain the left operand's component encodings, including
+    /// any differences in zero signs.
     #[inline(always)]
     fn max_scalar(self, other: Self) -> Self {
         if self.re > other.re || (self.re == other.re && self.im >= other.im) {
