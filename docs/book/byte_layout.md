@@ -40,11 +40,20 @@ pub unsafe trait Pod: Sized {
   they assert; every impl carries a `// SAFETY:` justification, and the
   scalar wrappers' `const _` size/alignment assertions pin the layout the
   impls rely on.
-- **`bytemuck` bridge.** The `bytemuck` feature bridges these to
+- **`bytemuck` bridge.** Eunomia's types also implement
   `bytemuck::{Pod, Zeroable}` for GPU/FFI boundaries that fix that contract.
+  The bridge does not enable `bytemuck`'s procedural derive feature.
 - **Whole-vocabulary coverage.** `F16`/`Bf16`/`F32`/`F64`/`F4`/`F8`/`Bf4`/
   `Bf8`/`I8`/`I16`/`I32` and `Complex<T>` (when `T` is) are `Pod`/`Zeroable`
   — every value is a valid byte string.
+
+## Derive macros
+
+The default configuration exports `Pod` and `Zeroable` derive macros beside
+the marker traits. Consumers that set `default-features = false` retain the
+native traits and byte-layout operations without the procedural macro
+dependency. Such a consumer must add `features = ["derive"]` to its Eunomia
+dependency when it derives either marker trait.
 
 ## Outline of this chapter
 
