@@ -35,6 +35,21 @@ pub unsafe trait Zeroable: Sized {
 /// - Every bit pattern of `size_of::<Self>()` bytes is a valid `Self`.
 /// - `Self` contains no padding bytes, no interior mutability, and no pointers
 ///   or references.
+///
+/// A padded C representation cannot derive `Pod`, even when it separately
+/// derives [`Zeroable`] and `Copy`:
+///
+/// ```compile_fail
+/// use eunomia::{Pod, Zeroable};
+///
+/// #[repr(C)]
+/// #[derive(Clone, Copy, Zeroable)]
+/// #[derive(Pod)]
+/// struct PaddedParameters {
+///     tag: u8,
+///     count: u32,
+/// }
+/// ```
 pub unsafe trait Pod: Zeroable + Copy + 'static {}
 
 macro_rules! impl_layout_markers {

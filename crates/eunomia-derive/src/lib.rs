@@ -12,7 +12,8 @@ use syn::parse_macro_input;
 ///
 /// Every field must already implement `eunomia::Zeroable`. The derive rejects
 /// Rust's default representation and packed representations because their
-/// layout is not a stable byte contract for GPU or FFI transport.
+/// layout is not a stable representation contract. C-layout padding is
+/// permitted because `Zeroable` requires only a valid all-zero value.
 #[proc_macro_derive(Zeroable)]
 pub fn derive_zeroable(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input);
