@@ -101,14 +101,28 @@ fn cargo_package_identity(package: &str) -> (String, Option<String>) {
     (version.to_string(), local_path)
 }
 
-/// Whether the tree resolves exactly this package: the same name, the same
-/// version, and the same local source.
+/// Whether the tree resolves exactly this package.
+///
+/// A path package's Cargo identifier is `path+file://<directory>#<version>`,
+/// and `cargo tree` renders that identifier as the package name, the version,
+/// and the package directory. Comparing the name, the version, and the whole
+/// directory therefore compares the package identifiers: a copy of the package
+/// in another directory, or a registry copy of the same name and version, does
+/// not satisfy the check.
 fn tree_resolves(tree: &str, name: &str, version: &str, local_path: &str) -> bool {
     let prefix = format!("{name} v{version} ");
-    let needle = local_path.replace('\\', "/");
+    let expected = format!("({})", local_path.replace('\\', "/"));
     tree.lines()
         .filter(|line| line.starts_with(&prefix))
-        .any(|line| line.replace('\\', "/").contains(&needle))
+        .map(|line| line.replace('\\', "/"))
+        .any(|line| {
+            if cfg!(windows) {
+                line.to_ascii_lowercase()
+                    .ends_with(&expected.to_ascii_lowercase())
+            } else {
+                line.ends_with(&expected)
+            }
+        })
 }
 
 #[test]

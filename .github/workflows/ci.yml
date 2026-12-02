@@ -144,6 +144,12 @@ jobs:
       - name: Run documentation tests
         run: cargo test --locked --workspace --features rkyv,serde --doc
 
+      # The derive-off examples are compiled only without default features, so
+      # the documentation tests must run in that configuration as well; with
+      # default features alone they would never execute.
+      - name: Run documentation tests without default features
+        run: cargo test --locked --workspace --no-default-features --doc
+
       # Broken intra-doc links do not fail an ordinary build, so without this
       # gate they accumulate: seventeen were already present when it was added.
       - name: Build documentation

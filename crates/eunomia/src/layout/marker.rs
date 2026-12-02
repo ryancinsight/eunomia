@@ -61,12 +61,15 @@ pub unsafe trait Zeroable: Sized {
            so a derived implementation cannot be written:\n\
            \n\
            ```compile_fail\n\
-           use eunomia::Pod;\n\
+           use eunomia::{Pod, Zeroable};\n\
            \n\
-           #[derive(Pod)]\n\
-           struct Parameters {\n\
-               count: u32,\n\
-           }\n\
+           #[repr(transparent)]\n\
+           #[derive(Clone, Copy, Pod)]\n\
+           struct Parameters(u32);\n\
+           \n\
+           // SAFETY: the transparent `u32` representation has no padding and no\n\
+           // invalid bit patterns, so every bit pattern of `Parameters` is valid.\n\
+           unsafe impl Zeroable for Parameters {}\n\
            ```"
 )]
 pub unsafe trait Pod: Zeroable + Copy + 'static {}
