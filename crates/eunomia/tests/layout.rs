@@ -68,14 +68,63 @@ fn bytemuck_derive_detection_distinguishes_package_from_path() {
     assert!(!bytemuck_derive_enabled(disabled));
 }
 
+/// The version and local source Cargo assigns to a package.
+///
+/// The identity comes from `cargo pkgid`, so a registry copy of a workspace
+/// package cannot satisfy a check that expects the workspace member.
+fn cargo_package_identity(package: &str) -> (String, Option<String>) {
+    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+    let output = std::process::Command::new(cargo)
+        .current_dir(std::env::temp_dir())
+        .args(["pkgid", "--locked", "-p", package])
+        .arg("--manifest-path")
+        .arg(manifest)
+        .output()
+        .expect("cargo pkgid should execute");
+    assert!(
+        output.status.success(),
+        "cargo pkgid failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let identifier = String::from_utf8(output.stdout).expect("cargo pkgid should emit UTF-8");
+    let identifier = identifier.trim();
+    let (source, revision) = identifier
+        .rsplit_once('#')
+        .expect("a package identifier carries a revision");
+    let version = revision
+        .rsplit_once('@')
+        .map_or(revision, |(_, version)| version);
+    let local_path = source
+        .strip_prefix("path+file://")
+        .map(|path| path.trim_start_matches('/').to_string());
+    (version.to_string(), local_path)
+}
+
+/// Whether the tree resolves exactly this package: the same name, the same
+/// version, and the same local source.
+fn tree_resolves(tree: &str, name: &str, version: &str, local_path: &str) -> bool {
+    let prefix = format!("{name} v{version} ");
+    let needle = local_path.replace('\\', "/");
+    tree.lines()
+        .filter(|line| line.starts_with(&prefix))
+        .any(|line| line.replace('\\', "/").contains(&needle))
+}
+
 #[test]
 fn derive_feature_controls_only_the_optional_macro_crate() {
+    let (derive_version, derive_path) = cargo_package_identity("eunomia-derive");
+    let derive_path = derive_path.expect("the derive package is a workspace path dependency");
+
     let default_tree = cargo_dependency_tree(&[]);
     assert!(
-        default_tree
-            .lines()
-            .any(|line| line.starts_with("eunomia-derive ")),
-        "the default graph must contain eunomia-derive:\n{default_tree}"
+        tree_resolves(
+            &default_tree,
+            "eunomia-derive",
+            &derive_version,
+            &derive_path
+        ),
+        "the default graph must resolve the workspace eunomia-derive package:\n{default_tree}"
     );
 
     let no_default_tree = cargo_dependency_tree(&["--no-default-features"]);
@@ -97,12 +146,32 @@ fn derive_feature_controls_only_the_optional_macro_crate() {
         "the no-default graph must contain only the native runtime dependencies:\n{no_default_tree}"
     );
 
-    for tree in [&default_tree, &no_default_tree] {
+    let derive_tree = cargo_dependency_tree(&["--no-default-features", "--features", "derive"]);
+    assert!(
+        tree_resolves(
+            &derive_tree,
+            "eunomia-derive",
+            &derive_version,
+            &derive_path
+        ),
+        "the derive feature must resolve the workspace eunomia-derive package:\n{derive_tree}"
+    );
+
+    for tree in [&default_tree, &no_default_tree, &derive_tree] {
         assert!(
             !bytemuck_derive_enabled(tree),
             "bytemuck's procedural derive feature must stay disabled:\n{tree}"
         );
     }
+}
+
+#[test]
+fn eunomia_derive_stays_off_when_another_provider_enables_its_derive_feature() {
+    let tree = cargo_dependency_tree(&["--no-default-features", "--features", "serde"]);
+    assert!(
+        !tree.lines().any(|line| line.starts_with("eunomia-derive ")),
+        "another provider's derive feature must not enable eunomia's derive macros:\n{tree}"
+    );
 }
 
 #[test]

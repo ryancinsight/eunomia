@@ -55,6 +55,20 @@ pub unsafe trait Zeroable: Sized {
            }\n\
            ```"
 )]
+#[cfg_attr(
+    not(feature = "derive"),
+    doc = "Without the `derive` feature the `Pod` derive macro is not exported,\n\
+           so a derived implementation cannot be written:\n\
+           \n\
+           ```compile_fail\n\
+           use eunomia::Pod;\n\
+           \n\
+           #[derive(Pod)]\n\
+           struct Parameters {\n\
+               count: u32,\n\
+           }\n\
+           ```"
+)]
 pub unsafe trait Pod: Zeroable + Copy + 'static {}
 
 macro_rules! impl_layout_markers {
