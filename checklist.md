@@ -50,8 +50,10 @@ Use the [0.13 sprint exits](backlog/milestones.md#M-real-components).
   and the remaining bound, bias and saturation cases across all formats.
 - [ ] **0.13.2** — Verify checked conversions, independent rounding
   references, const/runtime parity and supported pointer widths.
-- [ ] **0.13.3** — Record real and complex signed-zero, NaN, selection
-  order and fold results. File observed contract changes for 0.14.0.
+- [ ] **0.13.3** — Qualify real and complex signed-zero, NaN, and
+  selection order on the sprint head. [PR #245](https://github.com/ryancinsight/eunomia/pull/245)
+  covers encoded comparison, extrema selection, and mutation tests for
+  all eight wrappers. Repeat fold and consumer checks on the release pair.
 - [ ] **0.13.4** — Confirm digamma, Bessel and root budgets and macro
   availability on MSRV.
 - [ ] **0.13.5** — Record complex range and branch-cut reference rows,
