@@ -31,6 +31,16 @@ impl<T: Packable4> Packed4Vec<T> {
         }
     }
 
+    /// Copies the backing bytes of a view or archive with an established logical length.
+    #[inline]
+    pub(super) fn copy_packed(data: &[u8], len: usize) -> Self {
+        Self {
+            data: data.to_vec(),
+            len,
+            _marker: core::marker::PhantomData,
+        }
+    }
+
     /// Returns the logical length.
     #[inline(always)]
     pub fn len(&self) -> usize {
@@ -53,14 +63,18 @@ impl<T: Packable4> Packed4Vec<T> {
     /// Push an element to the back of the vector.
     #[inline]
     pub fn push(&mut self, val: T) {
+        let byte_index = self.len / 2;
         if self.len.is_multiple_of(2) {
             let byte = T::pack_pair(val, val);
-            self.data.push(byte);
+            // A copy of a borrowed view can retain bytes past the logical end.
+            if let Some(slot) = self.data.get_mut(byte_index) {
+                *slot = byte;
+            } else {
+                self.data.push(byte);
+            }
         } else {
-            let last_idx = self.data.len() - 1;
-            let last_byte = self.data[last_idx];
-            let (low, _) = T::unpack_pair(last_byte);
-            self.data[last_idx] = T::pack_pair(low, val);
+            let byte = &mut self.data[byte_index];
+            *byte = T::pack_pair(T::unpack_pair(*byte).0, val);
         }
         self.len += 1;
     }
@@ -68,34 +82,13 @@ impl<T: Packable4> Packed4Vec<T> {
     /// Get an element at index.
     #[inline]
     pub fn get(&self, index: usize) -> Option<T> {
-        if index >= self.len {
-            None
-        } else {
-            let byte_idx = index / 2;
-            let byte = self.data[byte_idx];
-            let (low, high) = T::unpack_pair(byte);
-            if index.is_multiple_of(2) {
-                Some(low)
-            } else {
-                Some(high)
-            }
-        }
+        self.as_view().get(index)
     }
 
     /// Set an element at index.
     #[inline]
     pub fn set(&mut self, index: usize, val: T) {
-        if index < self.len {
-            let byte_idx = index / 2;
-            let byte = self.data[byte_idx];
-            let (mut low, mut high) = T::unpack_pair(byte);
-            if index.is_multiple_of(2) {
-                low = val;
-            } else {
-                high = val;
-            }
-            self.data[byte_idx] = T::pack_pair(low, high);
-        }
+        self.as_view_mut().set(index, val);
     }
 
     /// Access the underlying packed bytes.
@@ -231,9 +224,9 @@ impl<T: Packable4> Extend<T> for Packed4Vec<T> {
     fn extend<I: IntoIterator<Item = T>>(&mut self, iter: I) {
         let iter = iter.into_iter();
         let (lower, _) = iter.size_hint();
-        // Pre-allocate additional byte capacity from the size hint.
-        let extra_bytes = lower.div_ceil(2);
-        self.data.reserve(extra_bytes);
+        let required_bytes = self.len.saturating_add(lower).div_ceil(2);
+        self.data
+            .reserve(required_bytes.saturating_sub(self.data.len()));
         for item in iter {
             self.push(item);
         }
