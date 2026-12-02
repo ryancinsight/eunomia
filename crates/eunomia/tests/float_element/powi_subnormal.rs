@@ -17,12 +17,12 @@
 //! rows `integer_power` hands over. `Row::new` asserts `e·log2(m) < 1024`. For `f64` and `F64`,
 //! `a = u`, so the check holds `y` to about `17·B_e` there.
 //!
-//! Pinned rows (exact rationals). `Bf8` `powi(7·2^-8, -3)` has `y = 2^24/343 = 48913.2` and `y(1 ± B_3)`
-//! = 73013, 24813 around `T = 61440`; the `f32` row `powi(0x2a214518, -3)` has `y = 3.4028234746e38`
-//! and 3.402824083e38, 3.402822866e38 around `T = 3.4028235678e38`. Both lie in the overflow band,
-//! returned `+inf` at the base and are held finite. `F16` `powi(1031·2^-18, -2)` has
-//! `y = 2^36/1062961 = 64649.1` and `y(1 + B_2) = 64712 < 65520`: finite and in bound at the head
-//! (64512 at the base, 137 off).
+//! Pinned rows (exact rationals). `Bf8` `powi(7·2^-8, -3)` has `y = 2^24/343 = 48913.2` and
+//! `y(1 ± B_3)` = 73013, 24813 around `T = 61440`; the `f32` row `powi(0x2a214518, -3)` has
+//! `y = 3.4028234746e38` and 3.402824083e38, 3.402822866e38 around `T = 3.4028235678e38`. Both lie
+//! in the overflow band, returned `+inf` at the base and are held finite. `F16`
+//! `powi(1031·2^-18, -2)` has `y = 2^36/1062961 = 64649.1` and `y(1 + B_2) = 64712 < 65520`:
+//! finite and in bound at the head (64512 at the base, 137 off).
 
 use eunomia::{Bf16, Bf4, Bf8, FloatElement, NumericElement, F16, F32, F4, F64, F8};
 
