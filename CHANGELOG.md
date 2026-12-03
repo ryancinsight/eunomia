@@ -22,6 +22,9 @@ All notable changes to Eunomia are documented here.
   `derive` feature. The macro crate is an optional dependency, so a build
   without that feature does not compile the procedural macros. The default
   configuration keeps both macros, and the native marker traits are unchanged.
+- [major] Eunomia no longer enables bytemuck’s `derive` feature. Eunomia’s own
+  bytemuck interoperability is unaffected for a consumer that keeps the
+  default features.
 
 ### Migration
 
@@ -35,6 +38,10 @@ All notable changes to Eunomia are documented here.
   `Zeroable` enables the `derive` feature on its Eunomia dependency:
   `eunomia = { version = "0.13.0", default-features = false, features = ["derive"] }`.
   A consumer that keeps the default features needs no change.
+- A consumer that derives `bytemuck::Pod` or `bytemuck::Zeroable` while
+  depending on Eunomia with its default features no longer receives bytemuck’s
+  `derive` feature through Eunomia. Enable `features = ["derive"]` on the
+  consumer’s own `bytemuck` dependency.
 
 ### Fixed
 
@@ -42,16 +49,28 @@ All notable changes to Eunomia are documented here.
   extra backing bytes. Preserve bytes beyond the region being appended.
 - `Zeroable` can be derived for a padded `#[repr(C)]` struct: the marker needs
   only a valid all-zero representation. `Pod` still rejects padding, because
-  the bytes of a padded struct belong to no field.
+  the padding bytes of a padded struct belong to no field.
+- `min_scalar` and `max_scalar` on the eight float wrappers select the signed
+  zero from the sign bit when the two arguments are zeros of opposite sign:
+  `F32(0.0).min_scalar(F32(-0.0))` is `-0.0` and `F32(0.0).max_scalar(F32(-0.0))`
+  is `+0.0`, in either operand order. The primitive `f32` and `f64` keep their
+  documented tie behavior, which admits either sign.
 
 ### Performance
 
-- Use native division for exactly representable float counts and 64-bit
-  integer division where the intermediate fits. Keep the single-rounding
-  fallback and specialize nearest and round-to-odd paths at compile time.
+- Compute the reciprocal of a count with native division when the count is at
+  most 2^24 in `f32` or 2^52 in `f64`, so one division rounding replaces the
+  integer round-to-odd construction; larger counts keep the round-to-odd path.
+  Use 64-bit integer division where the intermediate fits. Keep the
+  single-rounding fallback and specialize nearest and round-to-odd paths at
+  compile time.
+- Compare the reduced float formats by their encodings, reusing the conversion
+  format policies for NaN classification and ordering, and share the
+  monomorphized scalar extrema.
 - Copy packed backing bytes once for clone-on-write and archived containers.
-  Extending an odd-length packed vector reuses its last byte before reserving
-  more storage.
+  Extending an odd-length packed vector reserves the backing bytes and then
+  fills the spare nibble of the last byte before appending the remaining
+  elements.
 
 ## [0.12.1]
 
