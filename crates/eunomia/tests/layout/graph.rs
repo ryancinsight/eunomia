@@ -1,7 +1,5 @@
 //! Dependency-graph contracts for the optional feature surface.
 
-use std::path::Path;
-
 fn cargo_dependency_tree(package: &str, extra_args: &[&str]) -> String {
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
@@ -210,8 +208,9 @@ fn eunomia_derive_stays_off_when_another_provider_enables_its_derive_feature() {
 
 /// The feature values Eunomia declares for itself.
 ///
-/// A declared value is the only way the crate can ask another package for a
-/// feature, so a value that names `bytemuck/derive` would enable the foreign
+/// A declared value is one of the ways the crate can ask another package for
+/// a feature; a dependency can also request features directly in its own
+/// table. A value that names `bytemuck/derive` would enable the foreign
 /// procedural macro even when another package in the graph already pulls it.
 fn eunomia_declared_features(metadata: &serde_json::Value) -> Vec<(String, String)> {
     let member_id = workspace_member_id(metadata, "eunomia");
@@ -298,17 +297,19 @@ fn bytemuck_feature_controls_only_the_foreign_bridge() {
             "eunomia",
             &["--no-default-features", "--features", "bytemuck,serde"],
         ),
+        &cargo_dependency_tree("eunomia", &["--no-default-features", "--features", "rkyv"]),
+        &cargo_dependency_tree("eunomia", &["--no-default-features", "--all-features"]),
+        &cargo_dependency_tree("eunomia", &["--all-features"]),
     ] {
         assert!(
             !bytemuck_derive_enabled(tree),
-            "bytemuck's procedural derive feature must stay disabled in every configuration that does \
-             not enable `rkyv`:\n{tree}"
+            "bytemuck's procedural derive feature must stay disabled in every configuration:
+\n{tree}"
         );
     }
 
-    // The `rkyv` feature resolves `bytemuck` through rkyv's own dependency,
-    // which enables the procedural macro. Eunomia's own declaration must never
-    // ask for it, in any configuration.
+    // Eunomia's own declaration must never ask for the foreign macro, in any
+    // configuration.
     for arguments in [
         vec!["--no-default-features", "--all-features"],
         vec!["--all-features"],
@@ -318,7 +319,7 @@ fn bytemuck_feature_controls_only_the_foreign_bridge() {
         assert!(
             !declared
                 .iter()
-                .any(|(_, value)| value.contains("bytemuck/derive")),
+                .any(|(_, value)| { value.replace('?', "").contains("bytemuck/derive") }),
             "Eunomia must not declare bytemuck's procedural derive feature: {declared:?}"
         );
     }
