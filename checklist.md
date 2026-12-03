@@ -1,5 +1,7 @@
 # Eunomia checklist
 
+[Atlas v1 dependency backlog and release checklist](docs/atlas-v1-handoffs.md)
+
 ## Stable release checklist
 
 Basis `31f90b4808c0`, representative manifest `eunomia 0.12.1`. Target 1.0.0. [Backlog item](backlog.md#eunomia-stable-qualification).
