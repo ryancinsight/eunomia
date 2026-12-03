@@ -2,10 +2,11 @@
 //! third-party `num_complex::Complex` across the Atlas stack
 //! (leto, hephaestus, coeus).
 //!
-//! Layout-compatible (`#[repr(C)]` `{ re, im }`) and `bytemuck`-friendly, so
-//! values round-trip through GPU device buffers and FFI boundaries identically
-//! to `num_complex::Complex`. (The `Pod`/`Zeroable` impls live in the parent
-//! `types` module alongside the other scalar types.)
+//! Layout-compatible (`#[repr(C)]` `{ re, im }`) and `bytemuck`-friendly under
+//! the default-on `bytemuck` feature, so values round-trip through GPU device
+//! buffers and FFI boundaries identically to `num_complex::Complex`. (The
+//! `Pod`/`Zeroable` impls live in the parent `types` module alongside the other
+//! scalar types.)
 //!
 //! Operators live in [`ops`]; the floating-point surface in [`float`].
 

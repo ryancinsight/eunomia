@@ -5,7 +5,7 @@ use eunomia::layout::{
     bytes_of, bytes_of_mut, cast_slice, cast_slice_mut, from_bytes, pod_read_unaligned,
     try_cast_slice, try_cast_vec, try_from_bytes, try_pod_read_unaligned, PodCastError,
 };
-use eunomia::{Bf16, Complex32, Pod, Zeroable, F16};
+use eunomia::{Complex32, Pod, Zeroable};
 
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -200,7 +200,7 @@ fn derive_feature_controls_only_the_optional_macro_crate() {
     no_default_packages.sort_unstable();
     assert_eq!(
         no_default_packages.as_slice(),
-        ["bytemuck", "eunomia", "libm"],
+        ["eunomia", "libm"],
         "the no-default graph must contain only the native runtime dependencies:\n{no_default_tree}"
     );
 
@@ -229,6 +229,49 @@ fn eunomia_derive_stays_off_when_another_provider_enables_its_derive_feature() {
     assert!(
         !tree.lines().any(|line| line.starts_with("eunomia-derive ")),
         "another provider's derive feature must not enable eunomia's derive macros:\n{tree}"
+    );
+}
+
+#[test]
+fn bytemuck_feature_controls_only_the_foreign_bridge() {
+    let bytemuck_tree = cargo_dependency_tree(
+        "eunomia",
+        &["--no-default-features", "--features", "bytemuck"],
+    );
+    assert!(
+        bytemuck_tree
+            .lines()
+            .any(|line| line.split_whitespace().next() == Some("bytemuck")),
+        "the bytemuck feature must resolve the bridge package:\n{bytemuck_tree}"
+    );
+    assert!(
+        !bytemuck_tree
+            .lines()
+            .any(|line| line.starts_with("eunomia-derive ")),
+        "the bytemuck feature must not enable the derive macros:\n{bytemuck_tree}"
+    );
+    assert!(
+        !bytemuck_derive_enabled(&bytemuck_tree),
+        "the bridge must not pull bytemuck's procedural derive feature:\n{bytemuck_tree}"
+    );
+
+    let no_default_tree = cargo_dependency_tree("eunomia", &["--no-default-features"]);
+    assert!(
+        !no_default_tree
+            .lines()
+            .any(|line| line.split_whitespace().next() == Some("bytemuck")),
+        "the no-default graph must exclude the bridge package:\n{no_default_tree}"
+    );
+
+    let derive_tree = cargo_dependency_tree(
+        "eunomia",
+        &["--no-default-features", "--features", "derive"],
+    );
+    assert!(
+        !derive_tree
+            .lines()
+            .any(|line| line.split_whitespace().next() == Some("bytemuck")),
+        "the derive feature must not pull the bridge package:\n{derive_tree}"
     );
 }
 
@@ -326,7 +369,10 @@ fn pod_read_unaligned_reads_from_any_offset() {
 }
 
 #[test]
+#[cfg(feature = "bytemuck")]
 fn eunomia_types_satisfy_the_bytemuck_boundary_contract() {
+    use eunomia::{Bf16, F16};
+
     fn assert_bytemuck_pod<T: bytemuck::Pod>() {}
 
     assert_bytemuck_pod::<F16>();

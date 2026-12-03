@@ -119,6 +119,9 @@ jobs:
           for features in \
             "" \
             "--no-default-features" \
+            "--no-default-features --features bytemuck" \
+            "--no-default-features --features derive" \
+            "--no-default-features --features derive,bytemuck" \
             "--no-default-features --features rkyv" \
             "--no-default-features --features serde" \
             "--features rkyv" \
