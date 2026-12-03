@@ -27,6 +27,7 @@ pub(crate) mod count;
 mod integer;
 mod kernel;
 mod odd;
+mod ordering;
 
 pub(crate) use bulk::{narrow_bf16, narrow_f16, widen_bf16, widen_f16};
 pub use integer::{IntegerConversionError, IntegerTarget};
@@ -34,3 +35,4 @@ pub use kernel::{narrow, widen};
 pub(crate) use kernel::{narrow_finite, widen_finite, widen_finite_high_word, widen_high_word};
 pub(crate) use kernel::{Finite, Ieee, SpecialValues};
 pub(crate) use odd::{odd_rounded, odd_truncated};
+pub(crate) use ordering::{compare_encoded, is_nan_encoded};

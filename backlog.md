@@ -2,7 +2,6 @@
 
 [Atlas v1 dependency backlog and release checklist](docs/atlas-v1-handoffs.md)
 
-
 <a id="eunomia-stable-qualification"></a>
 ## EUNOMIA-STABLE-QUALIFICATION — eunomia stable-release qualification [patch] — todo
 - priority: verification; milestone: M-special-functions; basis: `31f90b4808c0`.

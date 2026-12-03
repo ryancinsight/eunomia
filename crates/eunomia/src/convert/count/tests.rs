@@ -382,6 +382,18 @@ fn count_reciprocals_are_nearest_in_every_shipped_float() {
     }
 }
 
+#[test]
+fn count_reciprocal_paths_agree_with_exact_distances_at_thresholds() {
+    let thresholds = [1_u64 << 24, 1_u64 << 40, 1_u64 << 53];
+    for center in thresholds {
+        for n in (center - 2..=center + 2).filter_map(|n| usize::try_from(n).ok()) {
+            nearest_reciprocal::<f64>(n, f64_neighbours);
+            nearest_reciprocal::<f32>(n, f32_neighbours);
+            nearest_reciprocal::<Bf16>(n, brain_neighbours);
+        }
+    }
+}
+
 /// Counts up to `2^25 - 1`, where the `F16` reciprocal is still above half
 /// its smallest subnormal `2^-24`; the full `usize` range for the others.
 #[test]

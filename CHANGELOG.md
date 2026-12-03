@@ -28,6 +28,20 @@ All notable changes to Eunomia are documented here.
   `T: NumericElement + Neg<Output = T>` adds `T: RealElement`. Code bounded by
   `FloatElement` needs no change.
 
+### Fixed
+
+- Append packed four-bit values at the logical end when a copied view has
+  extra backing bytes. Preserve bytes beyond the region being appended.
+
+### Performance
+
+- Use native division for exactly representable float counts and 64-bit
+  integer division where the intermediate fits. Keep the single-rounding
+  fallback and specialize nearest and round-to-odd paths at compile time.
+- Copy packed backing bytes once for clone-on-write and archived containers.
+  Extending an odd-length packed vector reuses its last byte before reserving
+  more storage.
+
 ## [0.12.1]
 
 ### Fixed
