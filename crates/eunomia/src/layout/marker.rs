@@ -9,7 +9,9 @@
 //! `bytemuck::{Pod, Zeroable}` here for GPU/FFI boundaries that fix that
 //! contract; those foreign impls are gated behind the default-on `bytemuck`
 //! feature, so a consumer that disables default features leaves the bridge
-//! package out of its dependency graph unless it enables that feature.
+//! package out of Eunomia's own dependency graph unless it enables that
+//! feature. A consumer that declares `bytemuck` itself keeps that edge, with
+//! or without the feature.
 
 use crate::types::{Bf16, Bf4, Bf8, Complex, F16, F32, F4, F64, F8, I16, I32, I8};
 
