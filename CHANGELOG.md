@@ -2,7 +2,7 @@
 
 All notable changes to Eunomia are documented here.
 
-## [Unreleased]
+## [0.13.0]
 
 ### Added
 
@@ -18,6 +18,10 @@ All notable changes to Eunomia are documented here.
   argument for every pair, so a fold seeded from `MIN_VALUE` or `MAX_VALUE`
   dropped the element, and its `sqrt` was wrong. Every admitted component is
   unchanged. See [ADR 0013](docs/adr/0013-real-complex-components.md).
+- [major] The `Pod` and `Zeroable` derive macros are exported only with the
+  `derive` feature. The macro crate is an optional dependency, so a build
+  without that feature does not compile the procedural macros. The default
+  configuration keeps both macros, and the native marker traits are unchanged.
 
 ### Migration
 
@@ -27,11 +31,18 @@ All notable changes to Eunomia are documented here.
 - Generic code that relies on `Complex<T>: NumericElement` under
   `T: NumericElement + Neg<Output = T>` adds `T: RealElement`. Code bounded by
   `FloatElement` needs no change.
+- A consumer that disables the default features and derives `Pod` or
+  `Zeroable` enables the `derive` feature on its Eunomia dependency:
+  `eunomia = { version = "0.13.0", default-features = false, features = ["derive"] }`.
+  A consumer that keeps the default features needs no change.
 
 ### Fixed
 
 - Append packed four-bit values at the logical end when a copied view has
   extra backing bytes. Preserve bytes beyond the region being appended.
+- `Zeroable` can be derived for a padded `#[repr(C)]` struct: the marker needs
+  only a valid all-zero representation. `Pod` still rejects padding, because
+  the bytes of a padded struct belong to no field.
 
 ### Performance
 
