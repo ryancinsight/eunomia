@@ -255,6 +255,17 @@ fn bytemuck_feature_controls_only_the_foreign_bridge() {
         "the bridge must not pull bytemuck's procedural derive feature:\n{bytemuck_tree}"
     );
 
+    let mut bytemuck_packages: Vec<_> = bytemuck_tree
+        .lines()
+        .filter_map(|line| line.split_whitespace().next())
+        .collect();
+    bytemuck_packages.sort_unstable();
+    assert_eq!(
+        bytemuck_packages.as_slice(),
+        ["bytemuck", "eunomia", "libm"],
+        "the bridge feature must add the bridge package and nothing else:\n{bytemuck_tree}"
+    );
+
     let no_default_tree = cargo_dependency_tree("eunomia", &["--no-default-features"]);
     assert!(
         !no_default_tree
@@ -273,6 +284,22 @@ fn bytemuck_feature_controls_only_the_foreign_bridge() {
             .any(|line| line.split_whitespace().next() == Some("bytemuck")),
         "the derive feature must not pull the bridge package:\n{derive_tree}"
     );
+
+    for tree in [
+        &bytemuck_tree,
+        &no_default_tree,
+        &derive_tree,
+        &cargo_dependency_tree("eunomia", &["--no-default-features", "--features", "serde"]),
+        &cargo_dependency_tree(
+            "eunomia",
+            &["--no-default-features", "--features", "bytemuck,serde"],
+        ),
+    ] {
+        assert!(
+            !bytemuck_derive_enabled(tree),
+            "bytemuck's procedural derive feature must stay disabled in every configuration:\n{tree}"
+        );
+    }
 }
 
 #[test]
