@@ -206,17 +206,6 @@
 - Next step: decide the tie rule (the wrapper rule applied per component, `min(-0, +0)` is `-0` and `max(-0, +0)` is `+0`, is the recommended one), then add the test or the doc; the priority becomes `correctness` if the rule is the wrapper rule and the override is changed.
 - Scope: `crates/eunomia/src/impls/primitives/numeric.rs`, `crates/eunomia/tests/complex_provider_contract.rs`.
 
-<a id="EUNOMIA-ADR3-BYTEMUCK-GATING"></a>
-## EUNOMIA-ADR3-BYTEMUCK-GATING — ADR 0003 D2 says the bytemuck interop is unconditional while the ladder and E-026 plan to gate it [patch]
-- status: todo; priority: verification; milestone: M-special-functions; needs: none; basis: 0a6bfda3a8a67d548edbcb3f4bb830b5c7f2af9f.
-- Outcome: ADR 0003 D2 and the board agree on whether `bytemuck` becomes an optional dependency, and the M-layout-derives exit no longer names the merged branch `feat/eunomia-layout-derives`.
-- Evidence (`0a6bfda3a8a67d548edbcb3f4bb830b5c7f2af9f`, read; judge of eunomia#226, filed): ADR 0003 `:60` reads "interop is unconditional rather than feature-gated" and `crates/eunomia/Cargo.toml:13` declares `bytemuck` non-optional, as D2 says; `backlog/milestones.md:7`, E-026 (`backlog.md`) and `gap_audit.md:71,172` plan "bytemuck optional, default-on" gating.
-  E-026 names hephaestus as the `default-features = false` consumer that relies on `bytemuck::Pod`; hephaestus (origin/master `fbc786279dd4`) has 0 `bytemuck` manifests and 0 `.rs` files naming it, coeus (origin/main `fbfbaafff8d2`) has 7 and 8. `milestones.md:6` names `feat/eunomia-layout-derives`, the head of PR #86 (merged; #87 delivered from `fix/eunomia-layout-derives-delivery`); neither remote branch exists.
-- Acceptance: with A = `git grep -n 'unconditional rather than feature-gated' -- docs/adr/0003-native-byte-layout-and-reduced-precision.md | wc -l` and B = `git grep -n -i -E 'bytemuck.{0,12}(gating|optional)|(gating|optional).{0,12}bytemuck' -- backlog.md backlog/milestones.md gap_audit.md | wc -l`, A prints 1 and B prints 4 at the basis, and at the closing head exactly one of them prints 0 and the other at least 1 (the decision is one-sided);
-  `git grep -n 'feat/eunomia-layout-derives' -- backlog/milestones.md` prints nothing (`:6` at the basis); the closing change adds a dated `Revision` line to ADR 0003 (D2 changed) or to ADR 0012 with a judge verdict on the ladder edit (exit retired).
-- Next step: record the decision; recommended option: keep D2 and retire the gating exit, since the code matches D2 and the driving consumer no longer depends on `bytemuck` (a veto point). Overturned by: a `default-features = false` consumer that must keep `bytemuck` out of its graph; none is read (hephaestus `fbc786279dd4` has 0 manifests and 0 files naming it, coeus `fbfbaafff8d2` uses it in 7 and 8), or a measurement that the unconditional `bytemuck` edge costs a consumer build time or binary size.
-- Scope: `docs/adr/0003-native-byte-layout-and-reduced-precision.md`, `docs/adr/0012-release-scope-1-0.md`, `backlog/milestones.md`, `backlog.md` (E-026), `gap_audit.md` (`:71`, `:172`).
-
 <a id="EUNOMIA-CHANGELOG-NEON-VERIFIED"></a>
 ## EUNOMIA-CHANGELOG-NEON-VERIFIED — the CHANGELOG says the NEON f8 decode was verified on aarch64 and no aarch64 run exists [patch]
 - status: todo; priority: verification; milestone: M-special-functions; needs: none; basis: 0a6bfda3a8a67d548edbcb3f4bb830b5c7f2af9f.
@@ -345,23 +334,23 @@ E-030 (aarch64 execution evidence), E-032 (recorded finding).
   kernel special-value **policy parameter**, added when coeus/hephaestus
   quantization needs them. Dep: a driving consumer (E-023 is delivered, CHANGELOG.md). Acceptance: OCP
   reference vectors match; existing IEEE-style types unchanged. ADR 0003 D3.
-- **E-026 [arch] — gating deferred** The native `layout` vocabulary is delivered
-  ([CHANGELOG.md](CHANGELOG.md), ADR 0003 D2).
-  **Deferred (co-evolution, pairs with E-027):** making `bytemuck` an optional
-  (default-on) feature and gating its impls is NOT purely additive —
-  `default-features = false` consumers (e.g. hephaestus GPU buffers) rely on
-  `eunomia::Complex: bytemuck::Pod`, so it requires consumer verification, not a
-  solo eunomia commit. Milestone: M-layout-derives (E-026 gating exit).
-- **E-027 [arch] — todo; milestone: M-layout-derives.** Migrate the consumer
-  GPU-ABI structs onto the E-026 vocabulary while preserving the
-  `bytemuck::Pod` wgpu contract via the bridge. Dep: E-026. <a id="e-027"></a>
-  The provider derives are delivered (`eunomia-derive`, PRs #86 and #87;
-  [CHANGELOG.md](CHANGELOG.md), ADR 0003 D2); their branch is merged and deleted.
-  Consumer state by `git grep` at the fetched default branches: hephaestus (origin/master
-  `fbc786279dd4`) has `eunomia` as a direct dependency, 0 `bytemuck` manifests, 0 `.rs` files
-  naming `bytemuck`, and 134 lines matching `derive\(.*(Pod|Zeroable)`; coeus (origin/main
-  `fbfbaafff8d2`) has `bytemuck` in 7 manifests and 8 `.rs` files and 0 such lines.
-  The remaining migration is coeus.
+- **E-026 [arch] — proposed; milestone: M-layout-derives.** Keep bytemuck
+  default-on, gate only Eunomia's foreign bytemuck impls behind a `bytemuck`
+  feature, and keep native layout operations plus `derive` independent. This is
+  a public no-default contract change and lands only as one co-evolution unit.
+  At fetched defaults, 22 consumers disable Eunomia defaults: Apollo, Athena,
+  CFDrs, Kwavers, Mnemosyne, and RITK also declare bytemuck; the other 16 do not.
+  Acceptance: default, no-default, no-default+bytemuck, and no-default+derive
+  provider graphs match ADR 0003; all 22 exact consumer candidate gates pass;
+  Electra's ordinary dependency audit passes and metadata shows only
+  Eunomia→`libm` and Aequitas→`typenum` as first-level external provider edges.
+  Its zero-external strict-transitive goal remains open.
+- **E-027 [arch] — todo; milestone: M-layout-derives.** Preserve each direct
+  bytemuck consumer's foreign-trait contract by enabling E-026 explicitly where
+  needed; lean consumers retain no feature. Dep: E-026. <a id="e-027"></a>
+  The provider derives are delivered (`eunomia-derive`, PRs #86, #87, and #247;
+  [CHANGELOG.md](CHANGELOG.md), ADR 0003 D2). Hephaestus and Coeus are lean:
+  neither fetched default names bytemuck in a manifest or Rust source.
 - **E-030 [patch] — NEON f8 decode delivered; aarch64 execution evidence open**
   `neon::unpack_f8_to_f32` is a branchless 16-element arithmetic decode ([CHANGELOG.md](CHANGELOG.md);
   `crates/eunomia/src/packed/unpack/intrinsics/neon.rs`). Open: the exhaustive NEON-versus-scalar
