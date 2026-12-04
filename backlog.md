@@ -22,9 +22,9 @@
 
 <a id="EUNOMIA-POWI-SATURATION-GUARD"></a>
 ## EUNOMIA-POWI-SATURATION-GUARD — the finite-only guard of powi's saturation predicate cannot change a result [patch]
-- status: todo; priority: verification; milestone: M-special-functions; needs: EUNOMIA-FLOAT-EXTREMES-BITS; basis: ac61854df78a45a2144bf3aa9dc0c21858fa892f.
+- status: todo; priority: verification; milestone: M-special-functions; needs: none; basis: ac61854df78a45a2144bf3aa9dc0c21858fa892f.
 - Outcome: `saturates` (`crates/eunomia/src/traits/float/power.rs:218-220`) is `T::INFINITY.is_finite() && power.abs() == T::MAX_VALUE`; no test fails without its first conjunct.
-  `MAX_VALUE` and `INFINITY` are one constant expression in all ten formats (EUNOMIA-FLOAT-EXTREMES-BITS); `saturates` runs after the non-finite branch (`power.rs:132`), so it is false on an infinity.
+  `MAX_VALUE` and `INFINITY` are one constant expression in all ten formats (`reduction_identities_are_the_format_infinity_for_every_float` asserts `==` under each format's own `PartialEq`); `saturates` runs after the non-finite branch (`power.rs:132`), so it is false on an infinity.
 - Evidence: the dropped-conjunct mutant passes `--test float_element` (20 of 20) and the package (234 of 234), relayed from the PR #210 judge at `2ef8acd`;
   `power.rs` has changed since (139 lines added since `2ef8acd`; `saturates` has a second use at `:167`, after an infinity test on the same line), so the survivor is relayed, not confirmed at the basis. A rerun here is void, its disabled-branch control also passed.
 - Risk: the conjunct is a per-monomorphization constant, so it may let LLVM drop the branch for the seven formats with an infinity.
@@ -33,23 +33,8 @@
   `powi_equals_the_loop_it_replaced_bit_for_bit` and `powi_negative_exponent_rounds_the_exact_power_when_upward_saturates` passing unchanged, and have the `saturates` doc comment say the
   predicate admits every clamped power and an exact power equal to `T::MAX_VALUE` (`F8` `powi(240, -1)`), which the accumulator path rounds correctly. (ii) Any wrapper gains one: keep the
   conjunct and record the mutant as equivalent, with the asm diff, in the `saturates` doc comment.
-- Next step: take the per-format asm diffs once EUNOMIA-FLOAT-EXTREMES-BITS has landed, then branch (i) or (ii).
+- Next step: take the per-format asm diffs, then branch (i) or (ii).
 - Scope: `crates/eunomia/src/traits/float/power.rs`, `crates/eunomia/tests/float_element/powi_saturation.rs`.
-
-<a id="EUNOMIA-FLOAT-EXTREMES-BITS"></a>
-## EUNOMIA-FLOAT-EXTREMES-BITS — no test asserts `MAX_VALUE == INFINITY` under `T`'s own `==` [patch]
-- status: todo; priority: verification; milestone: M-special-functions; needs: none; basis: ac61854df78a45a2144bf3aa9dc0c21858fa892f.
-- Outcome: for all ten `FloatElement` implementors `MAX_VALUE == INFINITY` under `T`'s own `==` (the comparison `saturates` makes) is pinned by a test, not by reading.
-- Evidence (`ac61854df78a45a2144bf3aa9dc0c21858fa892f`, read): `reduction_identities_are_the_format_infinity_for_every_float` (`crates/eunomia/tests/float_special/finite_extremes.rs:50-86`)
-  compares `to_f64` values of `MAX_VALUE`, `INFINITY` and the identity for f32, f64, F32, F64, F16, Bf16, Bf8, Bf4, F8 and F4, never `==` on `T`; the wrappers'
-  `PartialEq` is float-semantic (`types/floats.rs:6`). The bits are already pinned for `Bf4`, `F8` and `F4`, the formats whose `INFINITY` is finite, by
-  `numeric_constants_match_subbyte_value_contracts` (`crates/eunomia/tests/subbyte_convert.rs:107-125`: 0x05, 0x77, 0x06); the other seven have one infinity encoding.
-  The constants are `impls/primitives/numeric.rs:26,31` and `impls/wrappers/numeric.rs` `$inf`/`$max`; `NumericElement` is sealed (`traits/numeric.rs:16-17`), so the ten are all.
-- Acceptance: `assert_reduction_identities` (`finite_extremes.rs:54-70`) also asserts `T::MAX_VALUE == T::INFINITY`:
-  `git grep -n -e 'MAX_VALUE ==' -e '== .*INFINITY' -e 'assert_eq!(.*MAX_VALUE, .*INFINITY' -e 'MAX_VALUE,$' -- crates/eunomia/tests/float_special/finite_extremes.rs` prints a line
-  (`assert!` of `==` or `assert_eq!`; both compare under `T`'s own `PartialEq`, so the form is free: #213 round 2 N-2; the last pattern matches `T::MAX_VALUE,` alone on a line, where rustfmt wraps `assert_eq!`), and nothing at the basis. No bits assertion is added; the subbyte test owns them.
-- Next step: add the `==` assertion to `assert_reduction_identities`; EUNOMIA-POWI-SATURATION-GUARD needs it.
-- Scope: `crates/eunomia/tests/float_special/finite_extremes.rs`.
 
 <a id="EUNOMIA-POWI-QUOTIENT-BIAS-MUTANT"></a>
 ## EUNOMIA-POWI-QUOTIENT-BIAS-MUTANT — a downward 2^-20 bias on powi's saturated quotient survives every test [patch]
