@@ -145,6 +145,69 @@ fn bessel_k0_single_precision_agrees_with_double_precision_program() {
     }
 }
 
+/// `k1` against the published table (DLMF 10.32 values, independently
+/// recomputed at 30-digit precision). Small branch asserts absolute error;
+/// large branch asserts relative error. Bounds restate the A&S 9.8.7/9.8.8
+/// quoted errors with rounding headroom, never fit to an observed failure.
+#[test]
+fn bessel_k1_matches_reference_values() {
+    for &(x, expected) in &[
+        (0.1_f64, 9.853_844_780_870_606_f64),
+        (0.5, 1.656_441_120_003_301),
+        (1.0, 0.601_907_230_197_235),
+        (2.0, 0.139_865_881_816_522),
+    ] {
+        let error = (RealField::bessel_k1(x) - expected).abs();
+        assert!(error < 1e-6, "K1({x}) absolute error {error}");
+        assert_eq!(
+            RealField::bessel_k1(F64(x)).0,
+            RealField::bessel_k1(x),
+            "F64 k1({x}) matches f64"
+        );
+    }
+    for &(x, expected) in &[
+        (3.0_f64, 0.040_156_431_128_194_f64),
+        (5.0, 0.004_044_613_445_452),
+        (10.0, 1.864_877_345_382_559e-5),
+    ] {
+        let value: f64 = RealField::bessel_k1(x);
+        let error = ((value - expected) / expected).abs();
+        assert!(error < 2e-7, "K1({x}) relative error {error}");
+    }
+}
+
+/// `K₁` diverges at the origin and is undefined for `x ≤ 0`: non-positive
+/// and non-finite arguments return `NaN`.
+#[test]
+fn bessel_k1_rejects_non_positive_arguments() {
+    for &x in &[0.0f64, -1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        assert!(RealField::bessel_k1(x).is_nan(), "K1({x}) must be NaN");
+    }
+    for &x in &[0.0f32, -1.0, f32::NAN, f32::INFINITY] {
+        assert!(RealField::bessel_k1(x).is_nan(), "f32 K1({x}) must be NaN");
+    }
+}
+
+/// `f32` evaluates the same A&S program in `f32` precision; the bound
+/// follows the `k0` derivation (algorithm term plus accumulated rounding).
+#[test]
+fn bessel_k1_single_precision_agrees_with_double_precision_program() {
+    for &(x, expected) in &[
+        (0.5f32, 1.656_441_1_f32),
+        (1.0, 0.601_907_2),
+        (2.0, 0.139_865_88),
+    ] {
+        let error = (RealField::bessel_k1(x) - expected).abs();
+        assert!(error < 1e-5, "f32 K1({x}) absolute error {error}");
+    }
+    for &x in &[3.0f32, 5.0, 10.0] {
+        let single: f32 = RealField::bessel_k1(x);
+        let double: f64 = RealField::bessel_k1(f64::from(x));
+        let error = ((f64::from(single) - double) / double).abs();
+        assert!(error < 2e-6, "f32 K1({x}) relative disagreement {error}");
+    }
+}
+
 /// Reference evaluator for the `f32`-agreement test: the `f64` core itself,
 /// verified exact against the table in `bessel_k0_matches_reference_values`.
 /// Routing through the implementation under test as the oracle would be
