@@ -32,6 +32,29 @@ fn complex_layout_round_trips_through_plain_arrays() {
     assert_eq!(bytemuck::cast::<Complex64, [f64; 2]>(double), [-3.5, 7.25]);
 }
 
+fn assert_complex_integer_powers<T: FloatElement + Neg<Output = T>>() {
+    let i = Complex::<T>::i();
+    assert_eq!(i.powi(i32::MIN), Complex::ONE);
+    assert_eq!(i.powi(i32::MAX), -i);
+    assert_eq!(i.powi(-1), -i);
+    assert_eq!(i.powi(0), Complex::ONE);
+    assert_eq!(i.powi(1), i);
+}
+
+#[test]
+fn complex_integer_power_covers_every_float_component() {
+    assert_complex_integer_powers::<f32>();
+    assert_complex_integer_powers::<f64>();
+    assert_complex_integer_powers::<F32>();
+    assert_complex_integer_powers::<F64>();
+    assert_complex_integer_powers::<F16>();
+    assert_complex_integer_powers::<Bf16>();
+    assert_complex_integer_powers::<F8>();
+    assert_complex_integer_powers::<Bf8>();
+    assert_complex_integer_powers::<F4>();
+    assert_complex_integer_powers::<Bf4>();
+}
+
 #[test]
 fn numeric_element_sqrt_is_the_principal_root() {
     // Exact small cases over the rectangular form: sqrt(3+4i) = 2+i,
