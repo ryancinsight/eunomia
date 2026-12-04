@@ -50,7 +50,8 @@ fn real_field_extremes_are_finite_for_every_real_scalar() {
 /// Asserts the reduction-identity contract for one float format: `MAX_VALUE`
 /// is the format's `INFINITY` and `MIN_VALUE` is its negation. `identity` is
 /// `+inf` for a format that encodes infinity and the saturated largest finite
-/// value for one that does not.
+/// value for one that does not. `MAX_VALUE` equals `INFINITY` both by value and
+/// under the format's own `==`, the comparison `saturates` in `power.rs` makes.
 fn assert_reduction_identities<T: FloatElement>(identity: f64) {
     assert_eq!(
         NumericElement::to_f64(<T as NumericElement>::MAX_VALUE),
@@ -66,6 +67,11 @@ fn assert_reduction_identities<T: FloatElement>(identity: f64) {
         NumericElement::to_f64(<T as NumericElement>::INFINITY),
         identity,
         "INFINITY equals MAX_VALUE"
+    );
+    assert_eq!(
+        <T as NumericElement>::MAX_VALUE,
+        <T as NumericElement>::INFINITY,
+        "MAX_VALUE == INFINITY under the format's own `==`"
     );
 }
 
