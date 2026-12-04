@@ -42,7 +42,10 @@ pub unsafe trait Pod: Sized {
   impls rely on.
 - **`bytemuck` bridge.** Eunomia's types also implement
   `bytemuck::{Pod, Zeroable}` for GPU/FFI boundaries that fix that contract.
-  The bridge does not enable `bytemuck`'s procedural derive feature.
+  The bridge does not enable `bytemuck`'s procedural derive feature, and it
+  sits behind the default-on `bytemuck` feature: a consumer that disables
+  default features excludes the bridge package unless it asks for that
+  feature.
 - **Whole-vocabulary coverage.** `F16`/`Bf16`/`F32`/`F64`/`F4`/`F8`/`Bf4`/
   `Bf8`/`I8`/`I16`/`I32` and `Complex<T>` (when `T` is) are `Pod`/`Zeroable`
   — every value is a valid byte string.
@@ -54,6 +57,11 @@ the marker traits. Consumers that set `default-features = false` retain the
 native traits and byte-layout operations without the procedural macro
 dependency. Such a consumer must add `features = ["derive"]` to its Eunomia
 dependency when it derives either marker trait.
+
+The foreign `bytemuck` bridge is gated the same way. A consumer that sets
+`default-features = false` and passes Eunomia values across a GPU or FFI
+boundary that requires `bytemuck::Pod` must add `features = ["bytemuck"]` to
+its Eunomia dependency.
 
 ## Outline of this chapter
 

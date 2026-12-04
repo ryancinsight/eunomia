@@ -10,7 +10,7 @@ readme = "../../README.md"
 description = "Atlas datatype law: the Single Source of Truth for numeric/scalar datatype vocabulary (scalars, complex, packed formats, conversions)"
 
 [dependencies]
-bytemuck = { workspace = true }
+bytemuck = { workspace = true, optional = true }
 eunomia-derive = { workspace = true, optional = true }
 libm = { version = "0.2.8", default-features = false }
 rkyv = { workspace = true, optional = true }
@@ -19,9 +19,13 @@ numpy = { version = "0.30", optional = true }
 pyo3 = { version = "0.30", optional = true }
 
 [features]
-default = ["std", "derive"]
+default = ["std", "derive", "bytemuck"]
 std = []
 derive = ["dep:eunomia-derive"]
+# The foreign `bytemuck` bridge. It carries no procedural macro of its own, so
+# a consumer that only needs Eunomia's native markers and byte operations can
+# exclude `bytemuck` entirely.
+bytemuck = ["dep:bytemuck"]
 # `bytecheck` is not optional decoration: RUSTSEC-2026-0235 was an archive
 # validation flaw, and validated access is the only way to read an archive from
 # an untrusted source without it being an unsafe operation.
@@ -43,6 +47,12 @@ serde_json = "1"
 [[test]]
 name = "layout_derive"
 required-features = ["derive"]
+
+# The example marshals `Complex32` through `bytemuck`, so it exercises the
+# foreign bridge rather than Eunomia's native byte operations.
+[[example]]
+name = "book_complex_arithmetic"
+required-features = ["bytemuck"]
 
 # Reduced-precision conversion throughput: F16C-accelerated bulk paths vs the
 # scalar kernel, and the SIMD packed-unpack dispatch. Baselines gate regressions.

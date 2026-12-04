@@ -7,7 +7,11 @@
 //! wrappers' `const _` size/alignment assertions ([`crate::types`]) pin the
 //! layout the impls rely on. Eunomia-owned types also implement
 //! `bytemuck::{Pod, Zeroable}` here for GPU/FFI boundaries that fix that
-//! contract.
+//! contract; those foreign impls are gated behind the default-on `bytemuck`
+//! feature, so a consumer that disables default features leaves the bridge
+//! package out of Eunomia's own dependency graph unless it enables that
+//! feature. A consumer that declares `bytemuck` itself keeps that edge, with
+//! or without the feature.
 
 use crate::types::{Bf16, Bf4, Bf8, Complex, F16, F32, F4, F64, F8, I16, I32, I8};
 
@@ -84,8 +88,10 @@ macro_rules! impl_layout_markers {
         unsafe impl Pod for $t {}
         // SAFETY: the same representation proof satisfies bytemuck's marker
         // contract; the type is owned by Eunomia and layout-asserted below.
+        #[cfg(feature = "bytemuck")]
         unsafe impl bytemuck::Zeroable for $t {}
         // SAFETY: see the `bytemuck::Zeroable` impl; additionally `Copy + 'static`.
+        #[cfg(feature = "bytemuck")]
         unsafe impl bytemuck::Pod for $t {}
     )*};
 }
@@ -120,5 +126,7 @@ unsafe impl<T: Zeroable> Zeroable for Complex<T> {}
 unsafe impl<T: Pod> Pod for Complex<T> {}
 // SAFETY: `Complex<T>` is `#[repr(C)]` with two `T` fields, so its all-zero
 // pattern is valid, and it is padding-free plain-old-data, exactly when `T` is.
+#[cfg(feature = "bytemuck")]
 unsafe impl<T: bytemuck::Zeroable> bytemuck::Zeroable for Complex<T> {}
+#[cfg(feature = "bytemuck")]
 unsafe impl<T: bytemuck::Pod> bytemuck::Pod for Complex<T> {}
