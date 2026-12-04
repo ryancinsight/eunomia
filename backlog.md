@@ -52,21 +52,6 @@
 - Next step: apply each bias to a `git archive` export of the head, touch the files, and run `cargo nextest run -p eunomia --test float_element`.
 - Scope: `crates/eunomia/tests/float_element/powi_saturation.rs`.
 
-<a id="EUNOMIA-COMPLEX-POWI-EXACT-CLAIM"></a>
-## EUNOMIA-COMPLEX-POWI-EXACT-CLAIM — Complex::powi is called exact but rounds its products [patch]
-- status: todo; priority: verification; milestone: M-special-functions; needs: none; basis: 2327b325c5fc.
-- Outcome: no source or test text calls `Complex::powi` exact, and its Rustdoc states what it guarantees. `crates/eunomia/src/types/complex/float.rs:132-137`
-  says "**exact** exponentiation-by-squaring" and "exact up to the floating-point error of the multiplies"; the loop at `:150-158` rounds each complex
-  product and a negative `n` adds one division. Test `powi_is_exact_repeated_multiplication` (`:236`) has four `1e-12` literal tolerances in two assertions, the counted underived class.
-- Evidence (`0ae80384255f`, read): the Rustdoc, test name and tolerances above; `git grep -n -i powi` over `backlog.md`, `backlog/` and `gap_audit.md` finds no item for them.
-- Acceptance: `git grep -n -i 'exact' crates/eunomia/src/types/complex/float.rs` prints no line about `powi`; the test is renamed for the property it checks
-  and each tolerance is a named constant whose doc derives it from a per-product error bound in a cited source, or the assertion is exact equality on inputs whose products and quotient are exact
-  (representable is not enough: `w = (2-5i)/4` has exact products, but `w^-3 = (-9088-4160i)/29^3` is not dyadic);
-  the `w.powi(7)` and `w.powi(-3) * w.powi(3)` checks (`:250-254`) stay, for example `(1 + i)^7 = 8 - 8i` and `(1 + i)^-2 = -i/2`.
-- Next step: read the complex-multiplication error bound in a numerical-analysis reference before citing it; then reword the Rustdoc to state the number of
-  rounded complex products (the first, one times the base, is exact) and that bound.
-- Scope: `crates/eunomia/src/types/complex/float.rs`.
-
 <a id="EUNOMIA-COUNT-CAST-EXPECT"></a>
 ## EUNOMIA-COUNT-CAST-EXPECT — `convert/count.rs` expects one cast lint but holds a narrowing cast [patch]
 - status: todo; priority: verification; milestone: M-special-functions; needs: none; basis: e5b65f5edae5.

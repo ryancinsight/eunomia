@@ -129,12 +129,12 @@ impl<T: FloatElement + Neg<Output = T>> Complex<T> {
         }
     }
 
-    /// `self` raised to an integer power by **exact** exponentiation-by-squaring.
+    /// Raises `self` to an integer power by exponentiation by squaring.
     ///
-    /// Uses only complex multiplication (and one reciprocal for negative `n`),
-    /// so — unlike [`powf`](Self::powf) — it incurs no `ln`/`exp`/trig round-trip
-    /// and is exact up to the floating-point error of the multiplies. `powi(0)`
-    /// is `1 + 0i`.
+    /// For a nonzero exponent, this uses at most `2·floor(log2(|n|)) + 1`
+    /// complex products, each evaluated in the component precision. A negative
+    /// exponent takes the reciprocal after forming the positive power. A zero
+    /// exponent yields `1 + 0i`.
     #[inline]
     pub fn powi(self, n: i32) -> Self {
         let one = Self {
@@ -233,25 +233,17 @@ mod tests {
     }
 
     #[test]
-    fn powi_is_exact_repeated_multiplication() {
+    fn powi_matches_analytic_dyadic_powers() {
         let z = Complex::new(1.0_f64, 1.0);
-        // (1+i)^2 = 2i, (1+i)^4 = -4
+        // (1 + i)^2 = 2i, (1 + i)^4 = -4, (1 + i)^7 = 8 - 8i.
         assert_eq!(z.powi(2), Complex::new(0.0, 2.0));
         assert_eq!(z.powi(4), Complex::new(-4.0, 0.0));
-        // powi(0) = 1, powi(1) = self
-        assert_eq!(z.powi(0), Complex::new(1.0, 0.0));
+        assert_eq!(z.powi(7), Complex::new(8.0, -8.0));
+        assert_eq!(z.powi(0), Complex::ONE);
         assert_eq!(z.powi(1), z);
-        // matches naive repeated multiplication
-        let w = Complex::new(0.5_f64, -1.3);
-        let mut acc = Complex::new(1.0, 0.0);
-        for _ in 0..7 {
-            acc *= w;
-        }
-        let p = w.powi(7);
-        assert!((p.re - acc.re).abs() < 1e-12 && (p.im - acc.im).abs() < 1e-12);
-        // negative power is the reciprocal: z^-2 · z^2 = 1
-        let prod = w.powi(-3) * w.powi(3);
-        assert!((prod.re - 1.0).abs() < 1e-12 && prod.im.abs() < 1e-12);
+        assert_eq!(z.powi(-2), Complex::new(0.0, -0.5));
+        assert_eq!(z.powi(-3), Complex::new(-0.25, -0.25));
+        assert_eq!(z.powi(-3) * z.powi(3), Complex::ONE);
     }
 
     #[test]

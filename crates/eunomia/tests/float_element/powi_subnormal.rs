@@ -126,12 +126,17 @@ impl Row {
 /// magnitude.
 pub(super) fn check_row<T: FloatElement>(format: &Format, base: f64, exponent: u32) -> f64 {
     let row = Row::new(base, exponent);
+    check_power::<T>(format, &row, base, row.relative_bound(format))
+}
+
+/// Check one sign with the reference magnitude and bound shared by both signs.
+fn check_power<T: FloatElement>(format: &Format, row: &Row, base: f64, bound: f64) -> f64 {
+    let exponent = row.exponent;
     let got = NumericElement::to_f64(FloatElement::powi(make::<T>(base), -signed(exponent)));
     let name = core::any::type_name::<T>();
     let what = || format!("{name}: powi({base}, -{exponent}) = {got:e}");
     let negative = base < 0.0 && exponent % 2 == 1;
     assert_eq!(got.is_sign_negative(), negative, "sign of {}", what());
-    let bound = row.relative_bound(format);
     let top = scale(row.reciprocal, -row.shift - format.exponent_max);
     let overflow = NumericElement::to_f64(<T as NumericElement>::INFINITY);
     if top * (1.0 - bound) >= format.threshold() {
@@ -149,12 +154,6 @@ pub(super) fn check_row<T: FloatElement>(format: &Format, base: f64, exponent: u
     got.abs()
 }
 
-/// Whether the upward power `|x|^e` is finite and unclamped, the regime the bound covers.
-fn upward_unclamped(format: &Format, row: &Row) -> bool {
-    let upward = scale(row.upward, row.shift - format.exponent_max);
-    upward * (1.0 + row.relative_bound(format)) < format.threshold()
-}
-
 /// Check every covered row of both signs, for each `e ≤ EXPONENT_LIMIT`, over the bases of `T`
 /// nearest to `2^(t/e)` with `t` on a grid from `low` to `high`, and require some row. Rounding the
 /// base moves its power off the grid ends, so `|x|^e` is not confined to `2^low ..= 2^high`.
@@ -162,19 +161,22 @@ fn sweep<T: FloatElement>((low, high): (i32, i32)) {
     let format = Format::of::<T>();
     let mut rows = 0_u32;
     for exponent in 1..=EXPONENT_LIMIT {
-        let mut bases: Vec<f64> = (0..=GRID)
-            .map(|step| {
-                let span = f64::from(high - low) * f64::from(step) / f64::from(GRID);
-                let base = 2.0_f64.powf((f64::from(low) + span) / f64::from(exponent));
-                NumericElement::to_f64(make::<T>(base))
-            })
-            .filter(|base| base.is_finite() && *base > 0.0)
-            .collect();
-        bases.dedup();
-        for base in bases {
-            if upward_unclamped(&format, &Row::new(base, exponent)) {
-                check_row::<T>(&format, base, exponent);
-                check_row::<T>(&format, -base, exponent);
+        let mut previous_base = 0.0;
+        for step in 0..=GRID {
+            let span = f64::from(high - low) * f64::from(step) / f64::from(GRID);
+            let point = 2.0_f64.powf((f64::from(low) + span) / f64::from(exponent));
+            let base = NumericElement::to_f64(make::<T>(point));
+            if !base.is_finite() || base <= 0.0 || base == previous_base {
+                continue;
+            }
+            previous_base = base;
+            let row = Row::new(base, exponent);
+            let bound = row.relative_bound(&format);
+            // The bound covers finite, unclamped upward powers.
+            let upward = scale(row.upward, row.shift - format.exponent_max);
+            if upward * (1.0 + bound) < format.threshold() {
+                check_power::<T>(&format, &row, base, bound);
+                check_power::<T>(&format, &row, -base, bound);
                 rows += 2;
             }
         }
