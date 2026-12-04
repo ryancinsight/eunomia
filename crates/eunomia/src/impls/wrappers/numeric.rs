@@ -261,7 +261,7 @@ macro_rules! impl_numeric_for_byte_float {
             |x: $t| $t::from_f32(x.to_f32().abs()),
             |x: $t| $t::from_f32(x.to_f32().sqrt()),
             |x: $t| x.to_f32().is_finite(),
-            |x: $t| x.to_f32().is_nan(),
+            |x: $t| x.encoded_is_nan(),
             |x: $t, y: $t| $t(x.0 & y.0),
             |x: $t, y: $t| $t(x.0 | y.0),
             |x: $t, y: $t| $t(x.0 ^ y.0),

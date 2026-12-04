@@ -22,7 +22,8 @@ Adopt a five-milestone ladder to 1.0 recorded in `backlog/milestones.md`:
 - **M-special-functions** (0.13.0): the special-function surface (digamma
   provider) lands with hosted gates.
 - **M-layout-derives** (0.13.0): the provider-owned `Pod`/`Zeroable` derives
-  and the bytemuck-optional gating land with consumer GPU-buffer verification.
+  and the proposed default-on bytemuck feature land independently, with the
+  complete no-default consumer matrix in ADR 0003 passing before gating lands.
 - **M-0.12-cohort** (0.12.0): the blocked NumPy 0.30 bundle publishes with
   receipts.
 - **M-1.0** (1.0.0): stable scalar-law surface (authority-gated) with

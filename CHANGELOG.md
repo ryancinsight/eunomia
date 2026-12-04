@@ -2,46 +2,87 @@
 
 All notable changes to Eunomia are documented here.
 
-## [0.12.0] - Unreleased
-
-### Fixed
-
-- Removed two redundant copies of the same 193-line checklist block (the
-  `EUNOMIA-DEFAULT-RELEASE-VERSION` through ADR-governance sections repeated
-  the canonical copy byte-for-byte, inflating the board by ~386 lines); one
-  canonical copy remains and every section heading is now single. The stale
-  `eunomia-const-native-float` anchor on the `EUNOMIA-DIGAMMA` heading is now
-  `eunomia-digamma`, matching the heading it annotates.
-- Bounded `benches/conversions.rs` to the stack's flat wall-clock budget
-  (10 samples, 100 ms warm-up, 500 ms measurement per benchmark, both
-  workload sizes kept): the five conversion groups previously ran unbounded
-  Criterion defaults and the reduced-arithmetic block ran 1 s / 3 s. Regimes,
-  workloads, and sample counts are unchanged; `cargo bench --test` smoke
-  passes.
+## [Unreleased]
 
 ### Added
 
-- `FloatElement::nth_power(self, n: u32)`, the `u32`-exponent counterpart of
-  `powi`: the sign of a negative base follows the parity of `n` past `2^24`
-  and `i32::MAX`, a zero base stays defined, overflow saturates by each
-  format's policy, and the documented relative error is at most
-  `(1 + u)^(n-1) - 1` while no intermediate overflows or is subnormal.
-- Real `FloatElement::digamma` with native `f32`/`f64`/`F64` evaluation,
-  documented reduced-storage software boundaries, signed pole behavior and
-  analytic, identity, high-precision and encoding-boundary tests.
-  CPU provider slice for differentiable gamma-log; no device claim.
-- Pre-merge release-cohort packaging verification through the existing Atlas
-  planner, covering unpublished workspace dependencies without publishing.
+- `RealElement`, a sealed marker for every element type that is not `Complex`:
+  the primitive floats and integers, `F16`, `Bf16`, `F32`, `F64`, `Bf8`, `Bf4`,
+  `F8`, `F4`, `I8`, `I16` and `I32`. `FloatElement` has it as a supertrait.
+
+### Breaking
+
+- [major] `Complex<T>` is a `NumericElement` only for
+  `T: RealElement + Neg<Output = T>`. `Complex<Complex<T>>` is no longer a
+  `NumericElement`: its `min_scalar` and `max_scalar` returned the second
+  argument for every pair, so a fold seeded from `MIN_VALUE` or `MAX_VALUE`
+  dropped the element, and its `sqrt` was wrong. Every admitted component is
+  unchanged. See [ADR 0013](docs/adr/0013-real-complex-components.md).
+
+### Migration
+
+- Use a real component, such as `Complex<f64>`, where `Complex<Complex<f64>>`
+  was spelled; a pair of complex values is a `[Complex<f64>; 2]` or a domain
+  type.
+- Generic code that relies on `Complex<T>: NumericElement` under
+  `T: NumericElement + Neg<Output = T>` adds `T: RealElement`. Code bounded by
+  `FloatElement` needs no change.
 
 ### Fixed
 
-- `FloatElement::nth_root`'s `f32`-routed default now forms its exponent as
-  the correctly rounded `1/n` (`FloatElement::from_count_reciprocal`) instead
-  of `1.0 / n as f32`, which rounded the degree itself for `n > 2^24`. The
-  native-`f64` override spells the same value via the exact `f64::from(n)`.
-  Results are unchanged within `f32` resolution; the casts are gone.
+- Append packed four-bit values at the logical end when a copied view has
+  extra backing bytes. Preserve bytes beyond the region being appended.
 
-## [0.11.0] - Unreleased
+### Performance
+
+- Use native division for exactly representable float counts and 64-bit
+  integer division where the intermediate fits. Keep the single-rounding
+  fallback and specialize nearest and round-to-odd paths at compile time.
+- Copy packed backing bytes once for clone-on-write and archived containers.
+  Extending an odd-length packed vector reuses its last byte before reserving
+  more storage.
+
+## [0.12.1]
+
+### Fixed
+
+- `Complex<T>::MIN_VALUE` and `MAX_VALUE` are now `(T::MIN_VALUE, T::MIN_VALUE)`
+  and `(T::MAX_VALUE, T::MAX_VALUE)`, the least and greatest pairs under the
+  `re`-then-`im` order of `max_scalar`/`min_scalar`. The previous
+  `(T::MIN_VALUE, 0)` and `(T::MAX_VALUE, 0)` were not fold identities: a Max
+  fold dropped an element with `re = MIN_VALUE` and `im < 0`, and a Min fold one
+  with `re = MAX_VALUE` and `im > 0`. A fold through `max_scalar`/`min_scalar`
+  seeded from the constants now returns the element.
+- `FloatElement::powi` with a negative exponent inverted the clamped upward
+  power on `Bf4`, `F8` and `F4`: `F8` `powi(2, -9)` returned `2^-8` for the
+  correct `2^-9`, and `Bf4` `powi(2, -2)` returned `0.5` for `0`. A saturated
+  power now rounds the exact power once into the format; other formats are
+  unchanged. The `powi` docs now state the error bound.
+- `FloatElement::powi` with a negative exponent now stays within a stated
+  bound where the upward power is subnormal, whose rounding the reciprocal
+  carried into the result: `Bf8` `powi(7 * 2^-8, -3)` and an `f32` row
+  returned `+inf` for finite results near `49152` and `f32::MAX`, and `F16`
+  `powi(1031 * 2^-18, -2)` returned 64512 for 64640. A subnormal result adds
+  half the least positive value to the bound.
+- `RealField::max_value()` and `min_value()` returned `+inf`/`-inf` for
+  `f32`, `f64`, `F32` and `F64` although the contract is the largest and
+  smallest *finite* value. They now return `MAX` and `MIN` of the format
+  (exact value tests in `tests/float_special/finite_extremes.rs`). The
+  `NumericElement::{MIN_VALUE, MAX_VALUE}` constants are unchanged: for the
+  float formats and integers they are the Min/Max reduction identities
+  (`-inf`/`+inf` where the float format has an infinity, the saturated
+  extreme finite value for `Bf4`, `F8` and `F4`) that SIMD and tensor
+  reductions seed their folds with, and their documentation now says so
+  instead of calling them finite.
+- Bounded `benches/conversions.rs` to the stack's flat wall-clock budget
+  (10 samples, 100 ms warm-up, 500 ms measurement per benchmark, both
+  workload sizes kept): the five conversion groups previously ran unbounded
+  Criterion defaults (100 samples) and the reduced-arithmetic block ran
+  1 s / 3 s at 10 samples. Regimes and workloads are unchanged; the five
+  conversion groups drop from 100 samples to 10, the reduced-arithmetic
+  block keeps 10; `cargo bench --test` smoke passes.
+
+## [0.12.0] - 2026-10-29
 
 ### Added
 
@@ -52,10 +93,10 @@ All notable changes to Eunomia are documented here.
 ### Changed
 
 - Primitive and wrapper `FloatElement::from_f64` delegate to the same canonical
-  native factory. The derive package inherits the workspace version.
-- Git consumers requiring 0.10 need a coordinated requirement/public-provider
-  update before this default advances to 0.12; see ADR 0010. Publication and
-  final-head acceptance remain pending.
+  native factory.
+- Git and registry consumers requiring 0.10 or 0.11 cannot resolve this
+  version; advance the requirement to 0.12 together with the public-provider
+  update. See ADR 0010.
 
 ### Breaking
 
@@ -71,11 +112,28 @@ All notable changes to Eunomia are documented here.
   extension's dependency graph. Rebuild the extension; the old and new PyO3
   native-link families cannot coexist in one Cargo graph. Consumers without
   the `numpy` feature do not acquire a Python dependency.
-- Bundle this migration with the const factory in the 0.12 cohort, before
-  automatic publication. A factory-only 0.12 publication followed by this
-  breaking boundary would require a new pre-1.0 minor release. The derive
-  package inherits the workspace version. See ADR 0011 for the integration
-  decision and final-head verification requirements.
+- Eunomia 0.11.0 predates this boundary and keeps NumPy `0.29` and PyO3
+  `0.29`; the const factory and the NumPy 0.30 boundary first ship together in
+  0.12.0. See ADR 0011 for the integration decision.
+
+## [0.11.0] - 2026-10-26
+
+### Added
+
+- Real `FloatElement::digamma` with native `f32`/`f64`/`F64` evaluation,
+  documented reduced-storage software boundaries, signed pole behavior and
+  analytic, identity, high-precision and encoding-boundary tests.
+  CPU provider slice for differentiable gamma-log; no device claim.
+- Pre-merge release-cohort packaging verification through the existing Atlas
+  planner, covering unpublished workspace dependencies without publishing.
+
+### Fixed
+
+- `FloatElement::nth_root`'s `f32`-routed default now forms its exponent as
+  the correctly rounded `1/n` (`FloatElement::from_count_reciprocal`) instead
+  of `1.0 / n as f32`, which rounded the degree itself for `n > 2^24`. The
+  native-`f64` override spells the same value via the exact `f64::from(n)`.
+  Results are unchanged within `f32` resolution; the casts are gone.
 
 ## [0.10.0] - 2026-10-15
 

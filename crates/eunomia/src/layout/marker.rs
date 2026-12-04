@@ -35,6 +35,43 @@ pub unsafe trait Zeroable: Sized {
 /// - Every bit pattern of `size_of::<Self>()` bytes is a valid `Self`.
 /// - `Self` contains no padding bytes, no interior mutability, and no pointers
 ///   or references.
+///
+/// The optional `derive` feature exports the [`Pod`] and [`Zeroable`] derive
+/// macros beside these native marker traits.
+#[cfg_attr(
+    feature = "derive",
+    doc = "A padded C representation cannot derive `Pod`, even when it separately\n\
+           derives [`Zeroable`] and `Copy`:\n\
+           \n\
+           ```compile_fail\n\
+           use eunomia::{Pod, Zeroable};\n\
+           \n\
+           #[repr(C)]\n\
+           #[derive(Clone, Copy, Zeroable)]\n\
+           #[derive(Pod)]\n\
+           struct PaddedParameters {\n\
+               tag: u8,\n\
+               count: u32,\n\
+           }\n\
+           ```"
+)]
+#[cfg_attr(
+    not(feature = "derive"),
+    doc = "Without the `derive` feature the `Pod` derive macro is not exported,\n\
+           so a derived implementation cannot be written:\n\
+           \n\
+           ```compile_fail\n\
+           use eunomia::{Pod, Zeroable};\n\
+           \n\
+           #[repr(transparent)]\n\
+           #[derive(Clone, Copy, Pod)]\n\
+           struct Parameters(u32);\n\
+           \n\
+           // SAFETY: the transparent `u32` representation has no padding and no\n\
+           // invalid bit patterns, so every bit pattern of `Parameters` is valid.\n\
+           unsafe impl Zeroable for Parameters {}\n\
+           ```"
+)]
 pub unsafe trait Pod: Zeroable + Copy + 'static {}
 
 macro_rules! impl_layout_markers {

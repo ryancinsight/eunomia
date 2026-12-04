@@ -1,12 +1,12 @@
 //! The [`FloatElement`] trait — float-specific conversions and the real
 //! transcendental surface (libm-backed, native precision).
 
-use super::{private, NumericElement};
+use super::{private, NumericElement, RealElement};
 
 mod power;
 
 /// Float-specific capabilities.
-pub trait FloatElement: private::Sealed + NumericElement {
+pub trait FloatElement: private::Sealed + NumericElement + RealElement {
     /// The type a reduction over `Self` accumulates in. The per-format
     /// numerical analysis behind these bounds is in the crate's `traits`
     /// module documentation.
@@ -376,36 +376,14 @@ pub trait FloatElement: private::Sealed + NumericElement {
 
     /// `self` raised to an integer power via exponentiation by squaring.
     ///
-    /// Exact for integer exponents and correct for negative bases (unlike
-    /// [`powf`](Self::powf)). A default over the [`NumericElement`] arithmetic —
-    /// no per-type implementation needed, so no precision is lost.
+    /// Correct for negative bases; `n = 0` is exact. Let `u` be the unit roundoff of `Self`,
+    /// `s` its least positive value and `e = |n|`: `n > 0` errs by `(1+u)^(e−1) − 1` relative,
+    /// `n < 0` by `(1−u)^−e − 1` plus `s/2` (an `F4`/`Bf4`/`F8` upward power that clamps, for
+    /// `n < 0`, returns the correctly rounded `x^n`); nothing may near overflow or, for `n > 0`,
+    /// clamp or be subnormal.
     #[inline]
     fn powi(self, n: i32) -> Self {
         power::powi(self, n)
-    }
-
-    /// `self` to the `n`th power for every `u32` exponent, by squaring in `Self`.
-    ///
-    /// A negative, zero or infinite base keeps the sign its parity gives,
-    /// `nth_power(0)` is one for every base, and NaN otherwise stays NaN. Overflow
-    /// reaches the signed infinity, or the signed largest finite value for the
-    /// finite-only [`F4`](crate::F4), [`Bf4`](crate::Bf4) and [`F8`](crate::F8);
-    /// underflow passes through the subnormals (`F4` has none) to a signed zero.
-    /// Up to `i32::MAX` the result equals [`powi`](Self::powi) bit for bit.
-    ///
-    /// With `u` the unit roundoff of `Self` and no intermediate overflow or subnormal
-    /// result, the relative error is at most `(1 + u)^(n−1) − 1` for `n ≥ 1`, and
-    /// `(n − 1)·u / (1 − (n − 1)·u)` when `(n − 1)·u < 1`; the kernel derives both.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// assert_eq!(eunomia::FloatElement::nth_power(3.0_f64, 4), 81.0);
-    /// assert_eq!(eunomia::FloatElement::nth_power(-1.0_f32, (1 << 24) + 1), -1.0);
-    /// ```
-    #[inline]
-    fn nth_power(self, n: u32) -> Self {
-        power::nth_power(self, n)
     }
 
     /// Base-10 logarithm, `log₁₀(self)`.

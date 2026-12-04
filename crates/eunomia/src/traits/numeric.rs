@@ -3,6 +3,8 @@
 
 use super::{private, TryFromCount};
 
+mod extrema;
+
 /// Core numeric element trait. The main extension point for monomorphized operations across all precisions.
 ///
 /// # Source constructors
@@ -77,70 +79,96 @@ pub trait NumericElement:
 
     /// Elementwise minimum with the provider's real-scalar special-value contract.
     ///
-    /// For real floating-point implementations, a single NaN is ignored and the
+    /// For real floating-point values, a single NaN is ignored and the
     /// non-NaN operand is returned; two NaNs produce a NaN. `min(-0, +0)` is
-    /// `-0`, independent of operand order. All other values use `PartialOrd`.
+    /// `-0` in the wrapper default in either operand order.
+    /// Native `f32` and `f64` may return either zero on this tie.
+    /// The default uses `PartialOrd` for other values.
     /// Integer implementations take the ordinary comparison path because their
-    /// `NAN` sentinel is not a NaN value. Concrete implementations may override
-    /// this method when they preserve this contract with a native intrinsic.
+    /// `NAN` sentinel is not a NaN value.
+    ///
+    /// ```
+    /// use eunomia::{F32, NumericElement};
+    ///
+    /// let zero = F32(0.0);
+    /// let negative_zero = F32(-0.0);
+    /// let expected = (-0.0_f32).to_bits();
+    /// assert_eq!(zero.min_scalar(negative_zero).0.to_bits(), expected);
+    /// assert_eq!(negative_zero.min_scalar(zero).0.to_bits(), expected);
+    /// ```
     #[inline(always)]
     fn min_scalar(self, other: Self) -> Self
     where
         Self: PartialOrd,
     {
-        if self.is_nan() {
-            return other;
-        }
-        if other.is_nan() {
-            return self;
-        }
-        if self == Self::ZERO && other == Self::ZERO {
-            return if is_negative_zero(self) { self } else { other };
-        }
-        if self <= other {
-            self
-        } else {
-            other
-        }
+        extrema::select::<Self, false>(self, other)
     }
 
     /// Elementwise maximum with the provider's real-scalar special-value contract.
     ///
-    /// For real floating-point implementations, a single NaN is ignored and the
+    /// For real floating-point values, a single NaN is ignored and the
     /// non-NaN operand is returned; two NaNs produce a NaN. `max(-0, +0)` is
-    /// `+0`, independent of operand order. All other values use `PartialOrd`.
+    /// `+0` in the wrapper default in either operand order.
+    /// Native `f32` and `f64` may return either zero on this tie.
+    /// The default uses `PartialOrd` for other values.
     /// Integer implementations take the ordinary comparison path because their
-    /// `NAN` sentinel is not a NaN value. Concrete implementations may override
-    /// this method when they preserve this contract with a native intrinsic.
+    /// `NAN` sentinel is not a NaN value.
+    ///
+    /// ```
+    /// use eunomia::{F32, NumericElement};
+    ///
+    /// let zero = F32(0.0);
+    /// let negative_zero = F32(-0.0);
+    /// let expected = 0.0_f32.to_bits();
+    /// assert_eq!(zero.max_scalar(negative_zero).0.to_bits(), expected);
+    /// assert_eq!(negative_zero.max_scalar(zero).0.to_bits(), expected);
+    /// ```
     #[inline(always)]
     fn max_scalar(self, other: Self) -> Self
     where
         Self: PartialOrd,
     {
-        if self.is_nan() {
-            return other;
-        }
-        if other.is_nan() {
-            return self;
-        }
-        if self == Self::ZERO && other == Self::ZERO {
-            return if is_negative_zero(self) { other } else { self };
-        }
-        if self >= other {
-            self
-        } else {
-            other
-        }
+        extrema::select::<Self, true>(self, other)
     }
 
-    /// The minimum representable finite value (negative infinity or `i32::MIN`).
+    /// For the ordered real element types (float formats and integers), the
+    /// identity element of `Max` reductions: the least value of the type.
     ///
-    /// Used as the identity element for `Max` reductions.
+    /// For a float format this is the negation of [`INFINITY`](Self::INFINITY):
+    /// negative infinity where the format encodes infinity (so an infinite
+    /// operand still reduces to itself), and the saturated most negative
+    /// finite value for `Bf4`, `F8` and `F4`, which have no infinity encoding.
+    /// For integers it is `MIN`.
+    ///
+    /// Where the format encodes infinity this is not the most negative finite
+    /// value; that is [`RealField::min_value`](crate::RealField::min_value).
+    ///
+    /// `Complex<T>` implements `PartialOrd` with `None` for every pair, so it
+    /// has no least value under that order. Its `max_scalar` orders by the real
+    /// part, then the imaginary part, so the constant is the componentwise pair
+    /// `(T::MIN_VALUE, T::MIN_VALUE)`, the least pair of that lexicographic
+    /// order: a `Max` fold seeded with it returns any element without a NaN
+    /// component unchanged.
     const MIN_VALUE: Self;
 
-    /// The maximum representable finite value (positive infinity or `i32::MAX`).
+    /// For the ordered real element types (float formats and integers), the
+    /// identity element of `Min` reductions: the greatest value of the type.
     ///
-    /// Used as the identity element for `Min` reductions.
+    /// For a float format this is [`INFINITY`](Self::INFINITY): positive
+    /// infinity where the format encodes infinity (so an infinite operand still
+    /// reduces to itself), and the saturated largest finite value for `Bf4`,
+    /// `F8` and `F4`, which have no infinity encoding. For integers it is
+    /// `MAX`.
+    ///
+    /// Where the format encodes infinity this is not the largest finite value;
+    /// that is [`RealField::max_value`](crate::RealField::max_value).
+    ///
+    /// `Complex<T>` implements `PartialOrd` with `None` for every pair, so it
+    /// has no greatest value under that order. Its `min_scalar` orders by the
+    /// real part, then the imaginary part, so the constant is the componentwise
+    /// pair `(T::MAX_VALUE, T::MAX_VALUE)`, the greatest pair of that
+    /// lexicographic order: a `Min` fold seeded with it returns any element
+    /// without a NaN component unchanged.
     const MAX_VALUE: Self;
 
     /// Saturating addition.
@@ -249,13 +277,4 @@ pub trait NumericElement:
     fn checked_div(self, rhs: Self) -> Option<Self> {
         Some(self / rhs)
     }
-}
-
-/// Return whether a numeric element is the IEEE negative zero encoding.
-///
-/// The equality check excludes nonzero sign-bit values, while the bitwise
-/// check distinguishes `-0` from `+0` without widening to another precision.
-#[inline(always)]
-fn is_negative_zero<T: NumericElement>(value: T) -> bool {
-    value == T::ZERO && value.bitand(T::SIGN_MASK) == T::SIGN_MASK
 }

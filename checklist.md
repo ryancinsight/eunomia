@@ -1,8 +1,31 @@
 # Eunomia checklist
 
-Target version: 0.12.0
+[Atlas v1 dependency backlog and release checklist](docs/atlas-v1-handoffs.md)
+
+## Stable release checklist
+
+Basis `31f90b4808c0`, representative manifest `eunomia 0.12.1`. Target 1.0.0. [Backlog item](backlog.md#eunomia-stable-qualification).
+
+- [ ] [patch] Compare the subnormal sweeps and boundary rows in EUNOMIA-POWI-SUBNORMAL-SWEEP to the derived error bound. Establish which carry-drop mutant is detected in each format and retain the exact original regressions.
+- [ ] [patch] Reconcile the 0.12 cohort milestone with the indexed 0.12.1 pair. Re-run layout-derive contracts in a Hephaestus consumer and verify the scalar law shared with Aequitas.
+- [ ] [major] Freeze numeric representation and promotion contracts with explicit rounding, accumulator and rejection cases for owned parity rows. Attach target-specific results before release review.
+- [ ] [patch] **0.12.2.** Replay subnormal integer powers across supported formats at the carry boundary. Record the reference result, bound in ULPs, and a failing case for a dropped carry. Cut it from a branch at the `0.12.1` tag: `main` carries the breaking `Complex` bound of ADR 0013 ([EUNOMIA-REAL-COMPONENT-RELEASE](backlog.md#EUNOMIA-REAL-COMPONENT-RELEASE)). [Source and baseline](gap_audit.md#incremental-release-baseline).
+- [ ] [minor] **0.13.0.** Qualify special functions and layout derives as separate exits. Check representation in a Hephaestus consumer and scalar behavior in Aequitas with one resolved provider.
+- [ ] [major] **1.0.0-beta.1 → 1.0.0-rc.1 → 1.0.0.** Freeze the supported surface at beta. The number-format and layout guarantees survive a packaged downstream build, with rounding and exceptional values covered. Repeat the applicable exits on the exact RC before stable promotion. Run the [release scope](docs/adr/0012-release-scope-1-0.md) exits and attach reviewed, exact-revision evidence for this member’s [Atlas qualification criteria](https://github.com/ryancinsight/atlas/blob/17b0124a7548ad81e817284afc5cb115c1d1bc78/docs/parity/repositories.json).
+
+Target version: 0.12.1
 
 Sprint phase: Execution
+
+## EUNOMIA-0121 [patch] — release the accepted numeric corrections
+
+- [x] Backport complex fold identities, finite real extremes, and bounded
+  integer powers without adding the unsigned-exponent method to the 0.12 API.
+- [x] Verify the released API baseline and both workspace archives.
+      The published 0.12.0 consumer reproduces the failures. The
+      maintenance source passes 237 tests, 196 API checks, and strict
+      Clippy. The derive crate source matches 0.12.0.
+- [ ] Publish derive before the scalar crate and verify registry-only consumers.
 
 ## EUNOMIA-NUMPY-030-UNRELEASED-BUNDLE [major] — 0.12.0 cohort integration
 

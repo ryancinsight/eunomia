@@ -8,8 +8,8 @@
 //!
 //! This is not cosmetic. `PartialOrd` remains unordered for NaN, while
 //! [`NumericElement::min_scalar`]/[`max_scalar`] define the separate value
-//! contract used by reductions and `clamp`: one NaN is ignored and signed-zero
-//! ties select the IEEE minimum or maximum independent of operand order. This
+//! contract used by reductions and `clamp`. One NaN is ignored. Wrappers resolve
+//! mixed-sign zero ties by sign in either operand order. This
 //! file verifies both surfaces against independent encoding and value oracles.
 //!
 //! [`max_scalar`]: NumericElement::max_scalar
@@ -50,17 +50,27 @@ fn sign_magnitude_order(
     Some(key(a).cmp(&key(b)))
 }
 
-/// Exhaustive comparison conformance over a type's whole encoding domain.
-///
-/// `$domain` is the set of valid codes: the full byte for the 8-bit formats,
-/// the low nibble for the 4-bit ones (whose upper nibble is not part of the
-/// encoding). Every ordered pair is checked, so no bit pattern escapes.
+/// Uses exact widening as a second route for selecting the original operand.
+fn widened_extrema(left: f32, right: f32) -> (bool, bool) {
+    match left.partial_cmp(&right) {
+        Some(Ordering::Less) => (true, false),
+        Some(Ordering::Greater) => (false, true),
+        Some(Ordering::Equal) if left == 0.0 => (left.is_sign_negative(), left.is_sign_positive()),
+        Some(Ordering::Equal) => (true, true),
+        None => (
+            right.is_nan() && !left.is_nan(),
+            right.is_nan() && !left.is_nan(),
+        ),
+    }
+}
+
+/// Exhaustive comparison and extrema conformance over the storage byte.
 macro_rules! exhaustive_order_conformance {
-    ($name:ident, $t:ident, $domain:expr, $sign:expr, $magnitude:expr, $is_nan:expr) => {
+    ($name:ident, $t:ident, $sign:expr, $magnitude:expr, $is_nan:expr) => {
         #[test]
         fn $name() {
-            for a in $domain {
-                for b in $domain {
+            for a in u8::MIN..=u8::MAX {
+                for b in u8::MIN..=u8::MAX {
                     let got = $t(a).partial_cmp(&$t(b));
                     assert_eq!(
                         got,
@@ -75,6 +85,14 @@ macro_rules! exhaustive_order_conformance {
                         got,
                         $t(a).to_f32().partial_cmp(&$t(b).to_f32()),
                         concat!(stringify!($t), " widened order: {:#04X} vs {:#04X}"),
+                        a,
+                        b
+                    );
+                    let (minimum, maximum) = widened_extrema($t(a).to_f32(), $t(b).to_f32());
+                    assert_eq!(
+                        ($t(a).min_scalar($t(b)).0, $t(a).max_scalar($t(b)).0),
+                        (if minimum { a } else { b }, if maximum { a } else { b }),
+                        concat!(stringify!($t), " extrema: {:#04X} vs {:#04X}"),
                         a,
                         b
                     );
@@ -94,19 +112,19 @@ macro_rules! exhaustive_order_conformance {
 
 // Bf8 (E5M2, IEEE-style): exponent all-ones with a non-zero mantissa is NaN;
 // a zero mantissa there is infinity, which is ordered.
-exhaustive_order_conformance!(bf8_orders_as_ieee754, Bf8, 0u8..=u8::MAX, 0x80, 0x7F, |c| {
+exhaustive_order_conformance!(bf8_orders_as_ieee754, Bf8, 0x80, 0x7F, |c| {
     c & 0x7C == 0x7C && c & 0x03 != 0
 });
 // F8 (E4M3, finite-only): the top exponent is reserved entirely for NaN.
-exhaustive_order_conformance!(f8_orders_as_ieee754, F8, 0u8..=u8::MAX, 0x80, 0x7F, |c| {
+exhaustive_order_conformance!(f8_orders_as_ieee754, F8, 0x80, 0x7F, |c| {
     c & 0x78 == 0x78
 });
 // Bf4 (E2M1, finite-only): top exponent reserved for NaN; 4-bit domain.
-exhaustive_order_conformance!(bf4_orders_as_ieee754, Bf4, 0u8..16, 0x08, 0x07, |c| {
+exhaustive_order_conformance!(bf4_orders_as_ieee754, Bf4, 0x08, 0x07, |c| {
     c & 0x06 == 0x06
 });
 // F4 (E3M0, finite-only): top exponent reserved for NaN; 4-bit domain.
-exhaustive_order_conformance!(f4_orders_as_ieee754, F4, 0u8..16, 0x08, 0x07, |c| {
+exhaustive_order_conformance!(f4_orders_as_ieee754, F4, 0x08, 0x07, |c| {
     c & 0x07 == 0x07
 });
 
@@ -168,11 +186,7 @@ negative_sorts_below_positive!(f4_negatives_sort_below_positives, F4);
 negative_sorts_below_positive!(f16_negatives_sort_below_positives, F16);
 negative_sorts_below_positive!(bf16_negatives_sort_below_positives, Bf16);
 
-/// The 16-bit wrappers already compare float-semantically; their impls now come
-/// from the shared `float_semantic_cmp!` expansion, so this pins that the
-/// consolidation preserved the behaviour. `2^32` ordered pairs is out of budget,
-/// so every one of the `65_536` codes is checked against a representative set
-/// spanning both signs, both zeros, the infinities, and a NaN.
+/// Compare every 16-bit encoding with representative values and raw specials.
 macro_rules! widened_order_conformance_16 {
     ($name:ident, $t:ident) => {
         #[test]
@@ -188,7 +202,19 @@ macro_rules! widened_order_conformance_16 {
             ];
             for bits in 0u16..=u16::MAX {
                 let a = $t(bits);
+                assert_eq!(a.is_nan(), a.to_f32().is_nan());
                 for &b in &probes {
+                    let (minimum, maximum) = widened_extrema(a.to_f32(), b.to_f32());
+                    assert_eq!(
+                        (a.min_scalar(b).0, a.max_scalar(b).0),
+                        (
+                            if minimum { a.0 } else { b.0 },
+                            if maximum { a.0 } else { b.0 }
+                        ),
+                        concat!(stringify!($t), " extrema: {:#06X} vs {:#06X}"),
+                        bits,
+                        b.0
+                    );
                     assert_eq!(
                         a.partial_cmp(&b),
                         a.to_f32().partial_cmp(&b.to_f32()),
@@ -244,12 +270,10 @@ fn nan_is_unordered_and_non_reflexive() {
     assert_nan_unordered!(F16, Bf16, Bf8, Bf4, F8, F4);
 }
 
-/// Assert the shared min/max special-value contract for one real scalar type.
-fn assert_real_min_max_contract<T: NumericElement>() {
+/// Assert the shared NaN rules for one real scalar type.
+fn assert_real_nan_contract<T: NumericElement>() {
     let nan = T::NAN;
     let one = T::ONE;
-    let positive_zero = T::ZERO;
-    let negative_zero = <T as NumericElement>::bitor(T::ZERO, T::SIGN_MASK);
 
     assert_eq!(
         <T as NumericElement>::min_scalar(nan, one),
@@ -280,42 +304,6 @@ fn assert_real_min_max_contract<T: NumericElement>() {
         "max(NaN, NaN) remains NaN"
     );
 
-    let min_zero = <T as NumericElement>::min_scalar(positive_zero, negative_zero);
-    let min_zero_reversed = <T as NumericElement>::min_scalar(negative_zero, positive_zero);
-    assert_eq!(min_zero, negative_zero, "min(+0, -0) returns exactly -0");
-    assert_eq!(
-        min_zero_reversed, negative_zero,
-        "min(-0, +0) returns exactly -0"
-    );
-    assert_eq!(
-        min_zero.bitand(T::SIGN_MASK),
-        T::SIGN_MASK,
-        "min(+0, -0) returns -0"
-    );
-    assert_eq!(
-        min_zero_reversed.bitand(T::SIGN_MASK),
-        T::SIGN_MASK,
-        "min(-0, +0) returns -0"
-    );
-
-    let max_zero = <T as NumericElement>::max_scalar(positive_zero, negative_zero);
-    let max_zero_reversed = <T as NumericElement>::max_scalar(negative_zero, positive_zero);
-    assert_eq!(max_zero, positive_zero, "max(+0, -0) returns exactly +0");
-    assert_eq!(
-        max_zero_reversed, positive_zero,
-        "max(-0, +0) returns exactly +0"
-    );
-    assert_eq!(
-        max_zero.bitand(T::SIGN_MASK),
-        T::ZERO,
-        "max(+0, -0) returns +0"
-    );
-    assert_eq!(
-        max_zero_reversed.bitand(T::SIGN_MASK),
-        T::ZERO,
-        "max(-0, +0) returns +0"
-    );
-
     let clamp = |value: T, min: T, max: T| {
         <T as NumericElement>::min_scalar(<T as NumericElement>::max_scalar(value, min), max)
     };
@@ -329,17 +317,69 @@ fn assert_real_min_max_contract<T: NumericElement>() {
 }
 
 #[test]
-fn real_scalars_share_nan_and_signed_zero_min_max() {
-    assert_real_min_max_contract::<f32>();
-    assert_real_min_max_contract::<f64>();
-    assert_real_min_max_contract::<F16>();
-    assert_real_min_max_contract::<F32>();
-    assert_real_min_max_contract::<F64>();
-    assert_real_min_max_contract::<Bf16>();
-    assert_real_min_max_contract::<Bf8>();
-    assert_real_min_max_contract::<Bf4>();
-    assert_real_min_max_contract::<F8>();
-    assert_real_min_max_contract::<F4>();
+fn real_scalars_share_nan_min_max() {
+    assert_real_nan_contract::<f32>();
+    assert_real_nan_contract::<f64>();
+    assert_real_nan_contract::<F16>();
+    assert_real_nan_contract::<F32>();
+    assert_real_nan_contract::<F64>();
+    assert_real_nan_contract::<Bf16>();
+    assert_real_nan_contract::<Bf8>();
+    assert_real_nan_contract::<Bf4>();
+    assert_real_nan_contract::<F8>();
+    assert_real_nan_contract::<F4>();
+}
+
+fn record_mismatched_zero_signs<T, B>(
+    failures: &mut Vec<String>,
+    positive: T,
+    negative: T,
+    bits: impl Fn(T) -> B,
+) where
+    T: NumericElement,
+    B: PartialEq + core::fmt::Debug,
+{
+    let type_name = core::any::type_name::<T>();
+    for (left, right) in [(positive, negative), (negative, positive)] {
+        for (name, actual, expected) in [
+            ("min", bits(left.min_scalar(right)), bits(negative)),
+            ("max", bits(left.max_scalar(right)), bits(positive)),
+        ] {
+            if actual != expected {
+                failures.push(format!(
+                    "{type_name} {name}({:?}, {:?}): got {actual:?}, expected {expected:?}",
+                    bits(left),
+                    bits(right)
+                ));
+            }
+        }
+    }
+}
+
+#[test]
+fn wrapper_extrema_select_zero_by_sign_in_both_orders() {
+    let mut failures = Vec::new();
+    record_mismatched_zero_signs(&mut failures, F32(0.0), F32(-0.0), |x| x.0.to_bits());
+    record_mismatched_zero_signs(&mut failures, F64(0.0), F64(-0.0), |x| x.0.to_bits());
+    record_mismatched_zero_signs(&mut failures, F16(0), F16(0x8000), |x| x.0);
+    record_mismatched_zero_signs(&mut failures, Bf16(0), Bf16(0x8000), |x| x.0);
+    record_mismatched_zero_signs(&mut failures, Bf8(0), Bf8(0x80), |x| x.0);
+    record_mismatched_zero_signs(&mut failures, Bf4(0), Bf4(0x08), |x| x.0);
+    record_mismatched_zero_signs(&mut failures, F8(0), F8(0x80), |x| x.0);
+    record_mismatched_zero_signs(&mut failures, F4(0), F4(0x08), |x| x.0);
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn primitive_extrema_return_a_zero_for_mixed_signs() {
+    for (left, right) in [(0.0_f32, -0.0), (-0.0, 0.0)] {
+        assert_eq!(left.min_scalar(right).abs().to_bits(), 0);
+        assert_eq!(left.max_scalar(right).abs().to_bits(), 0);
+    }
+    for (left, right) in [(0.0_f64, -0.0), (-0.0, 0.0)] {
+        assert_eq!(left.min_scalar(right).abs().to_bits(), 0);
+        assert_eq!(left.max_scalar(right).abs().to_bits(), 0);
+    }
 }
 
 #[test]

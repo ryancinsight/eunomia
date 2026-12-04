@@ -1,6 +1,6 @@
 //! `NumericElement` impls for primitive floats and signed/unsigned integers.
 
-use crate::traits::{private, NumericElement};
+use crate::traits::{private, NumericElement, RealElement};
 use crate::types::Complex;
 
 /// Shared `NumericElement` body for the primitive float types. The two widths
@@ -91,14 +91,12 @@ macro_rules! impl_numeric_element_float {
             fn count_ones(self) -> u32 {
                 self.to_bits().count_ones()
             }
-            /// Use the native float `min`, which matches the shared NaN and
-            /// signed-zero contract.
+            /// Native float `min` ignores a single NaN and may return either signed zero on a tie.
             #[inline(always)]
             fn min_scalar(self, other: Self) -> Self {
                 self.min(other)
             }
-            /// Use the native float `max`, which matches the shared NaN and
-            /// signed-zero contract.
+            /// Native float `max` ignores a single NaN and may return either signed zero on a tie.
             #[inline(always)]
             fn max_scalar(self, other: Self) -> Self {
                 self.max(other)
@@ -244,9 +242,33 @@ impl_numeric_element_signed!(i32, 4);
 impl_numeric_element_signed!(i64, 8);
 impl_numeric_element_signed!(isize, core::mem::size_of::<isize>());
 
+/// `Complex<T>` is a [`NumericElement`] for a real component `T` that has a
+/// negation; a complex component is rejected because it has no order for
+/// `min_scalar`, `max_scalar` and `sqrt` to use.
+///
+/// # Examples
+///
+/// ```
+/// use eunomia::{Complex, NumericElement};
+///
+/// fn element<T: NumericElement>() {}
+///
+/// element::<Complex<f64>>();
+/// element::<Complex<f32>>();
+/// ```
+///
+/// A complex component does not satisfy the bound:
+///
+/// ```compile_fail,E0277
+/// use eunomia::{Complex, NumericElement};
+///
+/// fn element<T: NumericElement>() {}
+///
+/// element::<Complex<Complex<f64>>>();
+/// ```
 impl<T> NumericElement for Complex<T>
 where
-    T: NumericElement + core::ops::Neg<Output = T>,
+    T: RealElement + core::ops::Neg<Output = T>,
 {
     const ZERO: Self = Self::new(<T as NumericElement>::ZERO, <T as NumericElement>::ZERO);
     const ONE: Self = Self::new(<T as NumericElement>::ONE, <T as NumericElement>::ZERO);
@@ -263,11 +285,11 @@ where
     );
     const MIN_VALUE: Self = Self::new(
         <T as NumericElement>::MIN_VALUE,
-        <T as NumericElement>::ZERO,
+        <T as NumericElement>::MIN_VALUE,
     );
     const MAX_VALUE: Self = Self::new(
         <T as NumericElement>::MAX_VALUE,
-        <T as NumericElement>::ZERO,
+        <T as NumericElement>::MAX_VALUE,
     );
 
     #[inline(always)]
@@ -331,6 +353,17 @@ where
         self.re.count_ones() + self.im.count_ones()
     }
 
+    /// Selects by the real component, then by the imaginary component.
+    /// Equal pairs retain the left operand's component encodings, including
+    /// any differences in zero signs.
+    ///
+    /// ```
+    /// use eunomia::{Complex64, NumericElement};
+    ///
+    /// let negative = Complex64::new(-0.0, 1.0);
+    /// let positive = Complex64::new(0.0, 1.0);
+    /// assert_eq!(negative.min_scalar(positive).re.to_bits(), (-0.0_f64).to_bits());
+    /// ```
     #[inline(always)]
     fn min_scalar(self, other: Self) -> Self {
         if self.re < other.re || (self.re == other.re && self.im <= other.im) {
@@ -340,6 +373,9 @@ where
         }
     }
 
+    /// Selects by the real component, then by the imaginary component.
+    /// Equal pairs retain the left operand's component encodings, including
+    /// any differences in zero signs.
     #[inline(always)]
     fn max_scalar(self, other: Self) -> Self {
         if self.re > other.re || (self.re == other.re && self.im >= other.im) {

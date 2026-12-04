@@ -73,10 +73,7 @@ impl<'a, T: Packable4> Packed4Cow<'a, T> {
     /// Get an element at the given logical index.
     #[inline]
     pub fn get(&self, index: usize) -> Option<T> {
-        match self {
-            Self::Borrowed(view) => view.get(index),
-            Self::Owned(vec) => vec.get(index),
-        }
+        self.as_view().get(index)
     }
 
     /// Upgrades the container to the `Owned` variant and returns a mutable reference to the underlying `Packed4Vec`.
@@ -84,10 +81,7 @@ impl<'a, T: Packable4> Packed4Cow<'a, T> {
     #[inline]
     pub fn to_mut(&mut self) -> &mut Packed4Vec<T> {
         if let Self::Borrowed(view) = *self {
-            let mut owned = Packed4Vec::with_capacity(view.len());
-            owned.data.extend_from_slice(view.data);
-            owned.len = view.len;
-            *self = Self::Owned(owned);
+            *self = Self::Owned(Packed4Vec::copy_packed(view.data, view.len));
         }
         match self {
             Self::Owned(vec) => vec,
@@ -101,12 +95,7 @@ impl<'a, T: Packable4> Packed4Cow<'a, T> {
     #[inline]
     pub fn into_owned(self) -> Packed4Vec<T> {
         match self {
-            Self::Borrowed(view) => {
-                let mut owned = Packed4Vec::with_capacity(view.len());
-                owned.data.extend_from_slice(view.data);
-                owned.len = view.len;
-                owned
-            }
+            Self::Borrowed(view) => Packed4Vec::copy_packed(view.data, view.len),
             Self::Owned(vec) => vec,
         }
     }
@@ -124,10 +113,7 @@ impl<'a, T: Packable4> Packed4Cow<'a, T> {
     /// (aligned to byte boundaries), otherwise returns `None`.
     #[inline]
     pub fn sub_slice(&self, range: core::ops::Range<usize>) -> Option<Packed4Cow<'_, T>> {
-        match self {
-            Self::Borrowed(view) => view.sub_slice(range).map(Packed4Cow::Borrowed),
-            Self::Owned(vec) => vec.as_view().sub_slice(range).map(Packed4Cow::Borrowed),
-        }
+        self.as_view().sub_slice(range).map(Packed4Cow::Borrowed)
     }
 
     /// Iterate the unpacked elements without consuming the container.
@@ -189,10 +175,7 @@ impl<'a, T: Packable4> IntoIterator for &'a Packed4Cow<'a, T> {
 
     #[inline]
     fn into_iter(self) -> Self::IntoIter {
-        match self {
-            Packed4Cow::Borrowed(view) => view.into_iter(),
-            Packed4Cow::Owned(vec) => vec.as_view().into_iter(),
-        }
+        self.as_view().into_iter()
     }
 }
 
