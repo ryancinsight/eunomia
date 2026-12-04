@@ -32,7 +32,8 @@ use super::integer_power::{largest_exponent, make, power_of_two};
 /// Unit roundoff `a` of the `f64` oracle, and the multiple of `e·a` in `τ`: `8·ε`, `ε = 2·e·a`.
 const ORACLE_ROUNDOFF: f64 = f64::EPSILON / 2.0;
 const ORACLE_ROUNDOFFS: f64 = 16.0;
-/// Largest `e` swept, and the grid points per exponent: finer than the codes of a 16-bit format.
+/// Largest `e` swept (a carry needs `e ≥ 2`; the oracle's conditions hold with margin up to it), and
+/// the grid points per exponent: finer than the codes of a 16-bit format.
 const EXPONENT_LIMIT: u32 = 24;
 const GRID: u32 = 6000;
 
@@ -154,8 +155,9 @@ fn upward_unclamped(format: &Format, row: &Row) -> bool {
     upward * (1.0 + row.relative_bound(format)) < format.threshold()
 }
 
-/// Check every covered row of both signs over bases whose power `|x|^e` runs on a grid from `2^low`
-/// to `2^high` for each `e ≤ EXPONENT_LIMIT`, and require some row.
+/// Check every covered row of both signs, for each `e ≤ EXPONENT_LIMIT`, over the bases of `T`
+/// nearest to `2^(t/e)` with `t` on a grid from `low` to `high`, and require some row. Rounding the
+/// base moves its power off the grid ends, so `|x|^e` is not confined to `2^low ..= 2^high`.
 fn sweep<T: FloatElement>((low, high): (i32, i32)) {
     let format = Format::of::<T>();
     let mut rows = 0_u32;
@@ -180,13 +182,14 @@ fn sweep<T: FloatElement>((low, high): (i32, i32)) {
     assert!(rows > 0, "{}: no row selected", core::any::type_name::<T>());
 }
 
-/// Powers from twice below the least normal value to twice it.
+/// Powers from a quarter of the least normal value to twice it.
 fn upward_sweep<T: FloatElement>() {
     let least_normal = 1 - Format::of::<T>().exponent_max;
     sweep::<T>((least_normal - 2, least_normal + 1));
 }
 
-/// Exact results from half to twice the largest exponent: subnormal results, none for `F4`.
+/// Powers from `2^(emax-1)` to `2^(emax+1)`, so results from a quarter of the least normal value to
+/// it: subnormal results, none for `F4`.
 fn result_sweep<T: FloatElement>() {
     let format = Format::of::<T>();
     if format.precision > 1 {
