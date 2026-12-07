@@ -8,7 +8,7 @@ use super::Marker;
 use proc_macro::TokenStream;
 use quote::quote;
 use syn::punctuated::Punctuated;
-use syn::{parse_quote, Data, DeriveInput, Error, Meta, Result, Token};
+use syn::{parse_quote, Data, DeriveInput, Error, Meta, Path, Result, Token};
 
 pub(crate) fn expand_marker(input: &DeriveInput, marker: Marker) -> TokenStream {
     match expand_marker_impl(input, marker) {
@@ -19,6 +19,7 @@ pub(crate) fn expand_marker(input: &DeriveInput, marker: Marker) -> TokenStream 
 
 fn expand_marker_impl(input: &DeriveInput, marker: Marker) -> Result<proc_macro2::TokenStream> {
     validate_representation(input)?;
+    let crate_path = marker_crate_path(input)?;
 
     if matches!(marker, Marker::Pod)
         && !input.generics.params.is_empty()
@@ -55,8 +56,8 @@ fn expand_marker_impl(input: &DeriveInput, marker: Marker) -> Result<proc_macro2
 
     let field_types = fields.iter().map(|field| &field.ty).collect::<Vec<_>>();
     let trait_path = match marker {
-        Marker::Zeroable => quote!(::eunomia::Zeroable),
-        Marker::Pod => quote!(::eunomia::Pod),
+        Marker::Zeroable => quote!(#crate_path::Zeroable),
+        Marker::Pod => quote!(#crate_path::Pod),
     };
 
     let mut impl_generics = input.generics.clone();
@@ -72,7 +73,7 @@ fn expand_marker_impl(input: &DeriveInput, marker: Marker) -> Result<proc_macro2
             let (_, type_generics, _) = input.generics.split_for_impl();
             where_clause
                 .predicates
-                .push(parse_quote!(#ident #type_generics: ::eunomia::Zeroable));
+                .push(parse_quote!(#ident #type_generics: #crate_path::Zeroable));
         }
     }
     let (impl_generics, _, where_clause) = impl_generics.split_for_impl();
@@ -83,7 +84,7 @@ fn expand_marker_impl(input: &DeriveInput, marker: Marker) -> Result<proc_macro2
         Marker::Zeroable => quote! {
             // SAFETY: the derive requires a stable C/transparent representation;
             // every field proves all-zero validity through the generated bounds.
-            unsafe impl #impl_generics ::eunomia::Zeroable for #ident #type_generics #where_clause {}
+            unsafe impl #impl_generics #crate_path::Zeroable for #ident #type_generics #where_clause {}
         },
         Marker::Pod => {
             let layout_assertion = pod_layout_assertion(input, &field_types);
@@ -92,12 +93,31 @@ fn expand_marker_impl(input: &DeriveInput, marker: Marker) -> Result<proc_macro2
 
                 // SAFETY: the derive requires a stable C/transparent representation;
                 // every field is Eunomia Pod, and the layout assertion rejects padding.
-                unsafe impl #impl_generics ::eunomia::Pod for #ident #type_generics #where_clause {}
+                unsafe impl #impl_generics #crate_path::Pod for #ident #type_generics #where_clause {}
             }
         }
     };
 
     Ok(expansion)
+}
+
+fn marker_crate_path(input: &DeriveInput) -> Result<Path> {
+    let mut path = None;
+    for attr in &input.attrs {
+        if attr.path().is_ident("eunomia") {
+            attr.parse_nested_meta(|meta| {
+                if !meta.path.is_ident("crate_path") {
+                    return Err(meta.error("expected `crate_path`"));
+                }
+                if path.is_some() {
+                    return Err(meta.error("duplicate `crate_path`"));
+                }
+                path = Some(meta.value()?.parse::<Path>()?);
+                Ok(())
+            })?;
+        }
+    }
+    Ok(path.unwrap_or_else(|| parse_quote!(::eunomia)))
 }
 
 fn validate_representation(input: &DeriveInput) -> Result<()> {

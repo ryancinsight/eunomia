@@ -249,14 +249,11 @@ impl<T: Rem<Output = T>> Rem for Complex<T> {
     }
 }
 
-/// Complex numbers admit no total order. `partial_cmp` therefore always returns
-/// `None`; the impl exists only so `Complex<T>` can satisfy a `PartialOrd`
-/// trait bound required of generic scalar elements — it never claims an
-/// ordering. Equality is the derived `PartialEq`.
+/// Equal complex values compare equal. Distinct values are unordered.
 impl<T: PartialEq> PartialOrd for Complex<T> {
     #[inline(always)]
-    fn partial_cmp(&self, _other: &Self) -> Option<core::cmp::Ordering> {
-        None
+    fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> {
+        (self == other).then_some(core::cmp::Ordering::Equal)
     }
 }
 

@@ -54,3 +54,19 @@ fn derives_provide_zeroed_and_byte_views() {
     let padded = PaddedParameters::zeroed();
     assert_eq!((padded.tag, padded.count), (0, 0));
 }
+
+extern crate eunomia as scalar;
+
+#[repr(transparent)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+#[eunomia(crate_path = ::scalar)]
+struct AliasedCounter(u32);
+
+#[test]
+fn derives_accept_an_explicit_dependency_path() {
+    assert_eq!(AliasedCounter::zeroed().0, 0);
+    assert_eq!(
+        scalar::layout::bytes_of(&AliasedCounter(12)),
+        &12_u32.to_ne_bytes()
+    );
+}
