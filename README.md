@@ -59,7 +59,8 @@ coeus / hephaestus / apollo / …   domain
 ```
 
 Dependency direction is strictly inward: eunomia depends on nothing Atlas-local.
-Its core uses `bytemuck` and `libm`; `rkyv`, `serde`, and the NumPy/PyO3 0.30
+Its core uses `libm`; the `bytemuck` bridge is a default-on feature, and `rkyv`,
+`serde`, and the NumPy/PyO3 0.30
 element boundary are optional. The NumPy feature requires Python 3.9 or later;
 Rust extensions migrate their NumPy/PyO3 dependencies together as described in
 [ADR 0011](docs/adr/0011-numpy-030-unreleased-bundle.md).
@@ -68,12 +69,15 @@ oracle for Eunomia's native reduced-precision conversion tests.
 
 ## Feature flags
 
-The default configuration enables `std` and `derive`. The `derive` feature
-exports the `Pod` and `Zeroable` derive macros; the native marker traits and
-byte-layout operations remain available without it. A consumer that disables
-default features and uses either derive macro must explicitly enable
-`features = ["derive"]` on its Eunomia dependency. The selected Eunomia
-release or Git revision must advertise that feature before Cargo can resolve
+The default configuration enables `std`, `derive` and `bytemuck`. The `derive`
+feature exports the `Pod` and `Zeroable` derive macros; the native marker
+traits and byte-layout operations remain available without it. A consumer that
+disables default features and uses either derive macro must explicitly enable
+`features = ["derive"]` on its Eunomia dependency. The `bytemuck` feature
+carries the foreign `bytemuck::{Pod, Zeroable}` impls that GPU and FFI
+boundaries require; a consumer that disables default features and needs those
+impls must explicitly enable `features = ["bytemuck"]`. The selected Eunomia
+release or Git revision must advertise the feature before Cargo can resolve
 the dependency.
 
 ## Provenance
