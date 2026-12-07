@@ -102,9 +102,9 @@ fn rounds_like_the_oracle<T: FloatElement>(precision: u32, exponents: core::ops:
 
 #[test]
 fn counts_round_once_past_the_intermediate() {
-    rounds_like_the_oracle::<Bf16>(8, 24..62);
-    rounds_like_the_oracle::<f32>(24, 25..62);
-    rounds_like_the_oracle::<F32>(24, 25..62);
+    rounds_like_the_oracle::<Bf16>(8, 24..usize::BITS - 2);
+    rounds_like_the_oracle::<f32>(24, 25..usize::BITS - 2);
+    rounds_like_the_oracle::<F32>(24, 25..usize::BITS - 2);
 }
 
 #[test]
@@ -116,10 +116,10 @@ fn counts_round_once_within_range() {
 }
 
 /// The widest counts: midpoints in the top two binades and `usize::MAX`,
-/// whose 64 one bits round up to `2^64`.
+/// whose all-one bits round up to `2^usize::BITS`.
 #[test]
 fn counts_round_at_full_width() {
-    for exponent in [62, 63] {
+    for exponent in usize::BITS - 2..usize::BITS {
         let base = 1_usize << exponent;
         let unit = 1_usize << (exponent + 1 - 8);
         for step in [0, 1, 2, 3] {
@@ -130,10 +130,11 @@ fn counts_round_at_full_width() {
             }
         }
     }
-    let two_to_64 = 18_446_744_073_709_551_616.0_f32;
-    assert_eq!(Bf16::from_count(usize::MAX), Bf16::from_f32(two_to_64));
+    let width = i32::try_from(usize::BITS).expect("pointer width fits i32");
+    let next_power = libm::scalbnf(1.0, width);
+    assert_eq!(Bf16::from_count(usize::MAX), Bf16::from_f32(next_power));
     assert_eq!(F16::from_count(usize::MAX), F16::from_f32(f32::INFINITY));
-    assert_eq!(f32::from_count(usize::MAX), two_to_64);
+    assert_eq!(f32::from_count(usize::MAX), next_power);
 }
 
 /// `i64::MIN` has no positive counterpart in `i64`; its magnitude `2^63` is
@@ -159,6 +160,7 @@ fn bf16_count_above_a_midpoint_rounds_up() {
 }
 
 /// `2^53 + 1` is the first count `f64` cannot hold; it ties to `2^53`.
+#[cfg(target_pointer_width = "64")]
 #[test]
 fn f64_counts_round_past_the_significand() {
     let limit = 1_usize << 53;
@@ -191,13 +193,19 @@ fn integer_counts_are_exact_or_refused() {
     integer_counts::<i8>(127);
     integer_counts::<i16>(32_767);
     integer_counts::<i32>(2_147_483_647);
-    integer_counts::<i64>(9_223_372_036_854_775_807);
-    integer_counts::<isize>(9_223_372_036_854_775_807);
+    #[cfg(target_pointer_width = "64")]
+    integer_counts::<i64>(i64::MAX as usize);
+    #[cfg(target_pointer_width = "32")]
+    assert_eq!(i64::try_from_count(usize::MAX), Ok(i64::from(u32::MAX)));
+    integer_counts::<isize>(isize::MAX as usize);
     integer_counts::<u8>(255);
     integer_counts::<u16>(65_535);
-    integer_counts::<u32>(4_294_967_295);
+    #[cfg(target_pointer_width = "64")]
+    integer_counts::<u32>(u32::MAX as usize);
+    #[cfg(target_pointer_width = "32")]
+    assert_eq!(u32::try_from_count(usize::MAX), Ok(u32::MAX));
     assert_eq!(usize::try_from_count(usize::MAX), Ok(usize::MAX));
-    assert_eq!(u64::try_from_count(usize::MAX), Ok(u64::MAX));
+    assert_eq!(u64::try_from_count(usize::MAX), Ok(usize::MAX as u64));
 }
 
 #[test]
@@ -353,12 +361,14 @@ const BOUNDARY_COUNTS: [usize; 14] = [
 /// A deterministic spread of counts across `1..2^bits` (a linear congruential
 /// sequence, so failures replay).
 fn spread(bits: u32) -> impl Iterator<Item = usize> {
+    let bits = bits.min(usize::BITS);
     let mut state = 0x9E37_79B9_7F4A_7C15_u64;
     core::iter::repeat_with(move || {
         state = state
             .wrapping_mul(6_364_136_223_846_793_005)
             .wrapping_add(1_442_695_040_888_963_407);
-        let count = usize::try_from(state >> (64 - bits)).expect("invariant: bits <= 64");
+        let count =
+            usize::try_from(state >> (64 - bits)).expect("invariant: count fits the target width");
         count.max(1)
     })
     .take(4096)
@@ -401,7 +411,14 @@ fn count_reciprocals_are_nearest_across_the_count_range() {
     for n in spread(25) {
         nearest_reciprocal::<F16>(n, half_neighbours);
     }
-    for n in spread(64).chain([(1 << 53) + 1, (1 << 63) + 12_345, usize::MAX]) {
+    let large_counts = [(1_u64 << 53) + 1, (1_u64 << 63) + 12_345];
+    let large_counts = large_counts
+        .into_iter()
+        .filter_map(|n| usize::try_from(n).ok());
+    for n in spread(usize::BITS)
+        .chain(large_counts)
+        .chain(core::iter::once(usize::MAX))
+    {
         nearest_reciprocal::<f64>(n, f64_neighbours);
         nearest_reciprocal::<f32>(n, f32_neighbours);
         nearest_reciprocal::<Bf16>(n, brain_neighbours);

@@ -121,12 +121,42 @@ impl<T: FloatElement + Neg<Output = T>> Complex<T> {
     /// `self` raised to a real power via `z^n = r^n·e^{i·n·θ}`.
     #[inline]
     pub fn powf(self, n: T) -> Self {
+        if let Some(power) = self.axis_power(n) {
+            return power;
+        }
         let r_n = self.norm().powf(n);
         let n_theta = self.arg() * n;
         Self {
             re: r_n * n_theta.cos(),
             im: r_n * n_theta.sin(),
         }
+    }
+
+    /// A finite nonzero axis has an exact quarter-turn phase. Reduce integral
+    /// exponents in binary64 (which holds every component exactly), including
+    /// integers beyond the range of the signed machine integer types.
+    #[inline]
+    fn axis_power(self, n: T) -> Option<Self> {
+        let zero = T::ZERO;
+        let (component, quarter_turn) = if self.im == zero && self.re != zero {
+            (self.re, if self.re < zero { 2 } else { 0 })
+        } else if self.re == zero && self.im != zero {
+            (self.im, if self.im < zero { 3 } else { 1 })
+        } else {
+            return None;
+        };
+        let exponent = n.to_f64();
+        if !component.is_finite() || !exponent.is_finite() || exponent.trunc() != exponent {
+            return None;
+        }
+        let remainder = (exponent % 4.0) as i32;
+        let magnitude = component.abs().powf(n);
+        Some(match (quarter_turn * remainder).rem_euclid(4) {
+            0 => Self::new(magnitude, zero),
+            1 => Self::new(zero, magnitude),
+            2 => Self::new(-magnitude, zero),
+            _ => Self::new(zero, -magnitude),
+        })
     }
 
     /// Raises `self` to an integer power by exponentiation by squaring.

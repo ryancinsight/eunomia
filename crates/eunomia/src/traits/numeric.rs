@@ -55,7 +55,8 @@ pub trait NumericElement:
     /// avoid subtraction, which is not universally available across SIMD backends.
     const SIGN_MASK: Self;
 
-    /// Absolute value.
+    /// Absolute value. For a signed integer complex value, the real component
+    /// is the floor of its magnitude, saturated to the component range.
     fn abs(self) -> Self;
     /// Scalar fused multiply-add: `(self * b) + c`.
     ///
@@ -84,6 +85,8 @@ pub trait NumericElement:
     /// return the exact floor integer square root (`isqrt`), with negative signed
     /// inputs defined to return 0 (integers have no `NaN` to signal the domain
     /// error). No `f64` round-trip, so the integer result is exact for all operands.
+    /// For signed integer complex values, the principal square root is
+    /// truncated toward zero in each component.
     fn sqrt(self) -> Self;
     /// Returns true if finite.
     fn is_finite(self) -> bool;
