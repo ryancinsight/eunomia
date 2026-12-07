@@ -153,6 +153,9 @@ macro_rules! impl_float_element_native_f64 {
                     return $wrap(f64::NAN);
                 }
                 let value = $unwrap(self);
+                if n.is_multiple_of(2) && value < 0.0 {
+                    return $wrap(f64::NAN);
+                }
                 // `f64::from(u32)` is exact, so this division is the
                 // correctly rounded `1/n`.
                 let exp = 1.0 / f64::from(n);

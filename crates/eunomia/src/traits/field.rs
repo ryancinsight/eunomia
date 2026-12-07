@@ -145,7 +145,7 @@ pub trait RealField: FloatElement + PartialOrd + Neg<Output = Self> {
                             + t2 * (Self::from_f64(0.002_626_98)
                                 + t2 * (Self::from_f64(0.000_107_50)
                                     + t2 * Self::from_f64(7.4e-6))))));
-            (self * Self::from_f64(0.5)).ln() * -i0 + correction
+            (self.ln() - Self::LN_2) * -i0 + correction
         } else {
             // A&S 9.8.6: K₀(x) = e^{-x}/√x · Σ dₙ (2/x)^n.
             let t = Self::from_f64(2.0) / self;
@@ -156,7 +156,7 @@ pub trait RealField: FloatElement + PartialOrd + Neg<Output = Self> {
                             + t * (Self::from_f64(0.005_878_72)
                                 + t * (Self::from_f64(-0.002_515_40)
                                     + t * Self::from_f64(0.000_532_08))))));
-            (-self).exp() / self.sqrt() * series
+            bessel_k_tail(self, series)
         }
     }
 
@@ -196,7 +196,7 @@ pub trait RealField: FloatElement + PartialOrd + Neg<Output = Self> {
                             + y * (Self::from_f64(-0.019_194_02)
                                 + y * (Self::from_f64(-0.001_104_04)
                                     + y * Self::from_f64(-0.000_046_86))))));
-            (self * Self::from_f64(0.5)).ln() * i1 + correction / self
+            (self.ln() - Self::LN_2) * i1 + correction / self
         } else {
             // A&S 9.8.8: K₁(x) = e^{-x}/√x · Σ dₙ (2/x)^n.
             let t = Self::from_f64(2.0) / self;
@@ -207,9 +207,17 @@ pub trait RealField: FloatElement + PartialOrd + Neg<Output = Self> {
                             + t * (Self::from_f64(-0.007_803_53)
                                 + t * (Self::from_f64(0.003_256_14)
                                     + t * Self::from_f64(-0.000_682_45))))));
-            (-self).exp() / self.sqrt() * series
+            bessel_k_tail(self, series)
         }
     }
+}
+
+/// Keep the exponential factors normal throughout the output's subnormal
+/// range. Apply the series and square-root scale before the final product.
+#[inline]
+fn bessel_k_tail<T: RealField>(x: T, series: T) -> T {
+    let half_exp = (x * T::from_f64(-0.5)).exp();
+    (half_exp * series / x.sqrt()) * half_exp
 }
 
 /// A scalar **field** that may be real or complex — the `nalgebra::ComplexField`

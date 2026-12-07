@@ -322,6 +322,9 @@ pub trait FloatElement: private::Sealed + NumericElement + RealElement {
             return <Self as NumericElement>::NAN;
         }
         let x = self.to_f32();
+        if n.is_multiple_of(2) && x < 0.0 {
+            return <Self as NumericElement>::NAN;
+        }
         // Correctly rounded `1/n`: count conversion, never `n as f32` (rounds past 2^24).
         let count = usize::try_from(n).expect("invariant: u32 fits usize");
         let exp = <f32 as FloatElement>::from_count_reciprocal(count);
