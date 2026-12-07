@@ -45,6 +45,21 @@ fn packed_cow_preserves_backing_and_appends_at_logical_end() {
 }
 
 #[test]
+fn ignored_packed_cow_writes_do_not_copy_backing_bytes() {
+    let backing = [0x31, 0x21];
+    let mut view = Packed4Cow::<Bf4>::from_packed_slice(&backing, 1).expect("valid view");
+    view.set(1, Bf4(2));
+    assert!(view.is_borrowed());
+    assert_eq!(view.as_view().as_packed_slice().as_ptr(), backing.as_ptr());
+
+    view.set(0, Bf4(2));
+    assert!(view.is_owned());
+    view.set(usize::MAX, Bf4(3));
+    assert_eq!(view.as_view().as_packed_slice(), &[0x32, 0x21]);
+    assert_eq!(backing, [0x31, 0x21]);
+}
+
+#[test]
 fn subbyte_widening_matches_declared_layouts() {
     assert_signed_zero(Bf8(0x00).to_f32(), false);
     assert_signed_zero(Bf8(0x80).to_f32(), true);

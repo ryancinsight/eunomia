@@ -1,6 +1,9 @@
-//! Arithmetic policies for complex elements with signed integer components.
+//! Arithmetic policies for complex elements with integer components.
 
 use crate::{Complex, NumericElement};
+
+mod wide;
+use wide::Wide;
 
 #[inline]
 fn widened<T: NumericElement>(a: Complex<T>, b: Complex<T>) -> Option<[i128; 4]> {
@@ -51,7 +54,7 @@ pub(super) fn saturating_mul<T: NumericElement>(a: Complex<T>, b: Complex<T>) ->
 }
 
 #[inline]
-pub(super) fn checked_mul<T: NumericElement>(a: Complex<T>, b: Complex<T>) -> Option<Complex<T>> {
+pub(crate) fn checked_mul<T: NumericElement>(a: Complex<T>, b: Complex<T>) -> Option<Complex<T>> {
     if let Some([ar, ai, br, bi]) = widened(a, b) {
         narrowed(
             (ar * br).checked_sub(ai * bi)?,
@@ -60,6 +63,18 @@ pub(super) fn checked_mul<T: NumericElement>(a: Complex<T>, b: Complex<T>) -> Op
     } else {
         Some(a * b)
     }
+}
+
+#[inline]
+pub(crate) fn checked_mul_i128(a: Complex<i128>, b: Complex<i128>) -> Option<Complex<i128>> {
+    Some(Complex::new(
+        Wide::signed_product(a.re, b.re)
+            .sub(Wide::signed_product(a.im, b.im))
+            .into_signed()?,
+        Wide::signed_product(a.re, b.im)
+            .add(Wide::signed_product(a.im, b.re))
+            .into_signed()?,
+    ))
 }
 
 /// Divide the signed sum of two products without losing the positive 2^127
@@ -97,6 +112,47 @@ pub(super) fn checked_div<T: NumericElement>(a: Complex<T>, b: Complex<T>) -> Op
 #[inline]
 pub(crate) fn signed_div<T: NumericElement>(a: Complex<T>, b: Complex<T>) -> Complex<T> {
     checked_div(a, b).expect("complex integer division by zero or quotient out of range")
+}
+
+#[inline]
+fn unsigned_quotient<T: Copy + TryInto<u128> + TryFrom<u128>>(
+    a: Complex<T>,
+    b: Complex<T>,
+) -> Option<Complex<T>> {
+    let [ar, ai, br, bi] = [
+        a.re.try_into().ok()?,
+        a.im.try_into().ok()?,
+        b.re.try_into().ok()?,
+        b.im.try_into().ok()?,
+    ];
+    let denominator = Wide::product(br, br).add(Wide::product(bi, bi));
+    if denominator == Wide::ZERO {
+        return None;
+    }
+    let real = Wide::product(ar, br)
+        .add(Wide::product(ai, bi))
+        .div(denominator);
+    let first = Wide::product(ai, br);
+    let second = Wide::product(ar, bi);
+    let imaginary = if first >= second {
+        first.sub(second).div(denominator)
+    } else if second.sub(first) < denominator {
+        0 // A negative fraction truncates toward zero.
+    } else {
+        return None;
+    };
+    Some(Complex::new(
+        T::try_from(real).ok()?,
+        T::try_from(imaginary).ok()?,
+    ))
+}
+
+#[inline]
+pub(crate) fn unsigned_div<T: Copy + TryInto<u128> + TryFrom<u128>>(
+    a: Complex<T>,
+    b: Complex<T>,
+) -> Complex<T> {
+    unsigned_quotient(a, b).expect("complex integer division by zero or quotient out of range")
 }
 
 #[inline]

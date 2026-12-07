@@ -7,7 +7,7 @@ use crate::{
     I16, I32, I8,
 };
 
-use super::Complex;
+use super::{ops::scalar_product, Complex};
 
 /// Safe dispatch for the generic operators. Each type check is a constant
 /// comparison after monomorphization. Unknown components keep scalar arithmetic.
@@ -32,10 +32,12 @@ fn exact_product<T: FloatElement + Neg<Output = T>>(a: Complex<T>, b: Complex<T>
 }
 
 #[inline]
-pub(super) fn float_product<T: Any + Clone>(
-    left: &Complex<T>,
-    right: &Complex<T>,
-) -> Option<Complex<T>> {
+fn signed_product<T: NumericElement>(left: Complex<T>, right: Complex<T>) -> Complex<T> {
+    complex_integer::checked_mul(left, right).unwrap_or_else(|| scalar_product(left, right))
+}
+
+#[inline]
+pub(super) fn product<T: Any + Clone>(left: &Complex<T>, right: &Complex<T>) -> Option<Complex<T>> {
     for_component(left, right, exact_product::<f32>)
         .or_else(|| for_component(left, right, exact_product::<f64>))
         .or_else(|| for_component(left, right, exact_product::<F32>))
@@ -46,6 +48,16 @@ pub(super) fn float_product<T: Any + Clone>(
         .or_else(|| for_component(left, right, exact_product::<F8>))
         .or_else(|| for_component(left, right, exact_product::<Bf4>))
         .or_else(|| for_component(left, right, exact_product::<F4>))
+        .or_else(|| for_component(left, right, signed_product::<i8>))
+        .or_else(|| for_component(left, right, signed_product::<i16>))
+        .or_else(|| for_component(left, right, signed_product::<i32>))
+        .or_else(|| for_component(left, right, signed_product::<i64>))
+        .or_else(|| for_component(left, right, signed_product::<isize>))
+        .or_else(|| {
+            for_component(left, right, |a, b| {
+                complex_integer::checked_mul_i128(a, b).unwrap_or_else(|| scalar_product(a, b))
+            })
+        })
 }
 
 #[inline]
@@ -58,6 +70,12 @@ pub(super) fn integer_quotient<T: Any + Clone>(
         .or_else(|| for_component(left, right, complex_integer::signed_div::<i32>))
         .or_else(|| for_component(left, right, complex_integer::signed_div::<i64>))
         .or_else(|| for_component(left, right, complex_integer::signed_div::<isize>))
+        .or_else(|| for_component(left, right, complex_integer::unsigned_div::<u8>))
+        .or_else(|| for_component(left, right, complex_integer::unsigned_div::<u16>))
+        .or_else(|| for_component(left, right, complex_integer::unsigned_div::<u32>))
+        .or_else(|| for_component(left, right, complex_integer::unsigned_div::<u64>))
+        .or_else(|| for_component(left, right, complex_integer::unsigned_div::<u128>))
+        .or_else(|| for_component(left, right, complex_integer::unsigned_div::<usize>))
         .or_else(|| {
             for_component(left, right, |a, b| {
                 complex_integer::wrapping_div(a, b, |q| I8(q as i8))

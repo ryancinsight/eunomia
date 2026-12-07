@@ -8,7 +8,7 @@ use super::Marker;
 use proc_macro::TokenStream;
 use quote::quote;
 use syn::punctuated::Punctuated;
-use syn::{parse_quote, Data, DeriveInput, Error, Meta, Path, Result, Token};
+use syn::{parse_quote, Data, DeriveInput, Error, Fields, Meta, Path, Result, Token};
 
 pub(crate) fn expand_marker(input: &DeriveInput, marker: Marker) -> TokenStream {
     match expand_marker_impl(input, marker) {
@@ -87,7 +87,7 @@ fn expand_marker_impl(input: &DeriveInput, marker: Marker) -> Result<proc_macro2
             unsafe impl #impl_generics #crate_path::Zeroable for #ident #type_generics #where_clause {}
         },
         Marker::Pod => {
-            let layout_assertion = pod_layout_assertion(input, &field_types);
+            let layout_assertion = pod_layout_assertion(input, fields);
             quote! {
                 #layout_assertion
 
@@ -170,10 +170,7 @@ fn has_transparent_representation(input: &DeriveInput) -> bool {
     })
 }
 
-fn pod_layout_assertion(
-    input: &DeriveInput,
-    field_types: &[&syn::Type],
-) -> proc_macro2::TokenStream {
+fn pod_layout_assertion(input: &DeriveInput, fields: &Fields) -> proc_macro2::TokenStream {
     // Generic transparent wrappers are padding-free by representation
     // contract. Generic C representations are rejected before reaching this
     // function because stable Rust cannot express their size equality as a
@@ -183,11 +180,16 @@ fn pod_layout_assertion(
     }
 
     let ident = &input.ident;
-    let field_sizes = field_types
-        .iter()
-        .map(|field_type| quote!(::core::mem::size_of::<#field_type>()));
+    // Infer each field type from its projection so type names such as Self
+    // retain the meaning they had in the struct declaration.
+    let field_sizes = fields
+        .members()
+        .map(|member| quote!(field_size(|value| &value.#member)));
     quote! {
         const _: () = {
+            const fn field_size<T>(_: fn(&#ident) -> &T) -> usize {
+                ::core::mem::size_of::<T>()
+            }
             assert!(
                 ::core::mem::size_of::<#ident>() == 0usize #( + #field_sizes )*,
                 "Eunomia Pod requires a padding-free representation",

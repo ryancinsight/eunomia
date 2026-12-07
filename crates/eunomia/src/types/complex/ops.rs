@@ -30,14 +30,24 @@ impl<T: Add<Output = T> + Sub<Output = T> + Mul<Output = T> + Clone + 'static> M
     type Output = Self;
     #[inline(always)]
     fn mul(self, other: Self) -> Self {
-        if let Some(product) = component_ops::float_product(&self, &other) {
+        if let Some(product) = component_ops::product(&self, &other) {
             return product;
         }
-        Self {
-            re: self.re.clone() * other.re.clone() - self.im.clone() * other.im.clone(),
-            im: self.re * other.im + self.im * other.re,
-        }
+        scalar_product(self, other)
     }
+}
+
+/// Direct scalar arithmetic also preserves primitive overflow-check behavior
+/// when a widened product has an out-of-range final component.
+#[inline]
+pub(super) fn scalar_product<T: Add<Output = T> + Sub<Output = T> + Mul<Output = T> + Clone>(
+    left: Complex<T>,
+    right: Complex<T>,
+) -> Complex<T> {
+    Complex::new(
+        left.re.clone() * right.re.clone() - left.im.clone() * right.im.clone(),
+        left.re * right.im + left.im * right.re,
+    )
 }
 
 impl<

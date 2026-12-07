@@ -348,3 +348,121 @@ fn integral_axis_powers_reduce_phase_without_rounding_the_argument() {
     assert!((root.re - core::f64::consts::FRAC_1_SQRT_2).abs() <= f64::EPSILON);
     assert!((root.im - core::f64::consts::FRAC_1_SQRT_2).abs() <= f64::EPSILON);
 }
+
+#[test]
+#[allow(clippy::op_ref, reason = "qualify all public reference operators")]
+fn unsigned_complex_division_widens_before_truncating_components() {
+    let a = Complex::new(100_u8, 80);
+    let b = Complex::new(20_u8, 10);
+    let expected = Complex::new(5, 1);
+    assert_eq!(a / b, expected);
+    assert_eq!(&a / b, expected);
+    assert_eq!(a / &b, expected);
+    assert_eq!(&a / &b, expected);
+    let mut assigned = a;
+    assigned /= b;
+    assert_eq!(assigned, expected);
+    assert_eq!(
+        Complex::new(3_u8, 1) / Complex::new(3, 2),
+        Complex::new(0, 0)
+    );
+
+    let full = Complex::new(u64::MAX, u64::MAX);
+    assert_eq!(full / full, Complex::new(1, 0));
+    let full = Complex::new(u128::MAX, u128::MAX);
+    assert_eq!(full / full, Complex::new(1, 0));
+    assert_eq!(full / Complex::new(1, 1), Complex::new(u128::MAX, 0));
+    let fifth = u128::MAX / 5;
+    assert_eq!(
+        Complex::new(u128::MAX, u128::MAX - 2) / Complex::new(2, 1),
+        Complex::new(3 * fifth - 1, fifth - 1)
+    );
+}
+
+#[test]
+#[should_panic(expected = "complex integer division by zero or quotient out of range")]
+fn unsigned_complex_division_rejects_zero_divisors() {
+    let _ = Complex::new(1_u128, 1) / Complex::new(0, 0);
+}
+
+#[test]
+#[should_panic(expected = "complex integer division by zero or quotient out of range")]
+fn unsigned_complex_division_rejects_negative_integral_components() {
+    let _ = Complex::new(5_u8, 0) / Complex::new(0, 1);
+}
+
+#[test]
+#[allow(clippy::op_ref, reason = "qualify all public reference operators")]
+fn signed_complex_products_allow_cancellation_of_out_of_range_terms() {
+    let a = Complex::new(12_i8, 1);
+    let b = Complex::new(11_i8, 6);
+    let expected = Complex::new(126, 83);
+    assert_eq!(a * b, expected);
+    assert_eq!(&a * b, expected);
+    assert_eq!(a * &b, expected);
+    assert_eq!(&a * &b, expected);
+    let mut assigned = a;
+    assigned *= b;
+    assert_eq!(assigned, expected);
+
+    let scale = 1_i128 << 120;
+    let a = Complex::new(12 * scale, scale);
+    let b = Complex::new(11_i128, 6);
+    let expected = Complex::new(126 * scale, 83 * scale);
+    assert_eq!(a * b, expected);
+    assert_eq!(-a * b, -expected);
+}
+
+#[test]
+fn out_of_range_signed_complex_products_follow_primitive_overflow_checks() {
+    let x = core::hint::black_box(100_i8);
+    let scalar = std::panic::catch_unwind(|| x * 2).ok();
+    let complex = std::panic::catch_unwind(|| Complex::new(x, 0) * Complex::new(2, 0))
+        .ok()
+        .map(|value| value.re);
+    assert_eq!(complex, scalar);
+}
+
+#[test]
+fn squared_magnitude_rounds_after_adding_both_squares() {
+    let x = 5.0_f64 * 2.0_f64.powi(-540);
+    let z = Complex::new(x, x);
+    assert_eq!(z.norm_sqr().to_bits(), 1);
+    assert_eq!(ComplexField::modulus_squared(z).to_bits(), 1);
+    let x = 3.0_f32 * 2.0_f32.powi(-77);
+    let z = Complex::new(x, x);
+    assert_eq!(z.norm_sqr().to_bits(), 1);
+    assert_eq!(ComplexField::modulus_squared(z).to_bits(), 1);
+    let x = F16::from_f32(5.0 * 2.0_f32.powi(-15));
+    assert_eq!(Complex::new(x, x).norm_sqr().to_bits(), 1);
+
+    assert_eq!(Complex::new(3.0_f64, -4.0).norm_sqr(), 25.0);
+    assert_eq!(Complex::new(-0.0_f64, -0.0).norm_sqr().to_bits(), 0);
+    assert_eq!(Complex::new(f64::MAX, 1.0).norm_sqr(), f64::INFINITY);
+    assert!(Complex::new(f64::NAN, 1.0).norm_sqr().is_nan());
+}
+
+#[test]
+fn integral_axis_powers_keep_the_transverse_zero_sign() {
+    for negative in [false, true] {
+        let zero = if negative { -0.0_f64 } else { 0.0 };
+        let positive_axis = Complex::new(2.0_f64, zero);
+        let negative_axis = Complex::new(-2.0_f64, zero);
+        for base in [positive_axis, negative_axis] {
+            assert_eq!(base.powf(1.0).im.to_bits(), zero.to_bits());
+            assert_eq!(
+                ComplexField::powf(base, -1.0).im.to_bits(),
+                (-zero).to_bits()
+            );
+            assert_eq!(base.powf(0.0).im.to_bits(), 0);
+        }
+        assert_eq!(positive_axis.powf(2.0).im.to_bits(), zero.to_bits());
+        assert_eq!(negative_axis.powf(2.0).im.to_bits(), (-zero).to_bits());
+        assert_eq!(negative_axis.powf(-2.0).im.to_bits(), zero.to_bits());
+        assert_eq!(negative_axis.powf(3.0).arg().is_sign_negative(), negative);
+
+        let imaginary_axis = Complex::new(zero, 2.0_f64);
+        assert_eq!(imaginary_axis.powf(1.0).re.to_bits(), zero.to_bits());
+        assert_eq!(imaginary_axis.powf(2.0).im.to_bits(), zero.to_bits());
+    }
+}

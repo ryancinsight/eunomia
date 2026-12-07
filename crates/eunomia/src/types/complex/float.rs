@@ -21,10 +21,11 @@ impl<T: FloatElement + Neg<Output = T>> Complex<T> {
         }
     }
 
-    /// Squared magnitude `re² + im²`.
+    /// Squared magnitude `re² + im²`, rounded once to the component format.
     #[inline]
     pub fn norm_sqr(self) -> T {
-        self.re * self.re + self.im * self.im
+        let components = [self.re, self.im];
+        T::component_fmadd::<false>(components, components, T::ZERO)
     }
 
     /// Magnitude `√(re² + im²)`.
@@ -138,10 +139,10 @@ impl<T: FloatElement + Neg<Output = T>> Complex<T> {
     #[inline]
     fn axis_power(self, n: T) -> Option<Self> {
         let zero = T::ZERO;
-        let (component, quarter_turn) = if self.im == zero && self.re != zero {
-            (self.re, if self.re < zero { 2 } else { 0 })
+        let (component, transverse, quarter_turn) = if self.im == zero && self.re != zero {
+            (self.re, self.im, if self.re < zero { 2 } else { 0 })
         } else if self.re == zero && self.im != zero {
-            (self.im, if self.im < zero { 3 } else { 1 })
+            (self.im, self.re, if self.im < zero { 3 } else { 1 })
         } else {
             return None;
         };
@@ -149,7 +150,16 @@ impl<T: FloatElement + Neg<Output = T>> Complex<T> {
         if !component.is_finite() || !exponent.is_finite() || exponent.trunc() != exponent {
             return None;
         }
+        if exponent == 0.0 {
+            return Some(Self::new(T::ONE, zero));
+        }
         let remainder = (exponent % 4.0) as i32;
+        // The side of the output axis follows the signed transverse input
+        // through the derivative n*z^(n-1). Only its quadrant and sign matter.
+        let rotation = (quarter_turn * (remainder - 1)).rem_euclid(4);
+        let negative_transverse =
+            transverse.to_f64().is_sign_negative() ^ exponent.is_sign_negative() ^ (rotation >= 2);
+        let zero = if negative_transverse { -zero } else { zero };
         let magnitude = component.abs().powf(n);
         Some(match (quarter_turn * remainder).rem_euclid(4) {
             0 => Self::new(magnitude, zero),
