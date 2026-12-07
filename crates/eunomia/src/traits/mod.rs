@@ -6,6 +6,14 @@
 
 pub(crate) mod private {
     pub trait Sealed {}
+
+    pub trait ComplexComponent: Sized {
+        fn component_fmadd<const SUBTRACT: bool>(
+            left: [Self; 2],
+            right: [Self; 2],
+            addend: Self,
+        ) -> Self;
+    }
 }
 
 mod count;

@@ -189,7 +189,8 @@ fn complex_scalar_fmadd_keeps_ordinary_and_special_component_behavior() {
         Complex64::new(-1.0, -1.0),
         Complex64::new(-0.0, -0.0),
     );
-    assert_eq!(signed_zero.re.to_bits(), (-0.0_f64).to_bits());
+    // Subtracting the second real product flips its zero sign.
+    assert_eq!(signed_zero.re.to_bits(), 0.0_f64.to_bits());
     assert_eq!(signed_zero.im.to_bits(), (-0.0_f64).to_bits());
 
     let nan = <Complex64 as NumericElement>::scalar_fmadd(
@@ -243,6 +244,8 @@ fn complex_scalar_fmadd_wraps_primitive_and_wrapper_integer_components() {
     assert_wrapping_complex_fmadd!(i8, 100, i8::MIN, 2, -1, 3, 5);
     assert_wrapping_complex_fmadd!(i16, 10_000, i16::MIN, 4, -1, 7, -9);
     assert_wrapping_complex_fmadd!(i32, 1_000_000_000, i32::MIN, 3, -1, 11, -13);
+    assert_wrapping_complex_fmadd!(i64, i64::MAX, i64::MIN, 3, -1, 11, -13);
+    assert_wrapping_complex_fmadd!(isize, isize::MAX, isize::MIN, 3, -1, 11, -13);
 
     assert_wrapping_complex_fmadd!(I8, I8(100), I8(i8::MIN), I8(2), I8(-1), I8(3), I8(5));
     assert_wrapping_complex_fmadd!(
