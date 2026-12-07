@@ -57,19 +57,24 @@ pub trait NumericElement:
     fn abs(self) -> Self;
     /// Scalar fused multiply-add: `(self * b) + c`.
     ///
-    /// For [`Complex<T>`](crate::Complex), this means the component schedule
+    /// For [`Complex<T>`](crate::Complex), this means a componentwise
+    /// multiply-add schedule
     ///
     /// ```text
-    /// re = fma(a.re, b.re, fma(0 - a.im, b.im, c.re))
-    /// im = fma(a.re, b.im, fma(a.im, b.re, c.im))
+    /// re = fma(a.re, b.re, 0) - fma(a.im, b.im, 0) + c.re
+    /// im = fma(a.re, b.im, 0) + fma(a.im, b.re, 0) + c.im
     /// ```
     ///
-    /// where `fma` is the component `T::scalar_fmadd`. Each component call owns
-    /// its scalar rounding contract; the resulting complex component is not
-    /// promised one global rounding across all three products and sums.
-    /// Integer components follow their modular wrapping `scalar_fmadd`
-    /// contract, and the real schedule uses wrapping `0 - a.im` so `MIN` does
-    /// not overflow.
+    /// For finite floating-point components, the scalar-product rounding
+    /// residuals are retained, and an overflow-prone component is rescaled
+    /// before reconstruction with the addend in the final FMA. Each component
+    /// call still owns its scalar rounding contract; the result is not promised
+    /// one global rounding across the complete complex component.
+    ///
+    /// Integer components use the same schedule through their modular wrapping
+    /// `scalar_fmadd` contract. The real schedule forms `0 - a.im` with wrapping
+    /// subtraction so a signed `MIN` component does not overflow. This does not
+    /// provide the destination-single-rounding semantics tracked by #262.
     fn scalar_fmadd(self, b: Self, c: Self) -> Self;
     /// Square root. Floats follow IEEE 754 (`NaN` for negative inputs); integers
     /// return the exact floor integer square root (`isqrt`), with negative signed
