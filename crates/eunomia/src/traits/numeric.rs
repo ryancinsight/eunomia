@@ -57,24 +57,26 @@ pub trait NumericElement:
     fn abs(self) -> Self;
     /// Scalar fused multiply-add: `(self * b) + c`.
     ///
-    /// For [`Complex<T>`](crate::Complex), this means a componentwise
-    /// multiply-add schedule
+    /// Native-width real floats round once. Reduced-format real scalars
+    /// evaluate the fused operation in `f32` and then narrow to their format.
+    ///
+    /// For [`Complex<T>`](crate::Complex), each floating-point component is
+    /// evaluated as an exact sum of two products and one addend, then rounded
+    /// once to the component format (nearest, ties to even):
     ///
     /// ```text
-    /// re = fma(a.re, b.re, 0) - fma(a.im, b.im, 0) + c.re
-    /// im = fma(a.re, b.im, 0) + fma(a.im, b.re, 0) + c.im
+    /// re = round(a.re * b.re - a.im * b.im + c.re)
+    /// im = round(a.re * b.im + a.im * b.re + c.im)
     /// ```
     ///
-    /// For finite floating-point components, the scalar-product rounding
-    /// residuals are retained, and an overflow-prone component is rescaled
-    /// before reconstruction with the addend in the final FMA. Each component
-    /// call still owns its scalar rounding contract; the result is not promised
-    /// one global rounding across the complete complex component.
+    /// A NaN operand, a zero times infinity, or opposing infinite terms
+    /// produce NaN in the affected component. Other infinite terms produce
+    /// signed infinity. Finite overflow follows the format's infinity or
+    /// saturation policy. A nonzero result rounded to zero keeps its sign.
+    /// An exact zero is negative only when all three terms are negative zeros.
     ///
-    /// Integer components use the same schedule through their modular wrapping
-    /// `scalar_fmadd` contract. The real schedule forms `0 - a.im` with wrapping
-    /// subtraction so a signed `MIN` component does not overflow. This does not
-    /// provide the destination-single-rounding semantics tracked by #262.
+    /// Complex integer components evaluate the same expressions with modular
+    /// wrapping arithmetic.
     fn scalar_fmadd(self, b: Self, c: Self) -> Self;
     /// Square root. Floats follow IEEE 754 (`NaN` for negative inputs); integers
     /// return the exact floor integer square root (`isqrt`), with negative signed
