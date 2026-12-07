@@ -4,12 +4,20 @@ use crate::{Complex, NumericElement};
 
 #[inline]
 fn widened<T: NumericElement>(a: Complex<T>, b: Complex<T>) -> Option<[i128; 4]> {
-    Some([
-        a.re.to_signed_integer()?,
-        a.im.to_signed_integer()?,
-        b.re.to_signed_integer()?,
-        b.im.to_signed_integer()?,
-    ])
+    let [ar, ai] = widened_parts(a)?;
+    let [br, bi] = widened_parts(b)?;
+    Some([ar, ai, br, bi])
+}
+
+#[inline]
+fn widened_parts<T: NumericElement>(z: Complex<T>) -> Option<[i128; 2]> {
+    Some([z.re.to_signed_integer()?, z.im.to_signed_integer()?])
+}
+
+#[inline]
+fn squared_magnitude(re: i128, im: i128) -> u128 {
+    // Both components originate in signed types of at most 64 bits.
+    (re * re).unsigned_abs() + (im * im).unsigned_abs()
 }
 
 #[inline]
@@ -68,16 +76,70 @@ fn divided_sum(first: i128, second: i128, denominator: u128) -> Option<i128> {
 }
 
 #[inline]
+fn quotient([ar, ai, br, bi]: [i128; 4]) -> Option<[i128; 2]> {
+    let denominator = squared_magnitude(br, bi);
+    Some([
+        divided_sum(ar * br, ai * bi, denominator)?,
+        divided_sum(ai * br, -(ar * bi), denominator)?,
+    ])
+}
+
+#[inline]
 pub(super) fn checked_div<T: NumericElement>(a: Complex<T>, b: Complex<T>) -> Option<Complex<T>> {
-    if let Some([ar, ai, br, bi]) = widened(a, b) {
-        let denominator = (br * br).unsigned_abs() + (bi * bi).unsigned_abs();
-        narrowed(
-            divided_sum(ar * br, ai * bi, denominator)?,
-            divided_sum(ai * br, -(ar * bi), denominator)?,
-        )
+    if let Some(parts) = widened(a, b) {
+        let [re, im] = quotient(parts)?;
+        narrowed(re, im)
     } else {
         Some(a / b)
     }
+}
+
+#[inline]
+pub(crate) fn signed_div<T: NumericElement>(a: Complex<T>, b: Complex<T>) -> Complex<T> {
+    checked_div(a, b).expect("complex integer division by zero or quotient out of range")
+}
+
+#[inline]
+pub(crate) fn wrapping_div<T: NumericElement>(
+    a: Complex<T>,
+    b: Complex<T>,
+    wrap: impl Fn(i128) -> T,
+) -> Complex<T> {
+    match widened(a, b).and_then(quotient) {
+        Some([re, im]) => Complex::new(wrap(re), wrap(im)),
+        None => Complex::ZERO,
+    }
+}
+
+#[inline]
+pub(super) fn abs<T: NumericElement>(z: Complex<T>) -> Option<Complex<T>> {
+    let [re, im] = widened_parts(z)?;
+    let magnitude = squared_magnitude(re, im).isqrt();
+    Some(Complex::new(saturated(magnitude.cast_signed()), T::ZERO))
+}
+
+#[inline]
+pub(super) fn sqrt<T: NumericElement>(z: Complex<T>) -> Option<Complex<T>> {
+    let [re, im] = widened_parts(z)?;
+    let magnitude = squared_magnitude(re, im).isqrt().cast_signed();
+    // Flooring the magnitude first does not change either integer root.
+    // For example, u² <= (|z| + re)/2 iff the integer 2u² - re <= floor(|z|).
+    let real = i128::midpoint(magnitude, re)
+        .cast_unsigned()
+        .isqrt()
+        .cast_signed();
+    let imaginary = i128::midpoint(magnitude, -re)
+        .cast_unsigned()
+        .isqrt()
+        .cast_signed();
+    Some(Complex::new(
+        saturated(real),
+        saturated(if im.is_negative() {
+            -imaginary
+        } else {
+            imaginary
+        }),
+    ))
 }
 
 macro_rules! complex_integer_ops {

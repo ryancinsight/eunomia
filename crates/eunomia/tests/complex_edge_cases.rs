@@ -159,3 +159,192 @@ fn complex_trig_keeps_zero_and_tiny_components_when_other_components_overflow() 
     assert_eq!(mixed.cos().re, f64::INFINITY);
     assert!((mixed.cos().im / -expected - 1.0).abs() < 2e-13);
 }
+
+#[test]
+#[allow(
+    clippy::op_ref,
+    reason = "exercise the public reference operator implementations"
+)]
+fn integer_quotient_uses_widened_components_for_ordinary_operators() {
+    use eunomia::I8;
+
+    let a = Complex::new(I8(100), I8(20));
+    let b = Complex::new(I8(20), I8(4));
+    let expected = Complex::new(I8(5), I8(0));
+    assert_eq!(a.checked_div(b), Some(expected));
+    assert_eq!(a / b, expected);
+    assert_eq!(&a / &b, expected);
+    assert_eq!(&a / b, expected);
+    assert_eq!(a / &b, expected);
+    let mut assigned = a;
+    assigned /= b;
+    assert_eq!(assigned, expected);
+
+    let a = Complex::new(100_i8, 20);
+    let b = Complex::new(20_i8, 4);
+    assert_eq!(a / b, Complex::new(5, 0));
+
+    assert_eq!(
+        Complex::new(I8(101), I8(-27)) / Complex::new(I8(20), I8(5)),
+        Complex::new(I8(4), I8(-2))
+    );
+    let large = Complex::new(i64::MIN, i64::MIN);
+    assert_eq!(large / large, Complex::new(1, 0));
+    let wrapped_overflow = Complex::new(I8(i8::MIN), I8(0)) / Complex::new(I8(-1), I8(0));
+    assert_eq!(wrapped_overflow, Complex::new(I8(i8::MIN), I8(0)));
+    assert_eq!(Complex::new(I8(8), I8(3)) / Complex::ZERO, Complex::ZERO);
+}
+
+#[test]
+#[should_panic(expected = "complex integer division by zero or quotient out of range")]
+fn primitive_integer_complex_division_rejects_zero() {
+    let _ = Complex::new(12_i8, -3) / Complex::ZERO;
+}
+
+#[test]
+#[should_panic(expected = "complex integer division by zero or quotient out of range")]
+fn primitive_integer_complex_division_rejects_quotient_overflow() {
+    let _ = Complex::new(i8::MIN, 0) / Complex::new(-1_i8, 0);
+}
+
+#[test]
+fn integer_complex_geometry_widens_before_roots() {
+    use eunomia::I8;
+
+    assert_eq!(
+        NumericElement::abs(Complex::new(I8(12), I8(5))),
+        Complex::new(I8(13), I8(0))
+    );
+    assert_eq!(
+        NumericElement::abs(Complex::new(12_i8, -5)),
+        Complex::new(13, 0)
+    );
+    assert_eq!(
+        NumericElement::abs(Complex::new(i64::MIN, i64::MIN)),
+        Complex::new(i64::MAX, 0)
+    );
+    assert_eq!(
+        NumericElement::sqrt(Complex::new(3_i32, 4)),
+        Complex::new(2, 1)
+    );
+    assert_eq!(
+        NumericElement::sqrt(Complex::new(3_i32, -4)),
+        Complex::new(2, -1)
+    );
+    assert_eq!(
+        NumericElement::sqrt(Complex::new(-4_i32, 0)),
+        Complex::new(0, 2)
+    );
+    assert_eq!(
+        NumericElement::sqrt(Complex::new(1_i64 << 60, 0)),
+        Complex::new(1 << 30, 0)
+    );
+    assert_eq!(
+        NumericElement::sqrt(Complex::new(1_i8, -1)),
+        Complex::new(1, 0)
+    );
+}
+
+#[test]
+#[allow(
+    clippy::op_ref,
+    reason = "exercise the public reference operator implementations"
+)]
+fn complex_products_keep_representable_components() {
+    let s = f64::from_bits(1);
+    let a = Complex::new(s, s);
+    let b = Complex::new(0.5, 0.5);
+    let expected = Complex::new(0.0, s);
+    assert_eq!(a * b, expected);
+    assert_eq!(&a * &b, expected);
+    assert_eq!(a * &b, expected);
+    assert_eq!(&a * b, expected);
+    let mut assigned = a;
+    assigned *= b;
+    assert_eq!(assigned, expected);
+
+    let x = 2.0_f64.powi(600);
+    let huge = Complex::new(x, x);
+    assert_eq!(huge * huge, Complex::new(0.0, f64::INFINITY));
+
+    let s = f32::from_bits(1);
+    assert_eq!(
+        Complex::new(s, s) * Complex::new(0.5, 0.5),
+        Complex::new(0.0, s)
+    );
+    assert_eq!(
+        Complex::new(F16::from_bits(1), F16::from_bits(1))
+            * Complex::new(F16::from_f32(0.5), F16::from_f32(0.5)),
+        Complex::new(F16::ZERO, F16::from_bits(1))
+    );
+
+    assert_eq!(
+        Complex::new(2.0_f64, 3.0) * Complex::new(4.0, -1.0),
+        Complex::new(11.0, 10.0)
+    );
+    let nonfinite = Complex::new(f64::INFINITY, 0.0) * Complex::new(0.0, 1.0);
+    assert!(nonfinite.re.is_nan());
+    assert_eq!(nonfinite.im, f64::INFINITY);
+
+    let d = 2.0_f64.powi(-27);
+    let rounded_products_cancel = Complex::new(1.0 + d, 1.0) * Complex::new(1.0 - d, 1.0);
+    assert_eq!(rounded_products_cancel.re, -2.0_f64.powi(-54));
+
+    let zero_products = Complex::new(-0.0_f64, 0.0) * Complex::new(1.0, 1.0);
+    assert_eq!(zero_products.re.to_bits(), (-0.0_f64).to_bits());
+    assert_eq!(zero_products.im.to_bits(), 0);
+}
+
+#[test]
+fn complex_operators_keep_the_fallback_for_external_owned_components() {
+    #[derive(Clone, Debug, PartialEq)]
+    struct Scalar(i32);
+    macro_rules! impl_op {
+        ($op:ident,$method:ident,$token:tt) => {
+            impl core::ops::$op for Scalar {
+                type Output = Self;
+                fn $method(self, rhs: Self) -> Self {
+                    Self(self.0 $token rhs.0)
+                }
+            }
+        };
+    }
+    impl_op!(Add,add,+);
+    impl_op!(Sub,sub,-);
+    impl_op!(Mul,mul,*);
+    impl_op!(Div,div,/);
+
+    let z = Complex::new(Scalar(2), Scalar(3));
+    let w = Complex::new(Scalar(0), Scalar(1));
+    assert_eq!(z.clone() * w.clone(), Complex::new(Scalar(-3), Scalar(2)));
+    assert_eq!(z / w, Complex::new(Scalar(3), Scalar(-2)));
+}
+
+#[test]
+fn integral_axis_powers_reduce_phase_without_rounding_the_argument() {
+    let axes = [
+        Complex::new(1.0_f64, 0.0),
+        Complex::new(0.0, 1.0),
+        Complex::new(-1.0, 0.0),
+        Complex::new(0.0, -1.0),
+    ];
+    for (index, z) in axes.into_iter().enumerate() {
+        for n in [2.0_f64.powi(53), -2.0_f64.powi(53), f64::MAX, -f64::MAX] {
+            assert_eq!(z.powf(n), axes[0]);
+            assert_eq!(ComplexField::powf(z, n), axes[0]);
+        }
+        for n in [1_i32, -1, 2, -2, 3, -3, 5, -5] {
+            let quarter_turns = usize::try_from(n.rem_euclid(4)).expect("residue fits usize");
+            assert_eq!(z.powf(f64::from(n)), axes[(index * quarter_turns) % 4]);
+        }
+    }
+
+    let z = Complex::new(0.0_f32, 1.0);
+    assert_eq!(z.powf(2.0_f32.powi(24)), Complex::ONE);
+    let z = Complex::new(0.0_f64, -2.0);
+    assert_eq!(z.powf(-3.0), Complex::new(0.0, -0.125));
+    let z = Complex::new(0.0_f64, 1.0);
+    let root = z.powf(0.5);
+    assert!((root.re - core::f64::consts::FRAC_1_SQRT_2).abs() <= f64::EPSILON);
+    assert!((root.im - core::f64::consts::FRAC_1_SQRT_2).abs() <= f64::EPSILON);
+}

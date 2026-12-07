@@ -293,6 +293,9 @@ where
 
     #[inline(always)]
     fn abs(self) -> Self {
+        if let Some(result) = crate::impls::complex_integer::abs(self) {
+            return result;
+        }
         Self::new(
             (self.re * self.re + self.im * self.im).sqrt(),
             <T as NumericElement>::ZERO,
@@ -310,6 +313,9 @@ where
 
     #[inline(always)]
     fn sqrt(self) -> Self {
+        if let Some(result) = crate::impls::complex_integer::sqrt(self) {
+            return result;
+        }
         let mag = (self.re * self.re + self.im * self.im).sqrt();
         let half =
             <T as NumericElement>::ONE / (<T as NumericElement>::ONE + <T as NumericElement>::ONE);

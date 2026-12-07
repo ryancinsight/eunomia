@@ -28,7 +28,7 @@ pub use eunomia_derive::{Pod, Zeroable};
 
 // Re-export the relative-equality trait at the crate root so the macro can
 // resolve `eunomia::RelativeEq` and users can opt into the trait if needed.
-pub use relative_eq::RelativeEq;
+pub use relative_eq::{AbsoluteTolerance, RelativeEq};
 
 // Re-export byte-layout markers (the reinterpretation fns live under `layout`)
 pub use layout::{Pod, Zeroable};

@@ -1,7 +1,7 @@
 //! Arithmetic operators for [`Complex`] (field-wise Add/Sub/Neg/Rem, the
 //! complex product/quotient Mul/Div, and the order-less `PartialOrd`).
 
-use super::Complex;
+use super::{component_ops, Complex};
 use core::ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Neg, Rem, Sub, SubAssign};
 
 impl<T: Add<Output = T>> Add for Complex<T> {
@@ -26,10 +26,13 @@ impl<T: Sub<Output = T>> Sub for Complex<T> {
     }
 }
 
-impl<T: Add<Output = T> + Sub<Output = T> + Mul<Output = T> + Clone> Mul for Complex<T> {
+impl<T: Add<Output = T> + Sub<Output = T> + Mul<Output = T> + Clone + 'static> Mul for Complex<T> {
     type Output = Self;
     #[inline(always)]
     fn mul(self, other: Self) -> Self {
+        if let Some(product) = component_ops::float_product(&self, &other) {
+            return product;
+        }
         Self {
             re: self.re.clone() * other.re.clone() - self.im.clone() * other.im.clone(),
             im: self.re * other.im + self.im * other.re,
@@ -37,12 +40,16 @@ impl<T: Add<Output = T> + Sub<Output = T> + Mul<Output = T> + Clone> Mul for Com
     }
 }
 
-impl<T: Add<Output = T> + Sub<Output = T> + Mul<Output = T> + Div<Output = T> + Clone> Div
-    for Complex<T>
+impl<
+        T: Add<Output = T> + Sub<Output = T> + Mul<Output = T> + Div<Output = T> + Clone + 'static,
+    > Div for Complex<T>
 {
     type Output = Self;
     #[inline(always)]
     fn div(self, other: Self) -> Self {
+        if let Some(quotient) = component_ops::integer_quotient(&self, &other) {
+            return quotient;
+        }
         let denom = other.re.clone() * other.re.clone() + other.im.clone() * other.im.clone();
         Self {
             re: (self.re.clone() * other.re.clone() + self.im.clone() * other.im.clone())

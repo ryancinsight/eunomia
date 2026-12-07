@@ -105,8 +105,8 @@ impl F64 {
     /// ```
     /// use eunomia::F64;
     ///
-    /// const LEN: F64 = F64::from_count(1 << 53);
-    /// assert_eq!(LEN.0, 9_007_199_254_740_992.0);
+    /// const LEN: F64 = F64::from_count(1 << 24);
+    /// assert_eq!(LEN.0, 16_777_216.0);
     /// ```
     #[inline]
     #[must_use]

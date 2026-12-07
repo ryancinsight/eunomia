@@ -415,3 +415,39 @@ fn try_cast_vec_of_an_empty_vector_stays_empty() {
     assert!(pixels.is_empty());
     assert_eq!(pixels.capacity(), 0);
 }
+
+#[test]
+fn borrowed_zero_sized_casts_preserve_counts_and_reject_lost_bytes() {
+    use eunomia::layout::{try_cast_slice, try_cast_slice_mut, PodCastError};
+
+    let mut bytes = [3_u8, 9];
+    assert_eq!(
+        try_cast_slice::<_, [u8; 0]>(&bytes),
+        Err(PodCastError::SizeMismatch)
+    );
+    assert_eq!(
+        try_cast_slice_mut::<_, [u8; 0]>(&mut bytes),
+        Err(PodCastError::SizeMismatch)
+    );
+    assert_eq!(bytes, [3, 9]);
+    assert!(try_cast_slice::<u8, [u8; 0]>(&[])
+        .expect("empty byte slice")
+        .is_empty());
+
+    let mut elements = [[0_u16; 0]; 3];
+    assert_eq!(
+        try_cast_slice::<_, [u8; 0]>(&elements)
+            .expect("zero-sized cast")
+            .len(),
+        3
+    );
+    assert_eq!(
+        try_cast_slice_mut::<_, [u8; 0]>(&mut elements)
+            .expect("zero-sized cast")
+            .len(),
+        3
+    );
+    assert!(try_cast_slice::<_, u8>(&elements)
+        .expect("zero byte payload")
+        .is_empty());
+}
