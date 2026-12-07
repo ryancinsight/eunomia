@@ -5,12 +5,14 @@ use super::Complex;
 use crate::traits::{FloatElement, NumericElement};
 use core::ops::Neg;
 
+mod power;
+
 /// Floating-point complex surface — the `num_complex::Complex` replacement.
 ///
 /// Bounded on [`FloatElement`], which supplies the real transcendentals
 /// (`exp`/`ln`/`sin`/`cos`/`atan2`/…) and the `NumericElement` arithmetic,
 /// constants, `sqrt`, and `abs`. Every operation evaluates in `T`'s native
-/// precision, with a widened fallback for scaled sine and cosine.
+/// precision or uses wider intermediates to protect products from range loss.
 impl<T: FloatElement + Neg<Output = T>> Complex<T> {
     /// The imaginary unit `i` (`0 + 1i`).
     #[inline]
@@ -171,36 +173,14 @@ impl<T: FloatElement + Neg<Output = T>> Complex<T> {
 
     /// Raises `self` to an integer power by exponentiation by squaring.
     ///
-    /// For a nonzero exponent, this uses at most `2·floor(log2(|n|)) + 1`
-    /// complex products, each evaluated in the component precision. A negative
-    /// exponent takes the reciprocal after forming the positive power. A zero
-    /// exponent yields `1 + 0i`.
+    /// Each evaluation uses logarithmically many complex products. Positive
+    /// powers retry with separate exponents if an intermediate component
+    /// overflows or saturates. A negative exponent
+    /// takes the reciprocal after forming the positive power. A zero exponent
+    /// yields `1 + 0i`.
     #[inline]
     pub fn powi(self, n: i32) -> Self {
-        let one = Self {
-            re: <T as NumericElement>::ONE,
-            im: <T as NumericElement>::ZERO,
-        };
-        if n == 0 {
-            return one;
-        }
-        let mut exp = n.unsigned_abs();
-        let mut base = self;
-        let mut acc = one;
-        while exp > 0 {
-            if exp & 1 == 1 {
-                acc *= base;
-            }
-            exp >>= 1;
-            if exp > 0 {
-                base = base * base;
-            }
-        }
-        if n < 0 {
-            one / acc
-        } else {
-            acc
-        }
+        power::powi(self, n)
     }
 
     /// Complex sine.
@@ -217,27 +197,13 @@ impl<T: FloatElement + Neg<Output = T>> Complex<T> {
 
     #[inline]
     fn trig(self, cosine: bool) -> Self {
+        if T::BYTE_WIDTH < f32::BYTE_WIDTH && self.is_finite() {
+            return self.trig_widened(cosine);
+        }
         let ch = self.im.cosh();
         let sh = self.im.sinh();
-        let capped = T::INFINITY.is_finite() && ch == T::MAX_VALUE;
-        if (!ch.is_finite() || !sh.is_finite() || capped)
-            && self.re.is_finite()
-            && self.im.is_finite()
-        {
-            let (sin, cos) = libm::sincos(self.re.to_f64());
-            let (real, imaginary) = if cosine { (cos, -sin) } else { (sin, cos) };
-            let y = self.im.to_f64();
-            let imaginary = if y.is_sign_negative() {
-                -imaginary
-            } else {
-                imaginary
-            };
-            let y = y.abs();
-            let correction = libm::exp(-2.0 * y);
-            return Self::new(
-                T::from_f64(scaled_exp_half(real, y, 1.0 + correction)),
-                T::from_f64(scaled_exp_half(imaginary, y, 1.0 - correction)),
-            );
+        if (!ch.is_finite() || !sh.is_finite()) && self.is_finite() {
+            return self.trig_widened(cosine);
         }
         let sin = self.re.sin();
         let cos = self.re.cos();
@@ -246,6 +212,29 @@ impl<T: FloatElement + Neg<Output = T>> Complex<T> {
         } else {
             Self::new(sin * ch, cos * sh)
         }
+    }
+
+    fn trig_widened(self, cosine: bool) -> Self {
+        let (sin, cos) = libm::sincos(self.re.to_f64());
+        let (real, imaginary) = if cosine { (cos, -sin) } else { (sin, cos) };
+        let y = self.im.to_f64();
+        if y.abs() <= 700.0 {
+            return Self::new(
+                T::from_f64(real * libm::cosh(y)),
+                T::from_f64(imaginary * libm::sinh(y)),
+            );
+        }
+        let imaginary = if y.is_sign_negative() {
+            -imaginary
+        } else {
+            imaginary
+        };
+        let y = y.abs();
+        let correction = libm::exp(-2.0 * y);
+        Self::new(
+            T::from_f64(scaled_exp_half(real, y, 1.0 + correction)),
+            T::from_f64(scaled_exp_half(imaginary, y, 1.0 - correction)),
+        )
     }
 
     /// Returns `true` if both `re` and `im` are finite (neither NaN nor ±∞).

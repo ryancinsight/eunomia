@@ -466,3 +466,132 @@ fn integral_axis_powers_keep_the_transverse_zero_sign() {
         assert_eq!(imaginary_axis.powf(2.0).im.to_bits(), zero.to_bits());
     }
 }
+
+#[test]
+#[allow(clippy::op_ref, reason = "qualify the public reference operators")]
+fn i128_complex_division_keeps_wide_products_and_the_full_signed_range() {
+    let a = Complex::new(1_i128 << 126, 0);
+    let b = Complex::new(2_i128, 0);
+    let expected = Complex::new(1_i128 << 125, 0);
+    assert_eq!(a / b, expected);
+    assert_eq!(&a / &b, expected);
+    let mut assigned = a;
+    assigned /= b;
+    assert_eq!(assigned, expected);
+    assert_eq!(a / expected, Complex::new(2, 0));
+    assert_eq!(
+        Complex::new(-7_i128, 2) / Complex::new(2, 1),
+        Complex::new(-2, 2)
+    );
+
+    let min = Complex::new(i128::MIN, 0);
+    assert_eq!(min / Complex::new(1, 0), min);
+    assert_eq!(min / Complex::new(0, -1), Complex::new(0, i128::MIN));
+    let extreme = Complex::new(i128::MIN, i128::MIN);
+    assert_eq!(extreme / extreme, Complex::new(1, 0));
+}
+
+#[test]
+#[should_panic(expected = "complex integer division by zero or quotient out of range")]
+fn i128_complex_division_rejects_an_unrepresentable_final_component() {
+    let _ = Complex::new(i128::MIN, 0) / Complex::new(-1_i128, 0);
+}
+
+#[test]
+#[should_panic(expected = "complex integer division by zero or quotient out of range")]
+fn i128_complex_division_rejects_a_zero_divisor() {
+    let _ = Complex::new(1_i128, 2) / Complex::new(0_i128, 0);
+}
+
+#[test]
+#[allow(clippy::op_ref, reason = "qualify the public reference operators")]
+fn unsigned_complex_products_widen_before_cancellation() {
+    let a = Complex::new(12_u8, 1);
+    let b = Complex::new(22_u8, 11);
+    let expected = Complex::new(253, 154);
+    assert_eq!(a * b, expected);
+    assert_eq!(&a * b, expected);
+    assert_eq!(a * &b, expected);
+    assert_eq!(&a * &b, expected);
+    let mut assigned = a;
+    assigned *= b;
+    assert_eq!(assigned, expected);
+
+    let scale = 1_u128 << 120;
+    assert_eq!(
+        Complex::new(12 * scale, scale) * Complex::new(22_u128, 11),
+        Complex::new(253 * scale, 154 * scale)
+    );
+
+    let x = core::hint::black_box(12_u8);
+    let scalar = std::panic::catch_unwind(|| x - 22).ok();
+    let complex = std::panic::catch_unwind(|| Complex::new(x, 22) * Complex::new(1, 1))
+        .ok()
+        .map(|value| value.re);
+    assert_eq!(complex, scalar);
+}
+
+#[test]
+fn positive_complex_powers_keep_finite_components_when_another_overflows() {
+    let mixed = Complex::new(2.0_f64.powi(600), 2.0_f64.powi(-200));
+    let square = Complex::new(f64::INFINITY, 2.0_f64.powi(401));
+    assert_eq!(mixed * mixed, square);
+    assert_eq!(mixed.powi(2), square);
+
+    let axis = Complex::new(2.0_f64.powi(600), 0.0);
+    assert_eq!(axis.powi(4), Complex::new(f64::INFINITY, 0.0));
+    let imaginary = Complex::new(0.0, 2.0_f64.powi(600));
+    assert_eq!(imaginary.powi(3), Complex::new(0.0, f64::NEG_INFINITY));
+    assert_eq!(axis.powi(i32::MAX), Complex::new(f64::INFINITY, 0.0));
+
+    let widely_separated = Complex::new(2.0_f64.powi(510), f64::from_bits(1));
+    assert_eq!(
+        widely_separated.powi(3),
+        Complex::new(f64::INFINITY, 3.0 * 2.0_f64.powi(-54))
+    );
+    assert_eq!(
+        widely_separated.powi(4),
+        Complex::new(f64::INFINITY, 2.0_f64.powi(458))
+    );
+    let mixed = Complex::new(2.0_f32.powi(80), 2.0_f32.powi(-30));
+    assert_eq!(mixed.powi(2), Complex::new(f32::INFINITY, 2.0_f32.powi(51)));
+}
+
+#[test]
+fn reduced_complex_trig_retains_amplified_factors() {
+    for re in [3.0_f64, -3.0] {
+        for im in [1.5_f64, -1.5] {
+            let z = Complex::new(Bf4::from_f64(re), Bf4::from_f64(im));
+            let sine = z.sin();
+            let cosine = z.cos();
+            assert_eq!(sine.re.0, Bf4::from_f64(re.sin() * im.cosh()).0);
+            assert_eq!(sine.im.0, Bf4::from_f64(re.cos() * im.sinh()).0);
+            assert_eq!(cosine.re.0, Bf4::from_f64(re.cos() * im.cosh()).0);
+            assert_eq!(cosine.im.0, Bf4::from_f64(-re.sin() * im.sinh()).0);
+        }
+    }
+    let zero = Bf4::from_f64(-0.0);
+    assert_eq!(Complex::new(zero, Bf4::from_f64(1.5)).sin().re.0, zero.0);
+}
+
+#[test]
+fn complex_extrema_ignore_nan_pairs_consistently_in_reductions() {
+    let lo = Complex::new(1.0_f64, 0.0);
+    let hi = Complex::new(10.0_f64, 0.0);
+    for nan in [Complex::new(f64::NAN, 0.0), Complex::new(100.0, f64::NAN)] {
+        assert_eq!(hi.max_scalar(nan).max_scalar(lo), hi);
+        assert_eq!(hi.max_scalar(nan.max_scalar(lo)), hi);
+        assert_eq!(lo.min_scalar(nan).min_scalar(hi), lo);
+        assert_eq!(lo.min_scalar(nan.min_scalar(hi)), lo);
+    }
+    let left_nan = Complex::new(f64::from_bits(0x7ff8_0000_0000_0001), -0.0);
+    let right_nan = Complex::new(0.0, f64::NAN);
+    assert_eq!(
+        left_nan.min_scalar(right_nan).re.to_bits(),
+        left_nan.re.to_bits()
+    );
+    assert_eq!(
+        left_nan.max_scalar(right_nan).re.to_bits(),
+        left_nan.re.to_bits()
+    );
+}

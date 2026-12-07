@@ -365,6 +365,8 @@ where
     /// Selects by the real component, then by the imaginary component.
     /// Equal pairs retain the left operand's component encodings, including
     /// any differences in zero signs.
+    /// Pairs with a NaN component are ignored unless both pairs contain NaNs,
+    /// in which case the left operand is returned.
     ///
     /// ```
     /// use eunomia::{Complex64, NumericElement};
@@ -375,7 +377,10 @@ where
     /// ```
     #[inline(always)]
     fn min_scalar(self, other: Self) -> Self {
-        if self.re < other.re || (self.re == other.re && self.im <= other.im) {
+        if other.is_nan()
+            || (!self.is_nan()
+                && (self.re < other.re || (self.re == other.re && self.im <= other.im)))
+        {
             self
         } else {
             other
@@ -385,9 +390,14 @@ where
     /// Selects by the real component, then by the imaginary component.
     /// Equal pairs retain the left operand's component encodings, including
     /// any differences in zero signs.
+    /// Pairs with a NaN component are ignored unless both pairs contain NaNs,
+    /// in which case the left operand is returned.
     #[inline(always)]
     fn max_scalar(self, other: Self) -> Self {
-        if self.re > other.re || (self.re == other.re && self.im >= other.im) {
+        if other.is_nan()
+            || (!self.is_nan()
+                && (self.re > other.re || (self.re == other.re && self.im >= other.im)))
+        {
             self
         } else {
             other

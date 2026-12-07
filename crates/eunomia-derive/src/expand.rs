@@ -182,15 +182,18 @@ fn pod_layout_assertion(input: &DeriveInput, fields: &Fields) -> proc_macro2::To
     let ident = &input.ident;
     // Infer each field type from its projection so type names such as Self
     // retain the meaning they had in the struct declaration.
+    // The closure parameter shadows the helper function. That function is in
+    // the local scope, so a caller's same-named constant cannot capture the
+    // parameter as a constant pattern.
     let field_sizes = fields
         .members()
-        .map(|member| quote!(field_size(|value| &value.#member)));
+        .map(|member| quote!(field_size::<#ident, _>(|field_size| &field_size.#member)));
     quote! {
         const _: () = {
-            const fn field_size<T>(_: fn(&#ident) -> &T) -> usize {
-                ::core::mem::size_of::<T>()
+            const fn field_size<Owner, Field>(_: fn(&Owner) -> &Field) -> usize {
+                ::core::mem::size_of::<Field>()
             }
-            assert!(
+            ::core::assert!(
                 ::core::mem::size_of::<#ident>() == 0usize #( + #field_sizes )*,
                 "Eunomia Pod requires a padding-free representation",
             );

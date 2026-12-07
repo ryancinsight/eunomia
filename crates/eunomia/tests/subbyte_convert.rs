@@ -60,6 +60,27 @@ fn ignored_packed_cow_writes_do_not_copy_backing_bytes() {
 }
 
 #[test]
+fn packed_cow_traits_support_short_reborrows() {
+    fn make_empty<'data>(_: &'data [u8]) -> Packed4Cow<'data, Bf4> {
+        <Packed4Cow<'data, Bf4> as Default>::default()
+    }
+
+    fn collect_short<'borrow, 'data>(view: &'borrow Packed4Cow<'data, Bf4>) -> Vec<Bf4> {
+        <&'borrow Packed4Cow<'data, Bf4> as IntoIterator>::into_iter(view).collect()
+    }
+
+    let backing = [0x31];
+    let mut view = make_empty(&backing);
+    assert!(view.is_owned() && view.is_empty());
+    view = Packed4Cow::from_packed_slice(&backing, 2).expect("two elements");
+    assert_eq!(collect_short(&view), [Bf4(1), Bf4(3)]);
+    view.set(0, Bf4(2));
+    assert!(view.is_owned());
+    assert_eq!(collect_short(&view), [Bf4(2), Bf4(3)]);
+    assert!(view.iter().eq([Bf4(2), Bf4(3)]));
+}
+
+#[test]
 fn subbyte_widening_matches_declared_layouts() {
     assert_signed_zero(Bf8(0x00).to_f32(), false);
     assert_signed_zero(Bf8(0x80).to_f32(), true);

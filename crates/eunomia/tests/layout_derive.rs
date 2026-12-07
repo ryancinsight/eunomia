@@ -86,3 +86,24 @@ fn pod_accepts_field_types_that_reference_self() {
     assert_eq!(bytes_of(&Packet::zeroed()), &[0, 0, 0]);
     assert_eq!(bytes_of(&Packet { bytes: [1, 2, 3] }), &[1, 2, 3]);
 }
+
+#[test]
+fn pod_derives_when_caller_names_match_generated_names() {
+    #[allow(non_upper_case_globals)]
+    const value: usize = 3;
+    #[allow(non_upper_case_globals)]
+    const field_size: usize = 1;
+
+    #[repr(C)]
+    #[derive(Clone, Copy, Pod, Zeroable)]
+    struct T {
+        bytes: [u8; value + field_size],
+    }
+
+    assert_eq!(
+        bytes_of(&T {
+            bytes: [1, 2, 3, 4]
+        }),
+        &[1, 2, 3, 4]
+    );
+}

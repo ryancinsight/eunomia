@@ -123,7 +123,7 @@ impl<'a, T: Packable4> Packed4Cow<'a, T> {
     /// The by-reference [`IntoIterator`] impl exists for `for` loops; this is
     /// the method form callers reach for in iterator chains.
     #[inline]
-    pub fn iter(&'a self) -> super::vec::Packed4Iter<'a, T> {
+    pub fn iter(&self) -> super::vec::Packed4Iter<'_, T> {
         self.into_iter()
     }
 }
@@ -171,7 +171,7 @@ impl<T: Packable4> Iterator for Packed4CowIntoIter<'_, T> {
 
 impl<T: Packable4> ExactSizeIterator for Packed4CowIntoIter<'_, T> {}
 
-impl<'a, T: Packable4> IntoIterator for &'a Packed4Cow<'a, T> {
+impl<'a, T: Packable4> IntoIterator for &'a Packed4Cow<'_, T> {
     type Item = T;
     type IntoIter = super::vec::Packed4Iter<'a, T>;
 
@@ -194,7 +194,7 @@ impl<'a, T: Packable4> IntoIterator for Packed4Cow<'a, T> {
     }
 }
 
-impl<T: Packable4> Default for Packed4Cow<'static, T> {
+impl<T: Packable4> Default for Packed4Cow<'_, T> {
     #[inline(always)]
     fn default() -> Self {
         Self::Owned(Packed4Vec::new())
