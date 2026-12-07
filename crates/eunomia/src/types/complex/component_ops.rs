@@ -1,6 +1,9 @@
 //! Range-safe kernels for the component types owned by the scalar provider.
 
-use core::{any::Any, ops::Neg};
+use core::{
+    any::Any,
+    ops::{Add, Mul, Neg, Sub},
+};
 
 use crate::{
     impls::complex_integer, Bf16, Bf4, Bf8, FloatElement, NumericElement, F16, F32, F4, F64, F8,
@@ -37,6 +40,15 @@ fn signed_product<T: NumericElement>(left: Complex<T>, right: Complex<T>) -> Com
 }
 
 #[inline]
+fn unsigned_product<T>(left: Complex<T>, right: Complex<T>) -> Complex<T>
+where
+    T: Copy + TryInto<u128> + TryFrom<u128> + Add<Output = T> + Sub<Output = T> + Mul<Output = T>,
+{
+    complex_integer::checked_mul_unsigned(left, right)
+        .unwrap_or_else(|| scalar_product(left, right))
+}
+
+#[inline]
 pub(super) fn product<T: Any + Clone>(left: &Complex<T>, right: &Complex<T>) -> Option<Complex<T>> {
     for_component(left, right, exact_product::<f32>)
         .or_else(|| for_component(left, right, exact_product::<f64>))
@@ -58,6 +70,12 @@ pub(super) fn product<T: Any + Clone>(left: &Complex<T>, right: &Complex<T>) -> 
                 complex_integer::checked_mul_i128(a, b).unwrap_or_else(|| scalar_product(a, b))
             })
         })
+        .or_else(|| for_component(left, right, unsigned_product::<u8>))
+        .or_else(|| for_component(left, right, unsigned_product::<u16>))
+        .or_else(|| for_component(left, right, unsigned_product::<u32>))
+        .or_else(|| for_component(left, right, unsigned_product::<u64>))
+        .or_else(|| for_component(left, right, unsigned_product::<u128>))
+        .or_else(|| for_component(left, right, unsigned_product::<usize>))
 }
 
 #[inline]
@@ -69,6 +87,7 @@ pub(super) fn integer_quotient<T: Any + Clone>(
         .or_else(|| for_component(left, right, complex_integer::signed_div::<i16>))
         .or_else(|| for_component(left, right, complex_integer::signed_div::<i32>))
         .or_else(|| for_component(left, right, complex_integer::signed_div::<i64>))
+        .or_else(|| for_component(left, right, complex_integer::signed_div_i128))
         .or_else(|| for_component(left, right, complex_integer::signed_div::<isize>))
         .or_else(|| for_component(left, right, complex_integer::unsigned_div::<u8>))
         .or_else(|| for_component(left, right, complex_integer::unsigned_div::<u16>))

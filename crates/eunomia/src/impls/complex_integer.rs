@@ -77,6 +77,23 @@ pub(crate) fn checked_mul_i128(a: Complex<i128>, b: Complex<i128>) -> Option<Com
     ))
 }
 
+#[inline]
+pub(crate) fn checked_mul_unsigned<T: TryInto<u128> + TryFrom<u128>>(
+    a: Complex<T>,
+    b: Complex<T>,
+) -> Option<Complex<T>> {
+    let ar = a.re.try_into().ok()?;
+    let ai = a.im.try_into().ok()?;
+    let br = b.re.try_into().ok()?;
+    let bi = b.im.try_into().ok()?;
+    let real = Wide::product(ar, br).sub(Wide::product(ai, bi));
+    let imaginary = Wide::product(ar, bi).add(Wide::product(ai, br));
+    Some(Complex::new(
+        T::try_from(real.into_unsigned()?).ok()?,
+        T::try_from(imaginary.into_unsigned()?).ok()?,
+    ))
+}
+
 /// Divide the signed sum of two products without losing the positive 2^127
 /// numerator that can arise from two pairs of `i64::MIN` components.
 #[inline]
@@ -112,6 +129,23 @@ pub(super) fn checked_div<T: NumericElement>(a: Complex<T>, b: Complex<T>) -> Op
 #[inline]
 pub(crate) fn signed_div<T: NumericElement>(a: Complex<T>, b: Complex<T>) -> Complex<T> {
     checked_div(a, b).expect("complex integer division by zero or quotient out of range")
+}
+
+#[inline]
+pub(crate) fn signed_div_i128(a: Complex<i128>, b: Complex<i128>) -> Complex<i128> {
+    let denominator = Wide::signed_product(b.re, b.re).add(Wide::signed_product(b.im, b.im));
+    assert!(
+        denominator != Wide::ZERO,
+        "complex integer division by zero or quotient out of range"
+    );
+    let real = Wide::signed_product(a.re, b.re).add(Wide::signed_product(a.im, b.im));
+    let imaginary = Wide::signed_product(a.im, b.re).sub(Wide::signed_product(a.re, b.im));
+    let narrow = |value: Wide| {
+        value
+            .signed_div(denominator)
+            .expect("complex integer division by zero or quotient out of range")
+    };
+    Complex::new(narrow(real), narrow(imaginary))
 }
 
 #[inline]

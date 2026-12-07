@@ -49,6 +49,21 @@ impl Wide {
     }
 
     #[inline]
+    pub(super) fn into_unsigned(self) -> Option<u128> {
+        (self.upper == 0 && self.high == 0).then_some(self.low)
+    }
+
+    #[inline]
+    pub(super) fn signed_div(self, denominator: Self) -> Option<i128> {
+        if self.upper.cast_signed().is_negative() {
+            let magnitude = Self::ZERO.sub(self).div(denominator);
+            (magnitude <= 1_u128 << 127).then_some(magnitude.wrapping_neg().cast_signed())
+        } else {
+            i128::try_from(self.div(denominator)).ok()
+        }
+    }
+
+    #[inline]
     pub(super) fn add(self, other: Self) -> Self {
         let (low, carry) = self.low.overflowing_add(other.low);
         let (high, carry) = self.high.carrying_add(other.high, carry);
@@ -95,7 +110,8 @@ impl Wide {
     }
 
     /// Divide a nonnegative complex numerator by a nonzero squared magnitude.
-    /// Each unsigned quotient is bounded by the largest input component.
+    /// The quotient fits in u128 for the supported complex inputs: the divisor
+    /// is at least the sum of the absolute values of its integer components.
     #[inline]
     pub(super) fn div(self, denominator: Self) -> u128 {
         if self.upper == 0 && self.high == 0 && denominator.upper == 0 && denominator.high == 0 {

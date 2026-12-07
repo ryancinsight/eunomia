@@ -26,10 +26,9 @@ mod reduce;
 /// operators accept `'static` components and select range-safe kernels for the
 /// supported primitives and Eunomia storage types. Other component types use
 /// their own scalar operators.
-/// Primitive signed products widen intermediates and apply the primitive
+/// Primitive integer products widen intermediates and apply the primitive
 /// overflow-checking policy if a final component is out of range.
-/// Quotients for the unsigned primitives and signed primitives through
-/// `i64` (including `isize`) truncate toward zero. They panic on zero divisors
+/// Primitive integer quotients truncate toward zero. They panic on zero divisors
 /// and out-of-range components, including negative unsigned results.
 /// The signed wrapping components yield zero on a zero divisor and wrap each
 /// out-of-range quotient component.
