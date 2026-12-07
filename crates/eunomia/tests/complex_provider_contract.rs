@@ -111,6 +111,129 @@ fn native_and_generic_identities_are_equivalent() {
     assert_eq!(value * Complex64::ONE, value);
 }
 
+#[test]
+fn complex_scalar_fmadd_preserves_representable_float_cancellation() {
+    let d32 = 2.0_f32.powi(-13);
+    let scalar32 = <Complex32 as NumericElement>::scalar_fmadd(
+        Complex32::new(1.0 + d32, 0.0),
+        Complex32::new(1.0 - d32, 0.0),
+        Complex32::new(-1.0, 0.0),
+    );
+    assert_eq!(scalar32, Complex32::new(-2.0_f32.powi(-26), 0.0));
+
+    let mixed32 = <Complex32 as NumericElement>::scalar_fmadd(
+        Complex32::new(1.0 + d32, 1.0),
+        Complex32::new(1.0 - d32, 1.0),
+        Complex32::ZERO,
+    );
+    assert_eq!(mixed32, Complex32::new(-2.0_f32.powi(-26), 2.0));
+
+    let d64 = 2.0_f64.powi(-27);
+    let scalar64 = <Complex64 as NumericElement>::scalar_fmadd(
+        Complex64::new(1.0 + d64, 0.0),
+        Complex64::new(1.0 - d64, 0.0),
+        Complex64::new(-1.0, 0.0),
+    );
+    assert_eq!(scalar64, Complex64::new(-2.0_f64.powi(-54), 0.0));
+
+    let mixed64 = <Complex64 as NumericElement>::scalar_fmadd(
+        Complex64::new(1.0 + d64, 1.0),
+        Complex64::new(1.0 - d64, 1.0),
+        Complex64::ZERO,
+    );
+    assert_eq!(mixed64, Complex64::new(-2.0_f64.powi(-54), 2.0));
+}
+
+#[test]
+fn complex_scalar_fmadd_keeps_ordinary_and_special_component_behavior() {
+    let ordinary = <Complex64 as NumericElement>::scalar_fmadd(
+        Complex64::new(2.0, 3.0),
+        Complex64::new(4.0, 5.0),
+        Complex64::new(6.0, 7.0),
+    );
+    assert_eq!(ordinary, Complex64::new(-1.0, 29.0));
+
+    let signed_zero = <Complex64 as NumericElement>::scalar_fmadd(
+        Complex64::new(0.0, 0.0),
+        Complex64::new(-1.0, -1.0),
+        Complex64::new(-0.0, -0.0),
+    );
+    assert_eq!(signed_zero.re.to_bits(), (-0.0_f64).to_bits());
+    assert_eq!(signed_zero.im.to_bits(), (-0.0_f64).to_bits());
+
+    let nan = <Complex64 as NumericElement>::scalar_fmadd(
+        Complex64::new(f64::NAN, 1.0),
+        Complex64::new(1.0, 0.0),
+        Complex64::ZERO,
+    );
+    assert!(nan.re.is_nan());
+    assert!(nan.im.is_nan());
+
+    let infinity = <Complex64 as NumericElement>::scalar_fmadd(
+        Complex64::new(f64::INFINITY, 0.0),
+        Complex64::new(0.0, 1.0),
+        Complex64::ZERO,
+    );
+    assert!(infinity.re.is_nan());
+    assert_eq!(infinity.im, f64::INFINITY);
+}
+
+fn wrapping_complex_fmadd_reference<T>(a: Complex<T>, b: Complex<T>, c: Complex<T>) -> Complex<T>
+where
+    T: RealElement + Neg<Output = T>,
+{
+    let negative_imaginary = T::ZERO.wrapping_sub(a.im);
+    Complex::new(
+        a.re.wrapping_mul(b.re)
+            .wrapping_add(negative_imaginary.wrapping_mul(b.im).wrapping_add(c.re)),
+        a.re.wrapping_mul(b.im)
+            .wrapping_add(a.im.wrapping_mul(b.re).wrapping_add(c.im)),
+    )
+}
+
+macro_rules! assert_wrapping_complex_fmadd {
+    (
+        $component:ty,
+        $a_re:expr, $a_im:expr,
+        $b_re:expr, $b_im:expr,
+        $c_re:expr, $c_im:expr
+    ) => {{
+        let a = Complex::<$component>::new($a_re, $a_im);
+        let b = Complex::<$component>::new($b_re, $b_im);
+        let c = Complex::<$component>::new($c_re, $c_im);
+        let expected = wrapping_complex_fmadd_reference(a, b, c);
+        let actual = <Complex<$component> as NumericElement>::scalar_fmadd(a, b, c);
+        assert_eq!(actual, expected);
+    }};
+}
+
+#[test]
+fn complex_scalar_fmadd_wraps_primitive_and_wrapper_integer_components() {
+    assert_wrapping_complex_fmadd!(i8, 100, i8::MIN, 2, -1, 3, 5);
+    assert_wrapping_complex_fmadd!(i16, 10_000, i16::MIN, 4, -1, 7, -9);
+    assert_wrapping_complex_fmadd!(i32, 1_000_000_000, i32::MIN, 3, -1, 11, -13);
+
+    assert_wrapping_complex_fmadd!(I8, I8(100), I8(i8::MIN), I8(2), I8(-1), I8(3), I8(5));
+    assert_wrapping_complex_fmadd!(
+        I16,
+        I16(10_000),
+        I16(i16::MIN),
+        I16(4),
+        I16(-1),
+        I16(7),
+        I16(-9)
+    );
+    assert_wrapping_complex_fmadd!(
+        I32,
+        I32(1_000_000_000),
+        I32(i32::MIN),
+        I32(3),
+        I32(-1),
+        I32(11),
+        I32(-13)
+    );
+}
+
 /// Cells of the identity grid for which a `Max` fold seeded with
 /// `Complex<T>::MIN_VALUE`, or a `Min` fold seeded with `Complex<T>::MAX_VALUE`,
 /// does not return the element in both argument orders.

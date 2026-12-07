@@ -55,7 +55,21 @@ pub trait NumericElement:
 
     /// Absolute value.
     fn abs(self) -> Self;
-    /// Scalar fused multiply-add: (self * b) + c.
+    /// Scalar fused multiply-add: `(self * b) + c`.
+    ///
+    /// For [`Complex<T>`](crate::Complex), this means the component schedule
+    ///
+    /// ```text
+    /// re = fma(a.re, b.re, fma(0 - a.im, b.im, c.re))
+    /// im = fma(a.re, b.im, fma(a.im, b.re, c.im))
+    /// ```
+    ///
+    /// where `fma` is the component `T::scalar_fmadd`. Each component call owns
+    /// its scalar rounding contract; the resulting complex component is not
+    /// promised one global rounding across all three products and sums.
+    /// Integer components follow their modular wrapping `scalar_fmadd`
+    /// contract, and the real schedule uses wrapping `0 - a.im` so `MIN` does
+    /// not overflow.
     fn scalar_fmadd(self, b: Self, c: Self) -> Self;
     /// Square root. Floats follow IEEE 754 (`NaN` for negative inputs); integers
     /// return the exact floor integer square root (`isqrt`), with negative signed
