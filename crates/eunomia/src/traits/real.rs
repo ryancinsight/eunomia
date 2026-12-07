@@ -6,8 +6,7 @@ use super::NumericElement;
 ///
 /// [`Complex<T>`](crate::Complex) is a `NumericElement` only when `T:
 /// RealElement`. Its `min_scalar`, `max_scalar` and `sqrt` order and
-/// sign-test the components, and a `Complex` component has no order
-/// (`PartialOrd` yields `None` for every pair), so a nested complex would
+/// sign-test the components. Distinct complex values are unordered, so a nested complex would
 /// return the second argument from every fold and a wrong square root.
 ///
 /// Every shipped element type except `Complex` carries the marker: the

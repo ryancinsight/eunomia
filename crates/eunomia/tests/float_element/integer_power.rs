@@ -10,7 +10,8 @@
 //! whose upward power clamps, which `powi_saturation` holds to the exact power,
 //! and a subnormal upward power, whose rounding the reciprocal carried: those
 //! rows leave the pin and `powi_subnormal::check_row` holds each to its derived
-//! bound here, on every format that has such a row (`F4` has none). Every
+//! bound here, on every format that has such a row (`F4` has none). The reduced
+//! reciprocal underflow path is compared with the native f64 reference. Every
 //! pinned observation is the exact `f64` widening of the result, compared by
 //! bit pattern, so the sign of zero and of infinity is asserted and no pinned
 //! assertion carries a tolerance.
@@ -191,10 +192,25 @@ fn check_previous_powi<T: FloatElement>() {
                 continue;
             }
             let got = NumericElement::to_f64(FloatElement::powi(base, exponent));
-            let before = NumericElement::to_f64(previous_powi(base, exponent));
+            let upward = previous_upward(base, exponent.unsigned_abs());
+            let mut expected = previous_powi(base, exponent).to_f64();
+            if exponent < 0
+                && T::BYTE_WIDTH < f32::BYTE_WIDTH
+                && !T::INFINITY.is_finite()
+                && base.is_finite()
+                && base.abs() > T::ONE
+            {
+                // Any nonzero reduced result has ample headroom for the
+                // positive power in binary64, including at its underflow tie.
+                let wide = base.to_f64().powi(exponent);
+                let min_normal = power_of_two(1 - largest_exponent::<T>());
+                if wide.abs() < min_normal || (T::ONE / upward).to_f64().abs() < min_normal {
+                    expected = make::<T>(wide).to_f64();
+                }
+            }
             assert!(
-                got.to_bits() == before.to_bits() || (got.is_nan() && before.is_nan()),
-                "{}: {}^{exponent}: got {got:e}, previous loop {before:e}",
+                got.to_bits() == expected.to_bits() || (got.is_nan() && expected.is_nan()),
+                "{}: {}^{exponent}: got {got:e}, expected {expected:e}",
                 core::any::type_name::<T>(),
                 NumericElement::to_f64(base)
             );
@@ -208,6 +224,25 @@ fn powi_of_two_is_the_rounded_power_for_every_exponent_sign() {
 }
 
 #[test]
-fn powi_equals_the_loop_it_replaced_bit_for_bit() {
+fn powi_preserves_unaffected_paths_and_widens_reduced_underflow() {
     every_format!(check_previous_powi);
+}
+
+#[test]
+fn reduced_powi_crosses_the_true_subnormal_threshold() {
+    // Exact rational powers, rounded in units of the format's least subnormal.
+    // (1024/1025)^17752 * 2^24 is between 0.5006 and 0.5007.
+    assert_eq!(F16::from_bits(0x3c01).powi(-17752).to_bits(), 1);
+    assert_eq!(F16::from_bits(0xbc01).powi(-17753).to_bits(), 0x8001);
+    assert_eq!(F16::from_bits(0x3c01).powi(-17754).to_bits(), 0);
+
+    // (128/129)^11936 * 2^133 is between 0.4970 and 0.4971.
+    assert_eq!(Bf16::from_bits(0x3f81).powi(-11935).to_bits(), 1);
+    assert_eq!(Bf16::from_bits(0x3f81).powi(-11936).to_bits(), 0);
+    assert_eq!(Bf16::from_bits(0xbf81).powi(-11937).to_bits(), 0x8000);
+
+    // 48^-3 * 2^16 is exactly 16/27, above the half-subnormal midpoint.
+    assert_eq!(Bf8(0x52).powi(-3).0, 1);
+    assert_eq!(Bf8(0xd2).powi(-3).0, 0x81);
+    assert_eq!(Bf8(0xd2).powi(-4).0, 0);
 }

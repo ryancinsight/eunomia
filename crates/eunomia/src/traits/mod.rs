@@ -5,7 +5,15 @@
 //! the single sealing point for the whole crate.
 
 pub(crate) mod private {
-    pub trait Sealed {}
+    pub trait Sealed: Sized {
+        fn to_signed_integer(self) -> Option<i128> {
+            None
+        }
+
+        fn from_signed_integer(_value: i128) -> Option<Self> {
+            None
+        }
+    }
 }
 
 mod count;

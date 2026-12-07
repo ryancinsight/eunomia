@@ -46,9 +46,11 @@ pub trait NumericElement:
     const BYTE_WIDTH: usize;
     /// Bitwise representation with all bits set to 1.
     const ALL_ONES: Self;
-    /// IEEE 754 sign-bit mask: only the most-significant bit is set.
+    /// Sign-bit mask for each signed component in the element's representation.
     ///
-    /// XOR-ing any value with this mask negates it (flips the sign bit).
+    /// XOR flips each floating-point component's sign, including signed zero.
+    /// For two's-complement integers it flips the sign bit without computing
+    /// arithmetic negation.
     /// Used by the default `SimdKernel::neg` implementation (hermes-simd-core) to
     /// avoid subtraction, which is not universally available across SIMD backends.
     const SIGN_MASK: Self;
@@ -162,7 +164,7 @@ pub trait NumericElement:
     /// Where the format encodes infinity this is not the most negative finite
     /// value; that is [`RealField::min_value`](crate::RealField::min_value).
     ///
-    /// `Complex<T>` implements `PartialOrd` with `None` for every pair, so it
+    /// `Complex<T>` leaves distinct pairs unordered, so it
     /// has no least value under that order. Its `max_scalar` orders by the real
     /// part, then the imaginary part, so the constant is the componentwise pair
     /// `(T::MIN_VALUE, T::MIN_VALUE)`, the least pair of that lexicographic
@@ -182,7 +184,7 @@ pub trait NumericElement:
     /// Where the format encodes infinity this is not the largest finite value;
     /// that is [`RealField::max_value`](crate::RealField::max_value).
     ///
-    /// `Complex<T>` implements `PartialOrd` with `None` for every pair, so it
+    /// `Complex<T>` leaves distinct pairs unordered, so it
     /// has no greatest value under that order. Its `min_scalar` orders by the
     /// real part, then the imaginary part, so the constant is the componentwise
     /// pair `(T::MAX_VALUE, T::MAX_VALUE)`, the greatest pair of that
@@ -230,8 +232,9 @@ pub trait NumericElement:
         Some(self + rhs)
     }
 
-    /// Checked multiplication: returns `Some(self * rhs)` or `None` on integer
-    /// overflow.
+    /// Checked multiplication: returns the product or `None` on integer overflow.
+    /// Integer complex products combine the widened partial products before
+    /// checking whether each final component fits.
     ///
     /// Float types always return `Some` (see [`NumericElement::checked_add`]).
     /// Integer implementations **must** override with the native
@@ -282,7 +285,8 @@ pub trait NumericElement:
     /// Checked division: `Some(self / rhs)`, or `None` when the division is
     /// undefined for the type — a zero divisor, or (for signed integers)
     /// `Self::MIN_VALUE / -1`, whose mathematical result overflows the
-    /// representable range.
+    /// representable range. Integer complex quotients use widened intermediates
+    /// and truncate each component toward zero before checking the range.
     ///
     /// Float types always return `Some(self / rhs)`: IEEE 754 division by
     /// zero produces `±∞` or `NaN`, never undefined behaviour. Integer
