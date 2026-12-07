@@ -127,6 +127,12 @@ fn complex_scalar_fmadd_preserves_representable_float_cancellation() {
         Complex32::ZERO,
     );
     assert_eq!(mixed32, Complex32::new(-2.0_f32.powi(-26), 2.0));
+    let transposed_mixed32 = <Complex32 as NumericElement>::scalar_fmadd(
+        Complex32::new(1.0, 1.0 + d32),
+        Complex32::new(1.0, 1.0 - d32),
+        Complex32::ZERO,
+    );
+    assert_eq!(transposed_mixed32, Complex32::new(2.0_f32.powi(-26), 2.0));
 
     let d64 = 2.0_f64.powi(-27);
     let scalar64 = <Complex64 as NumericElement>::scalar_fmadd(
@@ -142,6 +148,31 @@ fn complex_scalar_fmadd_preserves_representable_float_cancellation() {
         Complex64::ZERO,
     );
     assert_eq!(mixed64, Complex64::new(-2.0_f64.powi(-54), 2.0));
+    let transposed_mixed64 = <Complex64 as NumericElement>::scalar_fmadd(
+        Complex64::new(1.0, 1.0 + d64),
+        Complex64::new(1.0, 1.0 - d64),
+        Complex64::ZERO,
+    );
+    assert_eq!(transposed_mixed64, Complex64::new(2.0_f64.powi(-54), 2.0));
+}
+
+#[test]
+fn complex_scalar_fmadd_avoids_intermediate_component_overflow() {
+    let result32 = <Complex32 as NumericElement>::scalar_fmadd(
+        Complex32::new(f32::MAX, f32::MAX),
+        Complex32::new(2.0, 2.0),
+        Complex32::ZERO,
+    );
+    assert_eq!(result32.re, 0.0);
+    assert_eq!(result32.im, f32::INFINITY);
+
+    let result64 = <Complex64 as NumericElement>::scalar_fmadd(
+        Complex64::new(f64::MAX, f64::MAX),
+        Complex64::new(2.0, 2.0),
+        Complex64::ZERO,
+    );
+    assert_eq!(result64.re, 0.0);
+    assert_eq!(result64.im, f64::INFINITY);
 }
 
 #[test]

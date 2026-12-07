@@ -242,6 +242,134 @@ impl_numeric_element_signed!(i32, 4);
 impl_numeric_element_signed!(i64, 8);
 impl_numeric_element_signed!(isize, core::mem::size_of::<isize>());
 
+#[inline(always)]
+fn nested_component_fmadd<T: RealElement>(
+    first: T,
+    first_factor: T,
+    second: T,
+    second_factor: T,
+    addend: T,
+) -> T {
+    second.scalar_fmadd(second_factor, first.scalar_fmadd(first_factor, addend))
+}
+
+#[inline(always)]
+fn two_sum<T: RealElement>(left: T, right: T) -> (T, T) {
+    let sum = left + right;
+    let right_virtual = sum - left;
+    let error = (left - (sum - right_virtual)) + (right - right_virtual);
+    (sum, error)
+}
+
+#[inline(always)]
+fn compensated_finite_component_fmadd<T: RealElement>(
+    first: T,
+    first_factor: T,
+    second: T,
+    second_factor: T,
+    addend: T,
+) -> Option<T> {
+    let first_product = first * first_factor;
+    let second_product = second * second_factor;
+    if !first_product.is_finite() || !second_product.is_finite() {
+        return None;
+    }
+
+    let first_error = first.scalar_fmadd(
+        first_factor,
+        <T as NumericElement>::ZERO.wrapping_sub(first_product),
+    );
+    let second_error = second.scalar_fmadd(
+        second_factor,
+        <T as NumericElement>::ZERO.wrapping_sub(second_product),
+    );
+    let (product_sum, product_sum_error) = two_sum(first_product, second_product);
+    if !product_sum.is_finite() {
+        return None;
+    }
+    let (sum, addend_error) = two_sum(product_sum, addend);
+    if !sum.is_finite() {
+        return None;
+    }
+
+    let correction = product_sum_error + addend_error + first_error + second_error;
+    if correction.is_finite() {
+        Some(sum.scalar_fmadd(<T as NumericElement>::ONE, correction))
+    } else {
+        None
+    }
+}
+
+#[inline(always)]
+fn scaled_finite_component_fmadd<T: RealElement>(
+    first: T,
+    first_factor: T,
+    second: T,
+    second_factor: T,
+    addend: T,
+) -> T {
+    let first_scale = first.abs().max_scalar(second.abs());
+    let second_scale = first_factor.abs().max_scalar(second_factor.abs());
+    if first_scale == <T as NumericElement>::ZERO || second_scale == <T as NumericElement>::ZERO {
+        return addend;
+    }
+
+    let normalized = compensated_finite_component_fmadd(
+        first / first_scale,
+        first_factor / second_scale,
+        second / first_scale,
+        second_factor / second_scale,
+        <T as NumericElement>::ZERO,
+    );
+    let Some(normalized) = normalized else {
+        return nested_component_fmadd(first, first_factor, second, second_factor, addend);
+    };
+    let (small_scale, large_scale) = if first_scale < second_scale {
+        (first_scale, second_scale)
+    } else {
+        (second_scale, first_scale)
+    };
+    normalized
+        .scalar_fmadd(small_scale, <T as NumericElement>::ZERO)
+        .scalar_fmadd(large_scale, addend)
+}
+
+#[inline(always)]
+fn float_component_fmadd<T: RealElement>(
+    first: T,
+    first_factor: T,
+    second: T,
+    second_factor: T,
+    addend: T,
+) -> T {
+    let nested = nested_component_fmadd(first, first_factor, second, second_factor, addend);
+    if !first.is_finite()
+        || !first_factor.is_finite()
+        || !second.is_finite()
+        || !second_factor.is_finite()
+        || !addend.is_finite()
+    {
+        return nested;
+    }
+
+    let exact_zero_products = (first == <T as NumericElement>::ZERO
+        || first_factor == <T as NumericElement>::ZERO)
+        && (second == <T as NumericElement>::ZERO || second_factor == <T as NumericElement>::ZERO)
+        && addend == <T as NumericElement>::ZERO;
+    if exact_zero_products {
+        return nested;
+    }
+
+    if let Some(compensated) =
+        compensated_finite_component_fmadd(first, first_factor, second, second_factor, addend)
+    {
+        if compensated.is_finite() {
+            return compensated;
+        }
+    }
+    scaled_finite_component_fmadd(first, first_factor, second, second_factor, addend)
+}
+
 /// `Complex<T>` is a [`NumericElement`] for a real component `T` that has a
 /// negation; a complex component is rejected because it has no order for
 /// `min_scalar`, `max_scalar` and `sqrt` to use.
@@ -303,11 +431,17 @@ where
     #[inline(always)]
     fn scalar_fmadd(self, b: Self, c: Self) -> Self {
         let negative_imaginary = <T as NumericElement>::ZERO.wrapping_sub(self.im);
-        Self::new(
-            self.re
-                .scalar_fmadd(b.re, negative_imaginary.scalar_fmadd(b.im, c.re)),
-            self.re.scalar_fmadd(b.im, self.im.scalar_fmadd(b.re, c.im)),
-        )
+        if <T as NumericElement>::NAN.is_nan() {
+            Self::new(
+                float_component_fmadd(self.re, b.re, negative_imaginary, b.im, c.re),
+                float_component_fmadd(self.re, b.im, self.im, b.re, c.im),
+            )
+        } else {
+            Self::new(
+                nested_component_fmadd(self.re, b.re, negative_imaginary, b.im, c.re),
+                nested_component_fmadd(self.re, b.im, self.im, b.re, c.im),
+            )
+        }
     }
 
     #[inline(always)]
