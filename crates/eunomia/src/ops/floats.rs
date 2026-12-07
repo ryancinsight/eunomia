@@ -5,4 +5,4 @@
 
 mod arithmetic;
 
-pub(crate) use arithmetic::floor;
+pub(crate) use arithmetic::{floor, fused_limbs, fused_sum};

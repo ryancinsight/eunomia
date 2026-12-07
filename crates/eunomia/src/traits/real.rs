@@ -1,6 +1,6 @@
 //! The [`RealElement`] marker — the element types that are not complex.
 
-use super::NumericElement;
+use super::{private, NumericElement};
 
 /// A [`NumericElement`] whose values are real numbers, never pairs of them.
 ///
@@ -35,4 +35,4 @@ use super::NumericElement;
 /// assert_eq!(real_part_identity::<f32>(), f32::NEG_INFINITY);
 /// assert_eq!(complex_identity::<i8>(), Complex::new(i8::MIN, i8::MIN));
 /// ```
-pub trait RealElement: NumericElement {}
+pub trait RealElement: NumericElement + private::ComplexComponent {}

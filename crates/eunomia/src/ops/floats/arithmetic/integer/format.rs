@@ -1,4 +1,4 @@
-//! Exact bit decoding and one-rounding encoding for reduced binary formats.
+//! Exact bit decoding and one-rounding encoding for binary formats.
 //!
 //! A finite value is `(-1)^sign * significand * 2^exponent`. Addition aligns
 //! those integer significands exactly; multiplication uses their exact
@@ -14,7 +14,7 @@
 
 use crate::convert::SpecialValues;
 
-const LIMBS: usize = 5;
+pub(super) type ExactSignificand = Significand<5>;
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 pub(super) enum Class {
@@ -25,43 +25,44 @@ pub(super) enum Class {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct Decoded {
+pub(super) struct Decoded<Bits = u32> {
     pub(super) sign: bool,
     pub(super) class: Class,
-    pub(super) significand: u32,
+    pub(super) significand: Bits,
     pub(super) exponent: i32,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) struct ExactSignificand([u64; LIMBS]);
+pub(super) struct Significand<const LIMBS: usize>([u64; LIMBS]);
 
-impl ExactSignificand {
+impl<const LIMBS: usize> Significand<LIMBS> {
     pub(super) const ZERO: Self = Self([0; LIMBS]);
 
     pub(super) fn from_shifted(value: u32, shift: u32) -> Self {
-        if value == 0 {
-            return Self::ZERO;
-        }
-        let word =
-            usize::try_from(shift / u64::BITS).expect("invariant: format exponent gap fits usize");
-        let bit = shift % u64::BITS;
-        let value = u64::from(value);
-        let mut words = [0; LIMBS];
-        let low = words
-            .get_mut(word)
-            .expect("invariant: exact format sum fits five limbs");
-        *low = value << bit;
-        if bit != 0 && word + 1 < LIMBS {
-            words[word + 1] = value >> (u64::BITS - bit);
-        }
-        Self(words)
+        Self::shifted(u128::from(value), shift)
     }
 
     pub(super) fn from_u128(value: u128) -> Self {
-        let mut words = [0; LIMBS];
-        words[0] = u64::try_from(value & u128::from(u64::MAX))
+        Self::shifted(value, 0)
+    }
+
+    pub(super) fn shifted(value: u128, shift: u32) -> Self {
+        if value == 0 {
+            return Self::ZERO;
+        }
+        let word = usize::try_from(shift / u64::BITS).expect("invariant: limb index fits usize");
+        let bit = shift % u64::BITS;
+        let low = u64::try_from(value & u128::from(u64::MAX))
             .expect("invariant: masked low limb fits u64");
-        words[1] = u64::try_from(value >> u64::BITS).expect("invariant: high u128 limb fits u64");
+        let high = u64::try_from(value >> u64::BITS).expect("invariant: high limb fits u64");
+        let mut words = [0; LIMBS];
+        words[word] = low << bit;
+        if let Some(next) = words.get_mut(word + 1) {
+            *next = (high << bit) | low.checked_shr(u64::BITS - bit).unwrap_or(0);
+        }
+        if let Some(next) = words.get_mut(word + 2) {
+            *next = high.checked_shr(u64::BITS - bit).unwrap_or(0);
+        }
         Self(words)
     }
 
@@ -150,13 +151,13 @@ impl ExactSignificand {
     }
 }
 
-impl Ord for ExactSignificand {
+impl<const LIMBS: usize> Ord for Significand<LIMBS> {
     fn cmp(&self, rhs: &Self) -> core::cmp::Ordering {
         self.0.iter().rev().cmp(rhs.0.iter().rev())
     }
 }
 
-impl PartialOrd for ExactSignificand {
+impl<const LIMBS: usize> PartialOrd for Significand<LIMBS> {
     fn partial_cmp(&self, rhs: &Self) -> Option<core::cmp::Ordering> {
         Some(self.cmp(rhs))
     }
@@ -164,12 +165,21 @@ impl PartialOrd for ExactSignificand {
 
 /// Decode a bit pattern into its exact sign, class, significand, and exponent.
 pub(super) fn decode<P: SpecialValues, const E: u32, const M: u32>(bits: u32) -> Decoded {
-    let format_mask = (1 << (1 + E + M)) - 1;
-    let bits = bits & format_mask;
-    let sign = (bits >> (E + M)) != 0;
-    let exponent = (bits >> M) & ((1 << E) - 1);
-    let mantissa = bits & ((1 << M) - 1);
-    let all_exponents = (1 << E) - 1;
+    let decoded = decode_wide::<P, E, M>(u64::from(bits));
+    Decoded {
+        sign: decoded.sign,
+        class: decoded.class,
+        significand: u32::try_from(decoded.significand)
+            .expect("invariant: reduced significand fits u32"),
+        exponent: decoded.exponent,
+    }
+}
+
+pub(super) fn decode_wide<P: SpecialValues, const E: u32, const M: u32>(bits: u64) -> Decoded<u64> {
+    let sign = bits & sign_bits::<E, M>(true) != 0;
+    let exponent = (bits >> M) & u64::from(all_exponents::<E>());
+    let mantissa = bits & mantissa_mask::<M>();
+    let all_exponents = u64::from(all_exponents::<E>());
     let bias = i32::try_from(1_u32 << (E - 1)).expect("invariant: exponent bias fits i32") - 1;
 
     if exponent == all_exponents {
@@ -211,43 +221,55 @@ pub(super) fn decode<P: SpecialValues, const E: u32, const M: u32>(bits: u32) ->
     }
 }
 
-fn sign_bits<const E: u32, const M: u32>(sign: bool) -> u32 {
-    (u32::from(sign)) << (E + M)
+fn sign_bits<const E: u32, const M: u32>(sign: bool) -> u64 {
+    u64::from(sign) << (E + M)
 }
 
 fn all_exponents<const E: u32>() -> u32 {
     (1 << E) - 1
 }
 
-fn mantissa_mask<const M: u32>() -> u32 {
-    (1 << M) - 1
+fn mantissa_mask<const M: u32>() -> u64 {
+    (1_u64 << M) - 1
 }
 
 pub(super) fn zero<const E: u32, const M: u32>(sign: bool) -> u32 {
-    sign_bits::<E, M>(sign)
+    reduced_bits(sign_bits::<E, M>(sign))
 }
 
 pub(super) fn nan<P: SpecialValues, const E: u32, const M: u32>(sign: bool) -> u32 {
+    reduced_bits(nan_wide::<P, E, M>(sign))
+}
+
+pub(super) fn nan_wide<P: SpecialValues, const E: u32, const M: u32>(sign: bool) -> u64 {
     let payload = if P::HAS_INFINITY {
         1 << M.saturating_sub(1)
     } else {
         mantissa_mask::<M>()
     };
-    sign_bits::<E, M>(sign) | (all_exponents::<E>() << M) | payload
+    sign_bits::<E, M>(sign) | (u64::from(all_exponents::<E>()) << M) | payload
 }
 
-fn max_finite<const E: u32, const M: u32>(sign: bool) -> u32 {
-    sign_bits::<E, M>(sign) | ((all_exponents::<E>() - 1) << M) | mantissa_mask::<M>()
+fn max_finite<const E: u32, const M: u32>(sign: bool) -> u64 {
+    sign_bits::<E, M>(sign) | (u64::from(all_exponents::<E>() - 1) << M) | mantissa_mask::<M>()
 }
 
 pub(super) fn encode_infinity_result<P: SpecialValues, const E: u32, const M: u32>(
     sign: bool,
 ) -> u32 {
+    reduced_bits(infinity_wide::<P, E, M>(sign))
+}
+
+pub(super) fn infinity_wide<P: SpecialValues, const E: u32, const M: u32>(sign: bool) -> u64 {
     if P::HAS_INFINITY {
-        sign_bits::<E, M>(sign) | (all_exponents::<E>() << M)
+        sign_bits::<E, M>(sign) | (u64::from(all_exponents::<E>()) << M)
     } else {
         max_finite::<E, M>(sign)
     }
+}
+
+fn reduced_bits(bits: u64) -> u32 {
+    u32::try_from(bits).expect("invariant: encoded reduced format fits u32")
 }
 
 /// Encode an exact magnitude, applying one nearest-ties-to-even rounding step.
@@ -259,10 +281,20 @@ pub(super) fn round_pack<P: SpecialValues, const E: u32, const M: u32>(
     magnitude: ExactSignificand,
     exponent: i32,
 ) -> u32 {
+    reduced_bits(round_pack_wide::<P, E, M, 5>(sign, magnitude, exponent))
+}
+
+/// Round an exact magnitude to nearest, ties to even. Keep the sign on
+/// underflow and apply the format's special-value policy on overflow.
+pub(super) fn round_pack_wide<P: SpecialValues, const E: u32, const M: u32, const LIMBS: usize>(
+    sign: bool,
+    magnitude: Significand<LIMBS>,
+    exponent: i32,
+) -> u64 {
     let sign_bits = sign_bits::<E, M>(sign);
     let bit_len = magnitude.bit_len();
     if bit_len == 0 {
-        return zero::<E, M>(sign);
+        return sign_bits;
     }
 
     let bias = i32::try_from(1_u32 << (E - 1)).expect("invariant: exponent bias fits i32") - 1;
@@ -287,14 +319,12 @@ pub(super) fn round_pack<P: SpecialValues, const E: u32, const M: u32>(
             result_exponent += 1;
         }
         if result_exponent > maximum_normal {
-            return encode_infinity_result::<P, E, M>(sign);
+            return infinity_wide::<P, E, M>(sign);
         }
         let encoded_exponent = u32::try_from(result_exponent + bias)
             .expect("invariant: rounded exponent is in the normal range");
-        let encoded_mantissa = u32::try_from(significand)
-            .expect("invariant: rounded significand fits u32")
-            & mantissa_mask::<M>();
-        return sign_bits | (encoded_exponent << M) | encoded_mantissa;
+        let encoded_mantissa = significand & mantissa_mask::<M>();
+        return sign_bits | (u64::from(encoded_exponent) << M) | encoded_mantissa;
     }
 
     let minimum_subnormal_exponent =
@@ -307,13 +337,8 @@ pub(super) fn round_pack<P: SpecialValues, const E: u32, const M: u32>(
     } else {
         magnitude.shifted_low(0) << shift.unsigned_abs()
     };
-    if rounded == 0 {
-        return zero::<E, M>(sign);
-    }
-    if rounded >= 1 << M {
-        return sign_bits | (1 << M);
-    }
-    sign_bits | u32::try_from(rounded).expect("invariant: subnormal significand fits u32")
+    // A carry into bit M encodes the minimum normal value.
+    sign_bits | rounded
 }
 
 /// Compare two positive finite values without rounding either operand.
