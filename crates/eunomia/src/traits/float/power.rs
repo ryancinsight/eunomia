@@ -88,8 +88,11 @@ fn square_and_multiply<M: Copy>(
 /// and within the bound when `|y|(1 + B_e)` is below `M + ulp(M)/2`, infinite (on a finite-only
 /// format, `M`) when `|y|(1 − B_e)` reaches it, and either between (within the bound unless it
 /// is that overflow value).
-/// An overflowing upward power takes the downward recomputation (products of `1/x`, rounded `e`
-/// times, possibly subnormal) and a saturated one the exact path below; neither is covered.
+/// Reduced IEEE formats use f64 power evaluation when either the ordinary
+/// reciprocal or the widened result is subnormal or zero. This also covers
+/// upward overflow, including cases where rounding hid the overflow.
+/// Native upward overflow still uses downward recomputation. The bounds above
+/// cover neither native downward recomputation nor finite-only saturation.
 ///
 /// # Saturation
 ///
@@ -127,15 +130,13 @@ pub(super) fn powi<T: FloatElement>(base: T, n: i32) -> T {
     if n >= 0 {
         return acc;
     }
+    if let Some(result) = reduced_reciprocal_underflow(base, exp, acc) {
+        return result;
+    }
     // No `is_infinite` on `NumericElement` (deliberately: infinities are not
     // portable across all element types); infinite ⟺ neither finite nor NaN.
     if !acc.is_finite() && !acc.is_nan() {
-        // Cold path: the upward power overflowed, so the true quotient
-        // underflows — recompute working downward to preserve IEEE gradual
-        // underflow instead of flushing to +0 (`(-2)^-130` is the subnormal
-        // 2^-130). Inverting first unconditionally would instead round the
-        // reciprocal early and amplify that error |n|-fold (measured: 8 ulp
-        // off std at |n| = 10).
+        // Recompute downward so a representable reciprocal can survive.
         nth_power(T::ONE / base, exp)
     } else if saturates(acc) {
         let wide = nth_power(base.to_accumulator(), exp);
@@ -149,6 +150,40 @@ pub(super) fn powi<T: FloatElement>(base: T, n: i32) -> T {
         }
         quotient
     }
+}
+
+/// Evaluate the underflow region before narrowing the reciprocal power.
+#[inline]
+fn reduced_reciprocal_underflow<T: FloatElement>(base: T, exponent: u32, upward: T) -> Option<T> {
+    if T::BYTE_WIDTH >= f32::BYTE_WIDTH || T::INFINITY.is_finite() {
+        return None;
+    }
+    let value = base.to_f64();
+    if !value.is_finite() || value.abs() <= 1.0 {
+        return None;
+    }
+
+    // Bf16 shares binary32's exponent range. IEEE binary16 and E5M2
+    // both have a least normal magnitude of 2^-14.
+    let binary32_min = f64::from(f32::MIN_POSITIVE);
+    let (min_normal, min_normal_exponent) = if T::from_f64(binary32_min) == T::ZERO {
+        (1.0 / 16_384.0, -14_i64)
+    } else {
+        (binary32_min, -126)
+    };
+
+    // Bound the power using the next power of two above |base|. For smaller
+    // exponents both the exact and rounded power stay away from underflow.
+    let binade = i64::from(base.binary_exponent()?) + 1;
+    if binade * i64::from(exponent) < -min_normal_exponent {
+        return None;
+    }
+
+    // Decide using both estimates. Destination-precision squaring can hide
+    // upward overflow, leaving a normal reciprocal where zero belongs.
+    let wide = libm::pow(value, -f64::from(exponent));
+    let reciprocal = (T::ONE / upward).to_f64();
+    (wide.abs() < min_normal || reciprocal.abs() < min_normal).then(|| T::from_f64(wide))
 }
 
 /// Whether the quotient `1/P̂` of the upward power `P̂` reaches the top two binades of `T`, which

@@ -14,7 +14,10 @@ use syn::parse_macro_input;
 /// Rust's default representation and packed representations because their
 /// layout is not a stable representation contract. C-layout padding is
 /// permitted because `Zeroable` requires only a valid all-zero value.
-#[proc_macro_derive(Zeroable)]
+///
+/// When Cargo exposes Eunomia under another name, specify the path with
+/// `#[eunomia(crate_path = ::scalar)]`.
+#[proc_macro_derive(Zeroable, attributes(eunomia))]
 pub fn derive_zeroable(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input);
     expand_marker(&input, Marker::Zeroable)
@@ -28,7 +31,9 @@ pub fn derive_zeroable(input: TokenStream) -> TokenStream {
 /// rejected because stable Rust cannot prove that arbitrary generic field
 /// combinations contain no padding; generic transparent one-field wrappers
 /// remain supported.
-#[proc_macro_derive(Pod)]
+///
+/// Use `#[eunomia(crate_path = ::scalar)]` for a renamed dependency.
+#[proc_macro_derive(Pod, attributes(eunomia))]
 pub fn derive_pod(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input);
     expand_marker(&input, Marker::Pod)

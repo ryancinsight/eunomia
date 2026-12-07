@@ -10,7 +10,7 @@ use core::ops::Neg;
 /// Bounded on [`FloatElement`], which supplies the real transcendentals
 /// (`exp`/`ln`/`sin`/`cos`/`atan2`/…) and the `NumericElement` arithmetic,
 /// constants, `sqrt`, and `abs`. Every operation evaluates in `T`'s native
-/// precision (no widen-narrow).
+/// precision, with a widened fallback for scaled sine and cosine.
 impl<T: FloatElement + Neg<Output = T>> Complex<T> {
     /// The imaginary unit `i` (`0 + 1i`).
     #[inline]
@@ -166,18 +166,45 @@ impl<T: FloatElement + Neg<Output = T>> Complex<T> {
     /// Complex sine.
     #[inline]
     pub fn sin(self) -> Self {
-        Self {
-            re: self.re.sin() * self.im.cosh(),
-            im: self.re.cos() * self.im.sinh(),
-        }
+        self.trig(false)
     }
 
     /// Complex cosine.
     #[inline]
     pub fn cos(self) -> Self {
-        Self {
-            re: self.re.cos() * self.im.cosh(),
-            im: -(self.re.sin() * self.im.sinh()),
+        self.trig(true)
+    }
+
+    #[inline]
+    fn trig(self, cosine: bool) -> Self {
+        let ch = self.im.cosh();
+        let sh = self.im.sinh();
+        let capped = T::INFINITY.is_finite() && ch == T::MAX_VALUE;
+        if (!ch.is_finite() || !sh.is_finite() || capped)
+            && self.re.is_finite()
+            && self.im.is_finite()
+        {
+            let (sin, cos) = libm::sincos(self.re.to_f64());
+            let (real, imaginary) = if cosine { (cos, -sin) } else { (sin, cos) };
+            let y = self.im.to_f64();
+            let imaginary = if y.is_sign_negative() {
+                -imaginary
+            } else {
+                imaginary
+            };
+            let y = y.abs();
+            let correction = libm::exp(-2.0 * y);
+            return Self::new(
+                T::from_f64(scaled_exp_half(real, y, 1.0 + correction)),
+                T::from_f64(scaled_exp_half(imaginary, y, 1.0 - correction)),
+            );
+        }
+        let sin = self.re.sin();
+        let cos = self.re.cos();
+        if cosine {
+            Self::new(cos * ch, -(sin * sh))
+        } else {
+            Self::new(sin * ch, cos * sh)
         }
     }
 
@@ -205,6 +232,21 @@ impl<T: FloatElement + Neg<Output = T>> Complex<T> {
             im: y2.sin() / denom,
         }
     }
+}
+
+/// Multiply a trigonometric factor by exp(y)/2 and the sinh/cosh correction.
+fn scaled_exp_half(factor: f64, y: f64, correction: f64) -> f64 {
+    if factor == 0.0 {
+        return factor;
+    }
+    // Beyond this point even the smallest nonzero binary64 factor overflows.
+    if y > 1500.0 {
+        return f64::INFINITY.copysign(factor);
+    }
+    // y/4 is exact here. Apply the factor before the multiplications can
+    // overflow, and halve only after lifting a possible subnormal factor.
+    let quarter = libm::exp(y * 0.25);
+    ((factor * quarter * 0.5) * correction) * quarter * quarter * quarter
 }
 
 #[cfg(test)]

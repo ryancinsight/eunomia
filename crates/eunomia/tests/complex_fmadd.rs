@@ -118,3 +118,20 @@ fn complex_fmadd_applies_special_values_per_component() {
         .scalar_fmadd(Complex::new(F8(0x40), F8(0x40)), Complex::new(F8(1), F8(0)));
     assert_eq!([q.re.0, q.im.0], [1, max.0]);
 }
+
+#[test]
+fn complex_fmadd_preserves_a_small_factor_through_overflow_cancellation() {
+    // The second factor in each real product pair underflowed during
+    // normalization in the earlier implementation.
+    let a = Complex::new(2.0_f32.powi(127), 3.0 * 2.0_f32.powi(-25));
+    let b = Complex::new(2.0, a.re);
+    assert_eq!(a.scalar_fmadd(b, Complex::ZERO).re, f32::MAX);
+    let q = a.scalar_fmadd(b, Complex::new(-f32::MAX, 0.0));
+    assert_eq!(q.re, 2.0_f32.powi(102));
+
+    let a = Complex::new(2.0_f64.powi(1023), 3.0 * 2.0_f64.powi(-54));
+    let b = Complex::new(2.0, a.re);
+    assert_eq!(a.scalar_fmadd(b, Complex::ZERO).re, f64::MAX);
+    let q = a.scalar_fmadd(b, Complex::new(-f64::MAX, 0.0));
+    assert_eq!(q.re, 2.0_f64.powi(969));
+}

@@ -279,10 +279,7 @@ where
         <T as NumericElement>::ALL_ONES,
         <T as NumericElement>::ALL_ONES,
     );
-    const SIGN_MASK: Self = Self::new(
-        <T as NumericElement>::SIGN_MASK,
-        <T as NumericElement>::ZERO,
-    );
+    const SIGN_MASK: Self = Self::new(T::SIGN_MASK, T::SIGN_MASK);
     const MIN_VALUE: Self = Self::new(
         <T as NumericElement>::MIN_VALUE,
         <T as NumericElement>::MIN_VALUE,
@@ -291,6 +288,8 @@ where
         <T as NumericElement>::MAX_VALUE,
         <T as NumericElement>::MAX_VALUE,
     );
+
+    crate::impls::complex_integer::complex_integer_ops!();
 
     #[inline(always)]
     fn abs(self) -> Self {
