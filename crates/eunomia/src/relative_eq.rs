@@ -5,8 +5,12 @@
 //!
 //! Combined `epsilon`/`max_relative` checks use OR semantics matching `approx`:
 //! a value passes if it is within `epsilon` **or** within `max_relative * scale`.
+//! For finite floats, neither overflow nor a rounded boundary tie can turn
+//! an out-of-tolerance value into a pass.
 
 use core::fmt;
+
+mod finite;
 
 /// Types that can be compared with a blended absolute/relative tolerance.
 ///
@@ -46,24 +50,19 @@ impl RelativeEq for f32 {
         Self::EPSILON
     }
 
+    #[inline]
     fn relative_eq(
         &self,
         other: &Self,
         epsilon: Self::Epsilon,
         max_relative: Self::Epsilon,
     ) -> bool {
-        if self == other {
-            return true;
-        }
-        if self.is_infinite() || other.is_infinite() {
-            return false;
-        }
-        let diff = (*self - *other).abs();
-        if diff <= epsilon {
-            return true;
-        }
-        let scale = self.abs().max(other.abs());
-        diff <= max_relative * scale
+        finite::relative_eq(
+            f64::from(*self),
+            f64::from(*other),
+            f64::from(epsilon),
+            f64::from(max_relative),
+        )
     }
 }
 
@@ -78,24 +77,14 @@ impl RelativeEq for f64 {
         Self::EPSILON
     }
 
+    #[inline]
     fn relative_eq(
         &self,
         other: &Self,
         epsilon: Self::Epsilon,
         max_relative: Self::Epsilon,
     ) -> bool {
-        if self == other {
-            return true;
-        }
-        if self.is_infinite() || other.is_infinite() {
-            return false;
-        }
-        let diff = (*self - *other).abs();
-        if diff <= epsilon {
-            return true;
-        }
-        let scale = self.abs().max(other.abs());
-        diff <= max_relative * scale
+        finite::relative_eq(*self, *other, epsilon, max_relative)
     }
 }
 
