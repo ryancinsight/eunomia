@@ -215,3 +215,64 @@ fn bessel_k1_single_precision_agrees_with_double_precision_program() {
 fn libm_f64_k0_reference(x: f64) -> f64 {
     RealField::bessel_k0(x)
 }
+
+#[test]
+fn modified_bessel_at_the_first_two_positive_subnormals() {
+    // Leading terms of the small-x series. At these inputs the omitted
+    // K0 term is negligible, and K1's 1/x overflows in the destination.
+    for (bits, expected) in [(1, 103.394_86_f32), (2, 102.701_71)] {
+        let x = f32::from_bits(bits);
+        let k0 = x.bessel_k0();
+        assert!((k0 - expected).abs() < 2e-5);
+        assert_eq!(x.bessel_k1(), f32::INFINITY);
+        assert_eq!(eunomia::F32(x).bessel_k0().0.to_bits(), k0.to_bits());
+        assert_eq!(eunomia::F32(x).bessel_k1().0, f32::INFINITY);
+    }
+    for (bits, expected) in [(1, 744.556_003_437_039_7), (2, 743.862_856_256_479_7)] {
+        let x = f64::from_bits(bits);
+        let k0 = x.bessel_k0();
+        assert!((k0 - expected).abs() < 1e-7);
+        assert_eq!(x.bessel_k1(), f64::INFINITY);
+        assert_eq!(F64(x).bessel_k0().0.to_bits(), k0.to_bits());
+        assert_eq!(F64(x).bessel_k1().0, f64::INFINITY);
+    }
+}
+
+#[test]
+fn modified_bessel_tails_round_at_the_output_boundary() {
+    // DLMF 10.32.9, evaluated in least-subnormal units using exp(-x)
+    // as a common scale outside the integral. Both orders are checked.
+    for (x, expected) in [
+        (99.5_f32, [5, 6]),
+        (100.5, [2, 2]),
+        (101.875, [1, 1]),
+        (101.89, [0, 0]),
+        (f32::MAX, [0, 0]),
+    ] {
+        assert_eq!([x.bessel_k0().to_bits(), x.bessel_k1().to_bits()], expected);
+        let wrapped = eunomia::F32(x);
+        assert_eq!(
+            [
+                wrapped.bessel_k0().0.to_bits(),
+                wrapped.bessel_k1().0.to_bits()
+            ],
+            expected
+        );
+    }
+    for (x, expected) in [
+        (740.0_f64, [4, 4]),
+        (742.0, [1, 1]),
+        (742.054, [1, 1]),
+        (742.055, [0, 0]),
+        (f64::MAX, [0, 0]),
+    ] {
+        assert_eq!([x.bessel_k0().to_bits(), x.bessel_k1().to_bits()], expected);
+        assert_eq!(
+            [
+                F64(x).bessel_k0().0.to_bits(),
+                F64(x).bessel_k1().0.to_bits()
+            ],
+            expected
+        );
+    }
+}
