@@ -14,6 +14,7 @@ mod float;
 #[cfg(feature = "numpy")]
 mod numpy_element;
 mod ops;
+mod quotient;
 mod reduce;
 
 /// A complex number `re + im·i`.
