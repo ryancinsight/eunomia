@@ -100,11 +100,13 @@ impl<'a, T: Packable4> Packed4Cow<'a, T> {
         }
     }
 
-    /// Sets an element at the given logical index, upgrading to owned if currently borrowed.
+    /// Sets an element in bounds, upgrading to owned if currently borrowed.
+    /// An index outside the logical length leaves the view unchanged.
     #[inline]
     pub fn set(&mut self, index: usize, val: T) {
-        let vec = self.to_mut();
-        vec.set(index, val);
+        if index < self.len() {
+            self.to_mut().set(index, val);
+        }
     }
 
     /// Attempts to create a zero-copy sub-slice of the packed Clone-on-Write container.

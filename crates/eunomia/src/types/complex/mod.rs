@@ -24,9 +24,13 @@ mod reduce;
 /// defined field-wise (`Add`/`Sub`/`Neg`) and by the complex product/quotient
 /// (`Mul`/`Div`), generic over the component scalar `T`. The complex-by-complex
 /// operators accept `'static` components and select range-safe kernels for the
-/// shipped types. Other component types use their own scalar operators.
-/// Signed integer quotients truncate each component toward zero. Primitive
-/// signed components panic on a zero divisor or an unrepresentable quotient.
+/// supported primitives and Eunomia storage types. Other component types use
+/// their own scalar operators.
+/// Primitive signed products widen intermediates and apply the primitive
+/// overflow-checking policy if a final component is out of range.
+/// Quotients for the unsigned primitives and signed primitives through
+/// `i64` (including `isize`) truncate toward zero. They panic on zero divisors
+/// and out-of-range components, including negative unsigned results.
 /// The signed wrapping components yield zero on a zero divisor and wrap each
 /// out-of-range quotient component.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

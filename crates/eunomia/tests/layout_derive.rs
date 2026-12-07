@@ -70,3 +70,19 @@ fn derives_accept_an_explicit_dependency_path() {
         &12_u32.to_ne_bytes()
     );
 }
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct Packet {
+    bytes: [u8; Self::COUNT],
+}
+
+impl Packet {
+    const COUNT: usize = 3;
+}
+
+#[test]
+fn pod_accepts_field_types_that_reference_self() {
+    assert_eq!(bytes_of(&Packet::zeroed()), &[0, 0, 0]);
+    assert_eq!(bytes_of(&Packet { bytes: [1, 2, 3] }), &[1, 2, 3]);
+}

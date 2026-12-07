@@ -22,23 +22,17 @@ pub trait AbsoluteTolerance: Copy {
     const ZERO: Self;
 }
 
-impl AbsoluteTolerance for f32 {
-    const ZERO: Self = 0.0;
+impl<T: crate::RealElement> AbsoluteTolerance for T {
+    const ZERO: Self = <T as crate::NumericElement>::ZERO;
 }
 
-impl AbsoluteTolerance for f64 {
-    const ZERO: Self = 0.0;
+impl AbsoluteTolerance for i128 {
+    const ZERO: Self = 0;
 }
 
-macro_rules! integer_absolute_tolerance {
-    ($($ty:ty),+ $(,)?) => {$(
-        impl AbsoluteTolerance for $ty {
-            const ZERO: Self = 0;
-        }
-    )+};
+impl AbsoluteTolerance for u128 {
+    const ZERO: Self = 0;
 }
-
-integer_absolute_tolerance!(i8, i16, i32, i64, i128, isize, u8, u16, u32, u64, u128, usize);
 
 /// Types that can be compared with a blended absolute/relative tolerance.
 ///
@@ -223,7 +217,7 @@ impl<T: RelativeEq> RelativeEq for crate::Complex<T> {
 #[doc(hidden)]
 #[cold]
 #[inline(never)]
-pub fn __relative_eq_panic<T: fmt::Debug, E: fmt::Debug>(
+pub fn __relative_eq_panic<T: fmt::Debug + ?Sized, E: fmt::Debug>(
     left: &T,
     right: &T,
     epsilon: E,

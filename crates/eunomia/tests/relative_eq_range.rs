@@ -40,3 +40,53 @@ fn aggregate_cannot_hide_failing_component() {
     assert!(!a.relative_eq(&b, 0.0, 1.5));
     assert!(!a[..].relative_eq(&b[..], 0.0, 1.5));
 }
+
+#[test]
+fn approximate_assertions_accept_direct_slice_operands() {
+    let left = [1.0_f64, 2.0];
+    let right = [3.0_f64, 1.0, 2.0];
+    eunomia::assert_relative_eq!(left[..], right[1..]);
+    eunomia::assert_abs_diff_eq!(left[..], right[1..]);
+}
+
+#[test]
+#[should_panic(expected = "left: [1.0]\n right: [2.0]\n epsilon: 0.25\n max_relative: 0.0")]
+fn slice_mismatch_reports_values_and_tolerances() {
+    let left = [1.0_f64];
+    let right = [2.0_f64];
+    eunomia::assert_abs_diff_eq!(left[..], right[..], epsilon = 0.25);
+}
+
+#[test]
+fn absolute_comparisons_accept_eunomia_tolerance_types() {
+    use eunomia::{AbsoluteTolerance, F16};
+
+    #[derive(Debug)]
+    struct Reading(f64);
+
+    impl RelativeEq for Reading {
+        type Epsilon = F16;
+
+        fn default_epsilon() -> F16 {
+            F16::ONE
+        }
+
+        fn default_max_relative() -> F16 {
+            F16::ONE
+        }
+
+        fn relative_eq(&self, rhs: &Self, epsilon: F16, max_relative: F16) -> bool {
+            self.0.relative_eq(
+                &rhs.0,
+                f64::from(epsilon.to_f32()),
+                f64::from(max_relative.to_f32()),
+            )
+        }
+    }
+
+    let (left, right) = (Reading(10.0), Reading(11.0));
+    assert_eq!(<F16 as AbsoluteTolerance>::ZERO.to_bits(), 0);
+    eunomia::assert_abs_diff_eq!(left, right);
+    assert!(eunomia::abs_diff_eq!(left, right, epsilon = F16::ONE));
+    assert!(!eunomia::abs_diff_eq!(left, right, epsilon = F16::ZERO));
+}
