@@ -14,13 +14,20 @@ pub(super) fn powi<T: FloatElement + Neg<Output = T>>(base: Complex<T>, n: i32) 
         return Complex::<T>::ONE / positive_power(base, exponent, |left, right| left * right);
     }
     let mut range_loss = false;
-    let result = positive_power(base, exponent, |left, right| {
-        let product = left * right;
-        range_loss |= !product.is_finite()
-            || (T::INFINITY.is_finite()
-                && (product.re.abs() == T::MAX_VALUE || product.im.abs() == T::MAX_VALUE));
-        product
-    });
+    // A final overflow can be legitimate. Replay only when the rounded
+    // product leaves the format's range and is used by another multiply.
+    let (result, _) = positive_power(
+        (base, false),
+        exponent,
+        |(left, left_loss), (right, right_loss)| {
+            range_loss |= left_loss || right_loss;
+            let product = left * right;
+            let product_loss = !product.is_finite()
+                || (T::INFINITY.is_finite()
+                    && (product.re.abs() == T::MAX_VALUE || product.im.abs() == T::MAX_VALUE));
+            (product, product_loss)
+        },
+    );
     if range_loss && base.is_finite() {
         carried_power(base, exponent)
     } else {

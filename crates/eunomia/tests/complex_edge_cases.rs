@@ -544,17 +544,21 @@ fn positive_complex_powers_keep_finite_components_when_another_overflows() {
     assert_eq!(imaginary.powi(3), Complex::new(0.0, f64::NEG_INFINITY));
     assert_eq!(axis.powi(i32::MAX), Complex::new(f64::INFINITY, 0.0));
 
-    let widely_separated = Complex::new(2.0_f64.powi(510), f64::from_bits(1));
+    let widely_separated = Complex::new(2.0_f64.powi(530), f64::from_bits(1));
     assert_eq!(
         widely_separated.powi(3),
-        Complex::new(f64::INFINITY, 3.0 * 2.0_f64.powi(-54))
+        Complex::new(f64::INFINITY, 3.0 * 2.0_f64.powi(-14))
     );
     assert_eq!(
         widely_separated.powi(4),
-        Complex::new(f64::INFINITY, 2.0_f64.powi(458))
+        Complex::new(f64::INFINITY, 2.0_f64.powi(518))
     );
     let mixed = Complex::new(2.0_f32.powi(80), 2.0_f32.powi(-30));
     assert_eq!(mixed.powi(2), Complex::new(f32::INFINITY, 2.0_f32.powi(51)));
+    let capped = Complex::new(Bf4::from_f32(2.0), Bf4::from_f32(3.0));
+    let fourth = capped.powi(4);
+    assert_eq!(fourth.re.to_f32(), -3.0);
+    assert_eq!(fourth.im.to_f32(), -3.0);
 }
 
 #[test]
