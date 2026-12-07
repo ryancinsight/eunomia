@@ -5,6 +5,11 @@
 - Class: [major] [arch]
 - Driver: `ATLAS-EUNOMIA-NAN-CONTRACT-2026-08-21`
 
+Revision 2026-12-02: PR #231 narrowed the deterministic zero sign from
+all real floating-point implementations to the eight wrappers. Primitive
+f32 and f64 retain their native `min` and `max`, which permit either
+zero sign when the operands compare equal.
+
 ## Context
 
 `NumericElement::min_scalar` and `max_scalar` are consumed by generic
@@ -33,8 +38,9 @@ The default implementation checks the NaN predicate and sign bit in the
 element's native representation, then uses `PartialOrd` for ordinary values.
 All eight real wrappers use this default in their native precision. Primitive
 `f32` and `f64` use Rust’s native `min` and `max`, which may return either
-zero for a mixed-sign zero pair. They share the NaN rules in the table. `Complex<T>` keeps its explicit lexicographic
-implementation and is not a real scalar.
+zero for a mixed-sign zero pair. They share the NaN rules in the table.
+Complex extrema select the original operand lexicographically and retain
+its left operand's encoding on equal component pairs.
 
 `RealField::clamp` composes the scalar’s min and max operations. A NaN input
 reduces to the lower bound, and a NaN bound is ignored.
@@ -46,6 +52,9 @@ reduces to the lower bound, and a NaN bound is ignored.
   rather than the available numeric value.
 - Define min/max directly with `PartialOrd`: rejected because one NaN is
   unordered and because `max(-0, +0)` needs an explicit tie rule.
+- Require the wrapper's signed-zero tie rule for primitive f32 and f64:
+  rejected to preserve their native instruction path. Rust's `min`
+  and `max` permit either zero sign for equal mixed-sign zeros.
 - Add per-wrapper overrides: rejected because it duplicates the same law and
   allows a new scalar implementation to drift from the provider contract.
 - Widen wrappers to `f32` for comparison: rejected because the operation must

@@ -5,7 +5,23 @@
 //! the single sealing point for the whole crate.
 
 pub(crate) mod private {
-    pub trait Sealed {}
+    pub trait Sealed: Sized {
+        fn to_signed_integer(self) -> Option<i128> {
+            None
+        }
+
+        fn from_signed_integer(_value: i128) -> Option<Self> {
+            None
+        }
+    }
+
+    pub trait ComplexComponent: Sized {
+        fn component_fmadd<const SUBTRACT: bool>(
+            left: [Self; 2],
+            right: [Self; 2],
+            addend: Self,
+        ) -> Self;
+    }
 }
 
 mod count;

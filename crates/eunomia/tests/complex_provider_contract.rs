@@ -7,12 +7,52 @@ use eunomia::{
 };
 
 #[test]
+fn complex_extrema_preserve_the_left_encoding_on_zero_ties() {
+    for (negative, positive) in [
+        (Complex64::new(-0.0, 1.0), Complex64::new(0.0, 1.0)),
+        (Complex64::new(1.0, -0.0), Complex64::new(1.0, 0.0)),
+    ] {
+        for (left, right) in [(negative, positive), (positive, negative)] {
+            for selected in [left.min_scalar(right), left.max_scalar(right)] {
+                assert_eq!(
+                    [selected.re.to_bits(), selected.im.to_bits()],
+                    [left.re.to_bits(), left.im.to_bits()]
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn complex_layout_round_trips_through_plain_arrays() {
     let single = Complex32::new(1.25, -2.5);
     let double = Complex64::new(-3.5, 7.25);
 
     assert_eq!(bytemuck::cast::<Complex32, [f32; 2]>(single), [1.25, -2.5]);
     assert_eq!(bytemuck::cast::<Complex64, [f64; 2]>(double), [-3.5, 7.25]);
+}
+
+fn assert_complex_integer_powers<T: FloatElement + Neg<Output = T>>() {
+    let i = Complex::<T>::i();
+    assert_eq!(i.powi(i32::MIN), Complex::ONE);
+    assert_eq!(i.powi(i32::MAX), -i);
+    assert_eq!(i.powi(-1), -i);
+    assert_eq!(i.powi(0), Complex::ONE);
+    assert_eq!(i.powi(1), i);
+}
+
+#[test]
+fn complex_integer_power_covers_every_float_component() {
+    assert_complex_integer_powers::<f32>();
+    assert_complex_integer_powers::<f64>();
+    assert_complex_integer_powers::<F32>();
+    assert_complex_integer_powers::<F64>();
+    assert_complex_integer_powers::<F16>();
+    assert_complex_integer_powers::<Bf16>();
+    assert_complex_integer_powers::<F8>();
+    assert_complex_integer_powers::<Bf8>();
+    assert_complex_integer_powers::<F4>();
+    assert_complex_integer_powers::<Bf4>();
 }
 
 #[test]
@@ -69,6 +109,163 @@ fn native_and_generic_identities_are_equivalent() {
     let value = Complex64::new(4.0, -3.0);
     assert_eq!(value + Complex64::ZERO, value);
     assert_eq!(value * Complex64::ONE, value);
+}
+
+#[test]
+fn complex_scalar_fmadd_preserves_representable_float_cancellation() {
+    let d32 = 2.0_f32.powi(-13);
+    let scalar32 = <Complex32 as NumericElement>::scalar_fmadd(
+        Complex32::new(1.0 + d32, 0.0),
+        Complex32::new(1.0 - d32, 0.0),
+        Complex32::new(-1.0, 0.0),
+    );
+    assert_eq!(scalar32, Complex32::new(-2.0_f32.powi(-26), 0.0));
+
+    let mixed32 = <Complex32 as NumericElement>::scalar_fmadd(
+        Complex32::new(1.0 + d32, 1.0),
+        Complex32::new(1.0 - d32, 1.0),
+        Complex32::ZERO,
+    );
+    assert_eq!(mixed32, Complex32::new(-2.0_f32.powi(-26), 2.0));
+    let transposed_mixed32 = <Complex32 as NumericElement>::scalar_fmadd(
+        Complex32::new(1.0, 1.0 + d32),
+        Complex32::new(1.0, 1.0 - d32),
+        Complex32::ZERO,
+    );
+    assert_eq!(transposed_mixed32, Complex32::new(2.0_f32.powi(-26), 2.0));
+
+    let d64 = 2.0_f64.powi(-27);
+    let scalar64 = <Complex64 as NumericElement>::scalar_fmadd(
+        Complex64::new(1.0 + d64, 0.0),
+        Complex64::new(1.0 - d64, 0.0),
+        Complex64::new(-1.0, 0.0),
+    );
+    assert_eq!(scalar64, Complex64::new(-2.0_f64.powi(-54), 0.0));
+
+    let mixed64 = <Complex64 as NumericElement>::scalar_fmadd(
+        Complex64::new(1.0 + d64, 1.0),
+        Complex64::new(1.0 - d64, 1.0),
+        Complex64::ZERO,
+    );
+    assert_eq!(mixed64, Complex64::new(-2.0_f64.powi(-54), 2.0));
+    let transposed_mixed64 = <Complex64 as NumericElement>::scalar_fmadd(
+        Complex64::new(1.0, 1.0 + d64),
+        Complex64::new(1.0, 1.0 - d64),
+        Complex64::ZERO,
+    );
+    assert_eq!(transposed_mixed64, Complex64::new(2.0_f64.powi(-54), 2.0));
+}
+
+#[test]
+fn complex_scalar_fmadd_avoids_intermediate_component_overflow() {
+    let result32 = <Complex32 as NumericElement>::scalar_fmadd(
+        Complex32::new(f32::MAX, f32::MAX),
+        Complex32::new(2.0, 2.0),
+        Complex32::ZERO,
+    );
+    assert_eq!(result32.re, 0.0);
+    assert_eq!(result32.im, f32::INFINITY);
+
+    let result64 = <Complex64 as NumericElement>::scalar_fmadd(
+        Complex64::new(f64::MAX, f64::MAX),
+        Complex64::new(2.0, 2.0),
+        Complex64::ZERO,
+    );
+    assert_eq!(result64.re, 0.0);
+    assert_eq!(result64.im, f64::INFINITY);
+}
+
+#[test]
+fn complex_scalar_fmadd_keeps_ordinary_and_special_component_behavior() {
+    let ordinary = <Complex64 as NumericElement>::scalar_fmadd(
+        Complex64::new(2.0, 3.0),
+        Complex64::new(4.0, 5.0),
+        Complex64::new(6.0, 7.0),
+    );
+    assert_eq!(ordinary, Complex64::new(-1.0, 29.0));
+
+    let signed_zero = <Complex64 as NumericElement>::scalar_fmadd(
+        Complex64::new(0.0, 0.0),
+        Complex64::new(-1.0, -1.0),
+        Complex64::new(-0.0, -0.0),
+    );
+    // Subtracting the second real product flips its zero sign.
+    assert_eq!(signed_zero.re.to_bits(), 0.0_f64.to_bits());
+    assert_eq!(signed_zero.im.to_bits(), (-0.0_f64).to_bits());
+
+    let nan = <Complex64 as NumericElement>::scalar_fmadd(
+        Complex64::new(f64::NAN, 1.0),
+        Complex64::new(1.0, 0.0),
+        Complex64::ZERO,
+    );
+    assert!(nan.re.is_nan());
+    assert!(nan.im.is_nan());
+
+    let infinity = <Complex64 as NumericElement>::scalar_fmadd(
+        Complex64::new(f64::INFINITY, 0.0),
+        Complex64::new(0.0, 1.0),
+        Complex64::ZERO,
+    );
+    assert!(infinity.re.is_nan());
+    assert_eq!(infinity.im, f64::INFINITY);
+}
+
+fn wrapping_complex_fmadd_reference<T>(a: Complex<T>, b: Complex<T>, c: Complex<T>) -> Complex<T>
+where
+    T: RealElement + Neg<Output = T>,
+{
+    let negative_imaginary = T::ZERO.wrapping_sub(a.im);
+    Complex::new(
+        a.re.wrapping_mul(b.re)
+            .wrapping_add(negative_imaginary.wrapping_mul(b.im).wrapping_add(c.re)),
+        a.re.wrapping_mul(b.im)
+            .wrapping_add(a.im.wrapping_mul(b.re).wrapping_add(c.im)),
+    )
+}
+
+macro_rules! assert_wrapping_complex_fmadd {
+    (
+        $component:ty,
+        $a_re:expr, $a_im:expr,
+        $b_re:expr, $b_im:expr,
+        $c_re:expr, $c_im:expr
+    ) => {{
+        let a = Complex::<$component>::new($a_re, $a_im);
+        let b = Complex::<$component>::new($b_re, $b_im);
+        let c = Complex::<$component>::new($c_re, $c_im);
+        let expected = wrapping_complex_fmadd_reference(a, b, c);
+        let actual = <Complex<$component> as NumericElement>::scalar_fmadd(a, b, c);
+        assert_eq!(actual, expected);
+    }};
+}
+
+#[test]
+fn complex_scalar_fmadd_wraps_primitive_and_wrapper_integer_components() {
+    assert_wrapping_complex_fmadd!(i8, 100, i8::MIN, 2, -1, 3, 5);
+    assert_wrapping_complex_fmadd!(i16, 10_000, i16::MIN, 4, -1, 7, -9);
+    assert_wrapping_complex_fmadd!(i32, 1_000_000_000, i32::MIN, 3, -1, 11, -13);
+    assert_wrapping_complex_fmadd!(i64, i64::MAX, i64::MIN, 3, -1, 11, -13);
+    assert_wrapping_complex_fmadd!(isize, isize::MAX, isize::MIN, 3, -1, 11, -13);
+
+    assert_wrapping_complex_fmadd!(I8, I8(100), I8(i8::MIN), I8(2), I8(-1), I8(3), I8(5));
+    assert_wrapping_complex_fmadd!(
+        I16,
+        I16(10_000),
+        I16(i16::MIN),
+        I16(4),
+        I16(-1),
+        I16(7),
+        I16(-9)
+    );
+    assert_wrapping_complex_fmadd!(
+        I32,
+        I32(1_000_000_000),
+        I32(i32::MIN),
+        I32(3),
+        I32(-1),
+        I32(11),
+        I32(-13)
+    );
 }
 
 /// Cells of the identity grid for which a `Max` fold seeded with

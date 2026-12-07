@@ -88,3 +88,49 @@ fn scalar_contract_preserves_precision_and_special_values() {
     assert!(!relative_eq!(f64::NAN, f64::NAN));
     assert!(relative_eq!(0.0_f32, -0.0_f32));
 }
+
+#[test]
+fn absolute_macros_accept_custom_typed_tolerances() {
+    use crate::{AbsoluteTolerance, RelativeEq};
+
+    #[derive(Debug)]
+    struct Tick(u32);
+
+    #[derive(Clone, Copy, Debug)]
+    struct Ticks(u32);
+
+    impl AbsoluteTolerance for Ticks {
+        const ZERO: Self = Self(0);
+    }
+
+    impl RelativeEq for Tick {
+        type Epsilon = Ticks;
+
+        fn default_epsilon() -> Ticks {
+            Ticks(1)
+        }
+
+        fn default_max_relative() -> Ticks {
+            Ticks(10)
+        }
+
+        fn relative_eq(&self, other: &Self, epsilon: Ticks, max_relative: Ticks) -> bool {
+            let difference = self.0.abs_diff(other.0);
+            difference <= epsilon.0 || difference <= max_relative.0
+        }
+    }
+
+    assert!(relative_eq!(Tick(10), Tick(12)));
+    assert!(!abs_diff_eq!(Tick(10), Tick(12)));
+    assert!(abs_diff_eq!(Tick(10), Tick(11), epsilon = Ticks(1)));
+    assert_abs_diff_eq!(Tick(10), Tick(11));
+    assert_abs_diff_eq!(Tick(10), Tick(12), epsilon = Ticks(2));
+
+    let calls = core::cell::Cell::new(0);
+    let tick = || {
+        calls.set(calls.get() + 1);
+        Tick(3)
+    };
+    assert!(abs_diff_eq!(tick(), tick()));
+    assert_eq!(calls.get(), 2);
+}

@@ -54,14 +54,21 @@ pub fn bytes_of_mut<T: Pod>(value: &mut T) -> &mut [u8] {
 /// `size_of::<A>()` bytes as `B`, or the reason it cannot be done.
 #[inline]
 fn cast_len<A, B>(src_len: usize) -> Result<usize, PodCastError> {
+    let source_size = size_of::<A>();
     let target_size = size_of::<B>();
-    if target_size == 0 {
-        // A slice of ZSTs carries no bytes; the only sound target length is 0.
-        return Ok(0);
+    if source_size == target_size {
+        return Ok(src_len);
     }
-    let src_bytes = size_of::<A>()
+    let src_bytes = source_size
         .checked_mul(src_len)
         .ok_or(PodCastError::SizeMismatch)?;
+    if target_size == 0 {
+        return if src_bytes == 0 {
+            Ok(0)
+        } else {
+            Err(PodCastError::SizeMismatch)
+        };
+    }
     if !src_bytes.is_multiple_of(target_size) {
         return Err(PodCastError::SizeMismatch);
     }
@@ -69,6 +76,9 @@ fn cast_len<A, B>(src_len: usize) -> Result<usize, PodCastError> {
 }
 
 /// Reinterpret a slice of one [`Pod`] type as a slice of another, fallibly.
+///
+/// Equal element sizes preserve the element count, including two zero-sized
+/// types. A zero-sized destination cannot represent a nonempty byte payload.
 ///
 /// # Errors
 /// [`PodCastError::SizeMismatch`] if the source byte length is not a multiple of

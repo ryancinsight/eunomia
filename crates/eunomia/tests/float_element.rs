@@ -231,3 +231,37 @@ fn reduced_precision_rounds_to_the_native_grid() {
     );
     assert_ne!(f16, bf16, "F16 and Bf16 quantize 0.1 to distinct values");
 }
+
+fn check_nth_root_infinity_domain<T: FloatElement>() {
+    let infinity = T::from_f32(f32::INFINITY);
+    let negative_infinity = T::from_f32(f32::NEG_INFINITY);
+    let negative_zero = T::from_f32(-0.0);
+
+    for even in [2, 4, u32::MAX - 1] {
+        assert!(negative_infinity.nth_root(even).is_nan());
+        assert!(T::from_f32(-4.0).nth_root(even).is_nan());
+        assert_eq!(infinity.nth_root(even), infinity);
+        assert_eq!(negative_zero.nth_root(even).to_f64().to_bits(), 0);
+    }
+    for odd in [1, 3, u32::MAX] {
+        assert_eq!(negative_infinity.nth_root(odd), negative_infinity);
+        assert_eq!(infinity.nth_root(odd), infinity);
+        assert_eq!(
+            negative_zero.nth_root(odd).to_f64().to_bits(),
+            (-0.0_f64).to_bits()
+        );
+    }
+    assert!(negative_infinity.nth_root(0).is_nan());
+    assert!(infinity.nth_root(0).is_nan());
+}
+
+#[test]
+fn nth_root_applies_real_domain_to_infinity_across_formats() {
+    check_nth_root_infinity_domain::<f32>();
+    check_nth_root_infinity_domain::<f64>();
+    check_nth_root_infinity_domain::<F32>();
+    check_nth_root_infinity_domain::<F64>();
+    check_nth_root_infinity_domain::<F16>();
+    check_nth_root_infinity_domain::<Bf16>();
+    check_nth_root_infinity_domain::<eunomia::Bf8>();
+}

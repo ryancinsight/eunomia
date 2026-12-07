@@ -145,10 +145,134 @@ fn bessel_k0_single_precision_agrees_with_double_precision_program() {
     }
 }
 
+/// `k1` against the published table (DLMF 10.32 values, independently
+/// recomputed at 30-digit precision). Small branch asserts absolute error;
+/// large branch asserts relative error. Bounds restate the A&S 9.8.7/9.8.8
+/// quoted errors with rounding headroom, never fit to an observed failure.
+#[test]
+fn bessel_k1_matches_reference_values() {
+    for &(x, expected) in &[
+        (0.1_f64, 9.853_844_780_870_606_f64),
+        (0.5, 1.656_441_120_003_301),
+        (1.0, 0.601_907_230_197_235),
+        (2.0, 0.139_865_881_816_522),
+    ] {
+        let error = (RealField::bessel_k1(x) - expected).abs();
+        assert!(error < 1e-6, "K1({x}) absolute error {error}");
+        assert_eq!(
+            RealField::bessel_k1(F64(x)).0,
+            RealField::bessel_k1(x),
+            "F64 k1({x}) matches f64"
+        );
+    }
+    for &(x, expected) in &[
+        (3.0_f64, 0.040_156_431_128_194_f64),
+        (5.0, 0.004_044_613_445_452),
+        (10.0, 1.864_877_345_382_559e-5),
+    ] {
+        let value: f64 = RealField::bessel_k1(x);
+        let error = ((value - expected) / expected).abs();
+        assert!(error < 2e-7, "K1({x}) relative error {error}");
+    }
+}
+
+/// `K₁` diverges at the origin and is undefined for `x ≤ 0`: non-positive
+/// and non-finite arguments return `NaN`.
+#[test]
+fn bessel_k1_rejects_non_positive_arguments() {
+    for &x in &[0.0f64, -1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        assert!(RealField::bessel_k1(x).is_nan(), "K1({x}) must be NaN");
+    }
+    for &x in &[0.0f32, -1.0, f32::NAN, f32::INFINITY] {
+        assert!(RealField::bessel_k1(x).is_nan(), "f32 K1({x}) must be NaN");
+    }
+}
+
+/// `f32` evaluates the same A&S program in `f32` precision; the bound
+/// follows the `k0` derivation (algorithm term plus accumulated rounding).
+#[test]
+fn bessel_k1_single_precision_agrees_with_double_precision_program() {
+    for &(x, expected) in &[
+        (0.5f32, 1.656_441_1_f32),
+        (1.0, 0.601_907_2),
+        (2.0, 0.139_865_88),
+    ] {
+        let error = (RealField::bessel_k1(x) - expected).abs();
+        assert!(error < 1e-5, "f32 K1({x}) absolute error {error}");
+    }
+    for &x in &[3.0f32, 5.0, 10.0] {
+        let single: f32 = RealField::bessel_k1(x);
+        let double: f64 = RealField::bessel_k1(f64::from(x));
+        let error = ((f64::from(single) - double) / double).abs();
+        assert!(error < 2e-6, "f32 K1({x}) relative disagreement {error}");
+    }
+}
+
 /// Reference evaluator for the `f32`-agreement test: the `f64` core itself,
 /// verified exact against the table in `bessel_k0_matches_reference_values`.
 /// Routing through the implementation under test as the oracle would be
 /// circular were it not pinned to the table first — it is, above.
 fn libm_f64_k0_reference(x: f64) -> f64 {
     RealField::bessel_k0(x)
+}
+
+#[test]
+fn modified_bessel_at_the_first_two_positive_subnormals() {
+    // Leading terms of the small-x series. At these inputs the omitted
+    // K0 term is negligible, and K1's 1/x overflows in the destination.
+    for (bits, expected) in [(1, 103.394_86_f32), (2, 102.701_71)] {
+        let x = f32::from_bits(bits);
+        let k0 = x.bessel_k0();
+        assert!((k0 - expected).abs() < 2e-5);
+        assert_eq!(x.bessel_k1(), f32::INFINITY);
+        assert_eq!(eunomia::F32(x).bessel_k0().0.to_bits(), k0.to_bits());
+        assert_eq!(eunomia::F32(x).bessel_k1().0, f32::INFINITY);
+    }
+    for (bits, expected) in [(1, 744.556_003_437_039_7), (2, 743.862_856_256_479_7)] {
+        let x = f64::from_bits(bits);
+        let k0 = x.bessel_k0();
+        assert!((k0 - expected).abs() < 1e-7);
+        assert_eq!(x.bessel_k1(), f64::INFINITY);
+        assert_eq!(F64(x).bessel_k0().0.to_bits(), k0.to_bits());
+        assert_eq!(F64(x).bessel_k1().0, f64::INFINITY);
+    }
+}
+
+#[test]
+fn modified_bessel_tails_round_at_the_output_boundary() {
+    // DLMF 10.32.9, evaluated in least-subnormal units using exp(-x)
+    // as a common scale outside the integral. Both orders are checked.
+    for (x, expected) in [
+        (99.5_f32, [5, 6]),
+        (100.5, [2, 2]),
+        (101.875, [1, 1]),
+        (101.89, [0, 0]),
+        (f32::MAX, [0, 0]),
+    ] {
+        assert_eq!([x.bessel_k0().to_bits(), x.bessel_k1().to_bits()], expected);
+        let wrapped = eunomia::F32(x);
+        assert_eq!(
+            [
+                wrapped.bessel_k0().0.to_bits(),
+                wrapped.bessel_k1().0.to_bits()
+            ],
+            expected
+        );
+    }
+    for (x, expected) in [
+        (740.0_f64, [4, 4]),
+        (742.0, [1, 1]),
+        (742.054, [1, 1]),
+        (742.055, [0, 0]),
+        (f64::MAX, [0, 0]),
+    ] {
+        assert_eq!([x.bessel_k0().to_bits(), x.bessel_k1().to_bits()], expected);
+        assert_eq!(
+            [
+                F64(x).bessel_k0().0.to_bits(),
+                F64(x).bessel_k1().0.to_bits()
+            ],
+            expected
+        );
+    }
 }

@@ -10,7 +10,7 @@ use core::ops::Neg;
 /// Bounded on [`FloatElement`], which supplies the real transcendentals
 /// (`exp`/`ln`/`sin`/`cos`/`atan2`/…) and the `NumericElement` arithmetic,
 /// constants, `sqrt`, and `abs`. Every operation evaluates in `T`'s native
-/// precision (no widen-narrow).
+/// precision, with a widened fallback for scaled sine and cosine.
 impl<T: FloatElement + Neg<Output = T>> Complex<T> {
     /// The imaginary unit `i` (`0 + 1i`).
     #[inline]
@@ -121,6 +121,9 @@ impl<T: FloatElement + Neg<Output = T>> Complex<T> {
     /// `self` raised to a real power via `z^n = r^n·e^{i·n·θ}`.
     #[inline]
     pub fn powf(self, n: T) -> Self {
+        if let Some(power) = self.axis_power(n) {
+            return power;
+        }
         let r_n = self.norm().powf(n);
         let n_theta = self.arg() * n;
         Self {
@@ -129,12 +132,39 @@ impl<T: FloatElement + Neg<Output = T>> Complex<T> {
         }
     }
 
-    /// `self` raised to an integer power by **exact** exponentiation-by-squaring.
+    /// A finite nonzero axis has an exact quarter-turn phase. Reduce integral
+    /// exponents in binary64 (which holds every component exactly), including
+    /// integers beyond the range of the signed machine integer types.
+    #[inline]
+    fn axis_power(self, n: T) -> Option<Self> {
+        let zero = T::ZERO;
+        let (component, quarter_turn) = if self.im == zero && self.re != zero {
+            (self.re, if self.re < zero { 2 } else { 0 })
+        } else if self.re == zero && self.im != zero {
+            (self.im, if self.im < zero { 3 } else { 1 })
+        } else {
+            return None;
+        };
+        let exponent = n.to_f64();
+        if !component.is_finite() || !exponent.is_finite() || exponent.trunc() != exponent {
+            return None;
+        }
+        let remainder = (exponent % 4.0) as i32;
+        let magnitude = component.abs().powf(n);
+        Some(match (quarter_turn * remainder).rem_euclid(4) {
+            0 => Self::new(magnitude, zero),
+            1 => Self::new(zero, magnitude),
+            2 => Self::new(-magnitude, zero),
+            _ => Self::new(zero, -magnitude),
+        })
+    }
+
+    /// Raises `self` to an integer power by exponentiation by squaring.
     ///
-    /// Uses only complex multiplication (and one reciprocal for negative `n`),
-    /// so — unlike [`powf`](Self::powf) — it incurs no `ln`/`exp`/trig round-trip
-    /// and is exact up to the floating-point error of the multiplies. `powi(0)`
-    /// is `1 + 0i`.
+    /// For a nonzero exponent, this uses at most `2·floor(log2(|n|)) + 1`
+    /// complex products, each evaluated in the component precision. A negative
+    /// exponent takes the reciprocal after forming the positive power. A zero
+    /// exponent yields `1 + 0i`.
     #[inline]
     pub fn powi(self, n: i32) -> Self {
         let one = Self {
@@ -166,18 +196,45 @@ impl<T: FloatElement + Neg<Output = T>> Complex<T> {
     /// Complex sine.
     #[inline]
     pub fn sin(self) -> Self {
-        Self {
-            re: self.re.sin() * self.im.cosh(),
-            im: self.re.cos() * self.im.sinh(),
-        }
+        self.trig(false)
     }
 
     /// Complex cosine.
     #[inline]
     pub fn cos(self) -> Self {
-        Self {
-            re: self.re.cos() * self.im.cosh(),
-            im: -(self.re.sin() * self.im.sinh()),
+        self.trig(true)
+    }
+
+    #[inline]
+    fn trig(self, cosine: bool) -> Self {
+        let ch = self.im.cosh();
+        let sh = self.im.sinh();
+        let capped = T::INFINITY.is_finite() && ch == T::MAX_VALUE;
+        if (!ch.is_finite() || !sh.is_finite() || capped)
+            && self.re.is_finite()
+            && self.im.is_finite()
+        {
+            let (sin, cos) = libm::sincos(self.re.to_f64());
+            let (real, imaginary) = if cosine { (cos, -sin) } else { (sin, cos) };
+            let y = self.im.to_f64();
+            let imaginary = if y.is_sign_negative() {
+                -imaginary
+            } else {
+                imaginary
+            };
+            let y = y.abs();
+            let correction = libm::exp(-2.0 * y);
+            return Self::new(
+                T::from_f64(scaled_exp_half(real, y, 1.0 + correction)),
+                T::from_f64(scaled_exp_half(imaginary, y, 1.0 - correction)),
+            );
+        }
+        let sin = self.re.sin();
+        let cos = self.re.cos();
+        if cosine {
+            Self::new(cos * ch, -(sin * sh))
+        } else {
+            Self::new(sin * ch, cos * sh)
         }
     }
 
@@ -207,6 +264,21 @@ impl<T: FloatElement + Neg<Output = T>> Complex<T> {
     }
 }
 
+/// Multiply a trigonometric factor by exp(y)/2 and the sinh/cosh correction.
+fn scaled_exp_half(factor: f64, y: f64, correction: f64) -> f64 {
+    if factor == 0.0 {
+        return factor;
+    }
+    // Beyond this point even the smallest nonzero binary64 factor overflows.
+    if y > 1500.0 {
+        return f64::INFINITY.copysign(factor);
+    }
+    // y/4 is exact here. Apply the factor before the multiplications can
+    // overflow, and halve only after lifting a possible subnormal factor.
+    let quarter = libm::exp(y * 0.25);
+    ((factor * quarter * 0.5) * correction) * quarter * quarter * quarter
+}
+
 #[cfg(test)]
 mod tests {
     use super::Complex;
@@ -233,25 +305,17 @@ mod tests {
     }
 
     #[test]
-    fn powi_is_exact_repeated_multiplication() {
+    fn powi_matches_analytic_dyadic_powers() {
         let z = Complex::new(1.0_f64, 1.0);
-        // (1+i)^2 = 2i, (1+i)^4 = -4
+        // (1 + i)^2 = 2i, (1 + i)^4 = -4, (1 + i)^7 = 8 - 8i.
         assert_eq!(z.powi(2), Complex::new(0.0, 2.0));
         assert_eq!(z.powi(4), Complex::new(-4.0, 0.0));
-        // powi(0) = 1, powi(1) = self
-        assert_eq!(z.powi(0), Complex::new(1.0, 0.0));
+        assert_eq!(z.powi(7), Complex::new(8.0, -8.0));
+        assert_eq!(z.powi(0), Complex::ONE);
         assert_eq!(z.powi(1), z);
-        // matches naive repeated multiplication
-        let w = Complex::new(0.5_f64, -1.3);
-        let mut acc = Complex::new(1.0, 0.0);
-        for _ in 0..7 {
-            acc *= w;
-        }
-        let p = w.powi(7);
-        assert!((p.re - acc.re).abs() < 1e-12 && (p.im - acc.im).abs() < 1e-12);
-        // negative power is the reciprocal: z^-2 · z^2 = 1
-        let prod = w.powi(-3) * w.powi(3);
-        assert!((prod.re - 1.0).abs() < 1e-12 && prod.im.abs() < 1e-12);
+        assert_eq!(z.powi(-2), Complex::new(0.0, -0.5));
+        assert_eq!(z.powi(-3), Complex::new(-0.25, -0.25));
+        assert_eq!(z.powi(-3) * z.powi(3), Complex::ONE);
     }
 
     #[test]

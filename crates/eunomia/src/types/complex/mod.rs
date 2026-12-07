@@ -9,6 +9,7 @@
 //!
 //! Operators live in [`ops`]; the floating-point surface in [`float`].
 
+mod component_ops;
 mod consts;
 mod float;
 #[cfg(feature = "numpy")]
@@ -21,7 +22,13 @@ mod reduce;
 /// A minimal `#[repr(C)]` pair of real/imaginary components carrying the
 /// arithmetic and trait surface the numeric stack relies on. Arithmetic is
 /// defined field-wise (`Add`/`Sub`/`Neg`) and by the complex product/quotient
-/// (`Mul`/`Div`), generic over the component scalar `T`.
+/// (`Mul`/`Div`), generic over the component scalar `T`. The complex-by-complex
+/// operators accept `'static` components and select range-safe kernels for the
+/// shipped types. Other component types use their own scalar operators.
+/// Signed integer quotients truncate each component toward zero. Primitive
+/// signed components panic on a zero divisor or an unrepresentable quotient.
+/// The signed wrapping components yield zero on a zero divisor and wrap each
+/// out-of-range quotient component.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[repr(C)]

@@ -35,9 +35,21 @@ macro_rules! impl_numeric_element {
         $or:expr,
         $xor:expr,
         $count_ones:expr
-        $(, $sat_add:expr, $sat_mul:expr, $chk_add:expr, $chk_mul:expr, $wrap_add:expr, $wrap_sub:expr, $wrap_mul:expr, $chk_div:expr)?
+        $(, $signed:ty, $sat_add:expr, $sat_mul:expr, $chk_add:expr, $chk_mul:expr, $wrap_add:expr, $wrap_sub:expr, $wrap_mul:expr, $chk_div:expr)?
     ) => {
-        impl private::Sealed for $t {}
+        impl private::Sealed for $t {
+            $(
+                #[inline]
+                fn to_signed_integer(self) -> Option<i128> {
+                    Some(i128::from(self.0))
+                }
+
+                #[inline]
+                fn from_signed_integer(value: i128) -> Option<Self> {
+                    <$signed>::try_from(value).ok().map(Self)
+                }
+            )?
+        }
 
         impl NumericElement for $t {
             const ZERO: Self = $zero;
@@ -261,7 +273,7 @@ macro_rules! impl_numeric_for_byte_float {
             |x: $t| $t::from_f32(x.to_f32().abs()),
             |x: $t| $t::from_f32(x.to_f32().sqrt()),
             |x: $t| x.to_f32().is_finite(),
-            |x: $t| x.to_f32().is_nan(),
+            |x: $t| x.encoded_is_nan(),
             |x: $t, y: $t| $t(x.0 & y.0),
             |x: $t, y: $t| $t(x.0 | y.0),
             |x: $t, y: $t| $t(x.0 ^ y.0),
@@ -339,6 +351,7 @@ impl_numeric_element!(
     |x: I8, y: I8| I8(x.0 | y.0),
     |x: I8, y: I8| I8(x.0 ^ y.0),
     |x: I8| x.0.count_ones(),
+    i8,
     // Integer checked/saturating overrides — match primitive i8 semantics
     // instead of the trait float-default `Some(self OP self)` which silently
     // wraps on overflow in release / panics in debug.
@@ -376,6 +389,7 @@ impl_numeric_element!(
     |x: I16, y: I16| I16(x.0 | y.0),
     |x: I16, y: I16| I16(x.0 ^ y.0),
     |x: I16| x.0.count_ones(),
+    i16,
     // Integer checked/saturating overrides — match primitive i16 semantics
     // instead of the trait float-default `Some(self OP self)` which silently
     // wraps on overflow in release / panics in debug.
@@ -414,6 +428,7 @@ impl_numeric_element!(
     |x: I32, y: I32| I32(x.0 | y.0),
     |x: I32, y: I32| I32(x.0 ^ y.0),
     |x: I32| x.0.count_ones(),
+    i32,
     // Integer checked/saturating overrides — match primitive i32 semantics
     // instead of the trait float-default `Some(self OP self)` which silently
     // wraps on overflow in release / panics in debug.

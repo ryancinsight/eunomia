@@ -5,8 +5,40 @@
 //!
 //! Combined `epsilon`/`max_relative` checks use OR semantics matching `approx`:
 //! a value passes if it is within `epsilon` **or** within `max_relative * scale`.
+//! For finite floats, neither overflow nor a rounded boundary tie can turn
+//! an out-of-tolerance value into a pass.
 
 use core::fmt;
+
+mod finite;
+
+/// A tolerance that can disable the relative term in an absolute comparison.
+///
+/// Implement this for a custom [`RelativeEq::Epsilon`] type to use
+/// [`abs_diff_eq!`](macro@crate::abs_diff_eq) and
+/// [`assert_abs_diff_eq!`](macro@crate::assert_abs_diff_eq).
+pub trait AbsoluteTolerance: Copy {
+    /// The tolerance that disables relative comparison.
+    const ZERO: Self;
+}
+
+impl AbsoluteTolerance for f32 {
+    const ZERO: Self = 0.0;
+}
+
+impl AbsoluteTolerance for f64 {
+    const ZERO: Self = 0.0;
+}
+
+macro_rules! integer_absolute_tolerance {
+    ($($ty:ty),+ $(,)?) => {$(
+        impl AbsoluteTolerance for $ty {
+            const ZERO: Self = 0;
+        }
+    )+};
+}
+
+integer_absolute_tolerance!(i8, i16, i32, i64, i128, isize, u8, u16, u32, u64, u128, usize);
 
 /// Types that can be compared with a blended absolute/relative tolerance.
 ///
@@ -46,24 +78,19 @@ impl RelativeEq for f32 {
         Self::EPSILON
     }
 
+    #[inline]
     fn relative_eq(
         &self,
         other: &Self,
         epsilon: Self::Epsilon,
         max_relative: Self::Epsilon,
     ) -> bool {
-        if self == other {
-            return true;
-        }
-        if self.is_infinite() || other.is_infinite() {
-            return false;
-        }
-        let diff = (*self - *other).abs();
-        if diff <= epsilon {
-            return true;
-        }
-        let scale = self.abs().max(other.abs());
-        diff <= max_relative * scale
+        finite::relative_eq(
+            f64::from(*self),
+            f64::from(*other),
+            f64::from(epsilon),
+            f64::from(max_relative),
+        )
     }
 }
 
@@ -78,24 +105,14 @@ impl RelativeEq for f64 {
         Self::EPSILON
     }
 
+    #[inline]
     fn relative_eq(
         &self,
         other: &Self,
         epsilon: Self::Epsilon,
         max_relative: Self::Epsilon,
     ) -> bool {
-        if self == other {
-            return true;
-        }
-        if self.is_infinite() || other.is_infinite() {
-            return false;
-        }
-        let diff = (*self - *other).abs();
-        if diff <= epsilon {
-            return true;
-        }
-        let scale = self.abs().max(other.abs());
-        diff <= max_relative * scale
+        finite::relative_eq(*self, *other, epsilon, max_relative)
     }
 }
 
@@ -229,6 +246,15 @@ pub fn __default_max_relative<T: RelativeEq + ?Sized>(_: &T) -> T::Epsilon {
     T::default_max_relative()
 }
 
+/// Resolves the typed zero relative tolerance for exported absolute macros.
+#[doc(hidden)]
+pub fn __zero_relative<T: RelativeEq + ?Sized>(_: &T) -> T::Epsilon
+where
+    T::Epsilon: AbsoluteTolerance,
+{
+    T::Epsilon::ZERO
+}
+
 /// Asserts that two numeric values are approximately equal.
 ///
 /// This is a drop-in replacement for `approx::assert_relative_eq!` that is
@@ -316,11 +342,22 @@ macro_rules! assert_relative_eq {
 #[macro_export]
 macro_rules! assert_abs_diff_eq {
     ($left:expr, $right:expr $(,)?) => {{
-        $crate::assert_relative_eq!($left, $right, max_relative = 0.0)
+        let left = &($left);
+        $crate::assert_relative_eq!(
+            *left,
+            $right,
+            max_relative = $crate::relative_eq::__zero_relative(left)
+        )
     }};
 
     ($left:expr, $right:expr, epsilon = $epsilon:expr $(,)?) => {{
-        $crate::assert_relative_eq!($left, $right, epsilon = $epsilon, max_relative = 0.0)
+        let left = &($left);
+        $crate::assert_relative_eq!(
+            *left,
+            $right,
+            epsilon = $epsilon,
+            max_relative = $crate::relative_eq::__zero_relative(left)
+        )
     }};
 }
 
@@ -404,11 +441,22 @@ macro_rules! relative_eq {
 #[macro_export]
 macro_rules! abs_diff_eq {
     ($left:expr, $right:expr $(,)?) => {{
-        $crate::relative_eq!($left, $right, max_relative = 0.0)
+        let left = &($left);
+        $crate::relative_eq!(
+            *left,
+            $right,
+            max_relative = $crate::relative_eq::__zero_relative(left)
+        )
     }};
 
     ($left:expr, $right:expr, epsilon = $epsilon:expr $(,)?) => {{
-        $crate::relative_eq!($left, $right, epsilon = $epsilon, max_relative = 0.0)
+        let left = &($left);
+        $crate::relative_eq!(
+            *left,
+            $right,
+            epsilon = $epsilon,
+            max_relative = $crate::relative_eq::__zero_relative(left)
+        )
     }};
 }
 

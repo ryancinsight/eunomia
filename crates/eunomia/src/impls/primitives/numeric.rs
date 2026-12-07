@@ -279,10 +279,7 @@ where
         <T as NumericElement>::ALL_ONES,
         <T as NumericElement>::ALL_ONES,
     );
-    const SIGN_MASK: Self = Self::new(
-        <T as NumericElement>::SIGN_MASK,
-        <T as NumericElement>::ZERO,
-    );
+    const SIGN_MASK: Self = Self::new(T::SIGN_MASK, T::SIGN_MASK);
     const MIN_VALUE: Self = Self::new(
         <T as NumericElement>::MIN_VALUE,
         <T as NumericElement>::MIN_VALUE,
@@ -292,8 +289,13 @@ where
         <T as NumericElement>::MAX_VALUE,
     );
 
+    crate::impls::complex_integer::complex_integer_ops!();
+
     #[inline(always)]
     fn abs(self) -> Self {
+        if let Some(result) = crate::impls::complex_integer::abs(self) {
+            return result;
+        }
         Self::new(
             (self.re * self.re + self.im * self.im).sqrt(),
             <T as NumericElement>::ZERO,
@@ -302,11 +304,18 @@ where
 
     #[inline(always)]
     fn scalar_fmadd(self, b: Self, c: Self) -> Self {
-        self * b + c
+        let left = [self.re, self.im];
+        Self::new(
+            T::component_fmadd::<true>(left, [b.re, b.im], c.re),
+            T::component_fmadd::<false>(left, [b.im, b.re], c.im),
+        )
     }
 
     #[inline(always)]
     fn sqrt(self) -> Self {
+        if let Some(result) = crate::impls::complex_integer::sqrt(self) {
+            return result;
+        }
         let mag = (self.re * self.re + self.im * self.im).sqrt();
         let half =
             <T as NumericElement>::ONE / (<T as NumericElement>::ONE + <T as NumericElement>::ONE);
@@ -353,6 +362,17 @@ where
         self.re.count_ones() + self.im.count_ones()
     }
 
+    /// Selects by the real component, then by the imaginary component.
+    /// Equal pairs retain the left operand's component encodings, including
+    /// any differences in zero signs.
+    ///
+    /// ```
+    /// use eunomia::{Complex64, NumericElement};
+    ///
+    /// let negative = Complex64::new(-0.0, 1.0);
+    /// let positive = Complex64::new(0.0, 1.0);
+    /// assert_eq!(negative.min_scalar(positive).re.to_bits(), (-0.0_f64).to_bits());
+    /// ```
     #[inline(always)]
     fn min_scalar(self, other: Self) -> Self {
         if self.re < other.re || (self.re == other.re && self.im <= other.im) {
@@ -362,6 +382,9 @@ where
         }
     }
 
+    /// Selects by the real component, then by the imaginary component.
+    /// Equal pairs retain the left operand's component encodings, including
+    /// any differences in zero signs.
     #[inline(always)]
     fn max_scalar(self, other: Self) -> Self {
         if self.re > other.re || (self.re == other.re && self.im >= other.im) {

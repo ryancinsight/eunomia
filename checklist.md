@@ -1,5 +1,7 @@
 # Eunomia checklist
 
+[Atlas v1 dependency backlog and release checklist](docs/atlas-v1-handoffs.md)
+
 ## Stable release checklist
 
 Published baseline for both crates: 0.12.1. First mainline target: 0.13.0.

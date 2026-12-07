@@ -144,9 +144,10 @@ dry run remains an external release verification.
 
 The provider-local closure does not claim the Atlas parent gitlink or parent
 convergence audit. E-024 remains intentionally gated on a driving OCP-MXFP
-quantization consumer. E-027 remains consumer-owned GPU-ABI co-evolution: the
-Eunomia layout vocabulary is delivered, while optional bytemuck gating and
-consumer migration must be verified together in Hephaestus/Coeus.
+quantization consumer. E-027 remains consumer-owned co-evolution: the layout
+vocabulary is delivered, while optional bytemuck gating must be verified across
+every no-default consumer. Hephaestus and Coeus are lean consumers, not bridge
+dependencies.
 
 ## Physical-unit scalar conversion (E-035)
 
@@ -180,7 +181,7 @@ stable **1.95.0** pin (no `#![feature]` gates; SIMD via stable `#[target_feature
 | `F8`(E4M3)/`Bf8`(E5M2)/`F4`(E3M0)/`Bf4`(E2M1) | **Native** with canonical RNE conversion | `u8`, `convert` kernel (E-023) |
 | `F16`/`Bf16` | **Native** | transparent `u16` wrappers (E-025) |
 | f16/bf16 ↔ f32 conversion | **Native** | `convert::{narrow,widen}` (E-022/E-025) |
-| `Pod`/`Zeroable` markers | **Delegated** | `unsafe impl bytemuck::…` (`types/mod.rs`) |
+| `Pod`/`Zeroable` markers | **Native + bridged** | Eunomia markers; foreign impls now, optional gating proposed by E-026 |
 | `cast_slice`/`bytes_of`/`from_bytes` / `pod_read_unaligned` | **Native** | checked `layout` vocabulary (E-026) |
 
 ### Capability matrix (BM bytemuck 1.14 · ZC zerocopy 0.8 · HF half 2.3 · TF std TransmuteFrom · EU eunomia)
@@ -227,8 +228,9 @@ Architecture — **G-A1 (resolved E-025c/E-037)** the external reduced-precision
 provider was removable; Eunomia's provider and test source are now direct-
 dependency-free. Criterion's benchmark-only `ciborium` edge still resolves
 `half` transitively and is not used by datatype code.
-**G-A2** no eunomia byte-layout vocabulary; own markers + used cast fns at
-checked tier + bytemuck bridge (E-026/E-027). **G-A3 (resolved E-023)** all
+**G-A2 (partially resolved E-026)** Eunomia owns markers and checked byte
+operations; default-on bytemuck gating remains proposed with E-027 consumer
+co-evolution. **G-A3 (resolved E-023)** all
 sub-byte scalar and packed-table conversions use the E-022 kernel.
 **G-A4 (resolved E-025b)** native `F16`/`Bf16` exposed storage only through
 their tuple field, forcing SIMD consumers to couple to representation details.
@@ -248,12 +250,12 @@ CI job runs on `ubuntu-latest` (E-030).
 E-029 (unsafe SAFETY across the packed SIMD path + scalar `bytemuck` impls;
 field.rs doc cruft); G-C2/G-C3/G-A3/G-D1 via E-023 (sub-byte fold onto the kernel:
 RNE + pinned conventions + one generic home); G-A2 byte-layout vocabulary
-delivered via E-026 (native `layout` module; `bytemuck`-gating deferred to the
-E-027 consumer co-evolution); G-A1 fully resolved by E-025/E-025b/E-025c
+delivered via E-026 (native `layout` module; default-on `bytemuck` gating
+proposed with E-027 consumer co-evolution); G-A1 fully resolved by E-025/E-025b/E-025c
 (`F16`/`Bf16` native `u16`, explicit bit access, foreign raw-half impls deleted,
 independent IEEE-754 test oracle); G-T2 via E-030 (branchless NEON F8 decode; the aarch64
-differential is written, not executed). Still open: E-027 (consumer
-bytemuck→eunomia migration), E-030 (aarch64 execution evidence).
+differential is written, not executed). Still open: E-026/E-027 (optional
+foreign bridge and consumer co-evolution), E-030 (aarch64 execution evidence).
 
 **Re-verified 2026-07-27** (source audit, independent of the E-028/E-029
 delivery claims): `arch.rs` `has_avx512f`/`has_avx512bw` test the correct
@@ -302,9 +304,10 @@ bytemuck bridged not dropped.
 
 ### Consumer blast radius (source sites; `/target/` excluded)
 
-`bytemuck` (~530 at the original audit) is internal GPU-ABI usage
-(Pod-derived uniforms, `bytes_of` upload, `cast_slice` readback), so E-027
-remains a mechanical bridge migration. The raw-half provider gate is closed:
+The current no-default sweep finds 22 first-party consumers. Six also declare
+bytemuck (Apollo, Athena, CFDrs, Kwavers, Mnemosyne, and RITK); 16 do not.
+E-027 preserves the six direct consumers' foreign contracts only where their
+Eunomia types require the bridge. The raw-half provider gate is closed:
 Hermes and Leto use native Eunomia reduced-precision types. Apollo retains an
 independent raw-half FFT surface that belongs to its transform contract.
 
@@ -344,10 +347,10 @@ independent raw-half FFT surface that belongs to its transform contract.
   quantization impact; settle before E-024 migrates formats onto the kernel.
 - **R3 (closed)** E-025 re-backed `F16`/`Bf16`; E-025b supplied the bit contract;
   Hermes/Leto migrated; E-025c removed the obsolete foreign raw-half surface.
-- **R4** bytemuck 1.14 (pin) predates several 1.25 helpers; the E-026 bridge must
-  target the 1.14 surface.
-- **R5** eunomia is consumed by 9 repos (git, some pinned/patched); every API
-  change triggers the pin-discipline integration sweep.
+- **R4** bytemuck 1.14 (pin) predates several 1.25 helpers; E-026 changes only
+  feature ownership and existing foreign impl availability.
+- **R5** 22 fetched first-party defaults disable Eunomia defaults; E-026 must
+  pass their candidate gates before the provider change is ready.
 
 ---
 

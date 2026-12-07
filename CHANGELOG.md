@@ -10,6 +10,9 @@ All notable changes to Eunomia are documented here.
   the primitive floats and integers, `F16`, `Bf16`, `F32`, `F64`, `Bf8`, `Bf4`,
   `F8`, `F4`, `I8`, `I16` and `I32`. `FloatElement` has it as a supertrait.
 
+- `AbsoluteTolerance` lets custom epsilon types supply the typed zero used by
+  the absolute-difference macros.
+
 ### Breaking
 
 - [major] `Complex<T>` is a `NumericElement` only for
@@ -19,6 +22,9 @@ All notable changes to Eunomia are documented here.
   dropped the element, and its `sqrt` was wrong. Every admitted component is
   unchanged. See [ADR 0013](docs/adr/0013-real-complex-components.md).
 
+- [major] Complex-by-complex multiplication and division, including assignment
+  and reference forms, now require `T: 'static` for `Complex<T>`.
+
 ### Migration
 
 - Use a real component, such as `Complex<f64>`, where `Complex<Complex<f64>>`
@@ -27,6 +33,24 @@ All notable changes to Eunomia are documented here.
 - Generic code that relies on `Complex<T>: NumericElement` under
   `T: NumericElement + Neg<Output = T>` adds `T: RealElement`. Code bounded by
   `FloatElement` needs no change.
+
+- For complex multiplication or division with a custom component that carries
+  a nonstatic borrow, use an owned component or use its scalar operators
+  directly. All shipped component types satisfy the new bound.
+
+### Fixed
+
+- Append packed four-bit values at the logical end when a copied view has
+  extra backing bytes. Preserve bytes beyond the region being appended.
+
+### Performance
+
+- Use native division for exactly representable float counts and 64-bit
+  integer division where the intermediate fits. Keep the single-rounding
+  fallback and specialize nearest and round-to-odd paths at compile time.
+- Copy packed backing bytes once for clone-on-write and archived containers.
+  Extending an odd-length packed vector reuses its last byte before reserving
+  more storage.
 
 ## [0.12.1]
 

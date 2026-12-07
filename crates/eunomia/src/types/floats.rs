@@ -1,9 +1,13 @@
-use crate::convert::{narrow, narrow_finite, odd_rounded, widen, widen_finite};
+use crate::convert::{
+    compare_encoded, is_nan_encoded, narrow, narrow_finite, odd_rounded, widen, widen_finite,
+    Finite, Ieee,
+};
+use core::cmp::Ordering;
 
 /// IEEE 754 binary16 (half precision), stored as its raw `u16` bit pattern.
 ///
 /// Conversions run through the native [`convert`](crate::convert) kernel;
-/// `PartialEq`/`PartialOrd` are float-semantic (via `f32`), not bitwise.
+/// `PartialEq`/`PartialOrd` are float-semantic, preserving unordered NaNs and equal signed zeros.
 #[derive(Copy, Clone, Default)]
 #[repr(transparent)]
 pub struct F16(pub u16);
@@ -21,81 +25,74 @@ pub struct F64(pub f64);
 /// bfloat16 (E8M7), stored as its raw `u16` bit pattern.
 ///
 /// Conversions run through the native [`convert`](crate::convert) kernel;
-/// `PartialEq`/`PartialOrd` are float-semantic (via `f32`), not bitwise.
+/// `PartialEq`/`PartialOrd` are float-semantic, preserving unordered NaNs and equal signed zeros.
 #[derive(Copy, Clone, Default)]
 #[repr(transparent)]
 pub struct Bf16(pub u16);
 
 /// Brain Float 8: IEEE-style E5M2 with infinity and NaN.
 ///
-/// `PartialEq`/`PartialOrd` are float-semantic (via `f32`), not bitwise.
+/// `PartialEq`/`PartialOrd` are float-semantic, preserving unordered NaNs and equal signed zeros.
 #[derive(Copy, Clone, Default, Debug)]
 #[repr(transparent)]
 pub struct Bf8(pub u8);
 
 /// Brain Float 4: finite-only E2M1 with the top exponent reserved for NaN.
 ///
-/// `PartialEq`/`PartialOrd` are float-semantic (via `f32`), not bitwise.
+/// `PartialEq`/`PartialOrd` are float-semantic, preserving unordered NaNs and equal signed zeros.
 #[derive(Copy, Clone, Default, Debug)]
 #[repr(transparent)]
 pub struct Bf4(pub u8);
 
 /// Finite-only 8-bit float: E4M3 with the top exponent reserved for NaN.
 ///
-/// `PartialEq`/`PartialOrd` are float-semantic (via `f32`), not bitwise.
+/// `PartialEq`/`PartialOrd` are float-semantic, preserving unordered NaNs and equal signed zeros.
 #[derive(Copy, Clone, Default, Debug)]
 #[repr(transparent)]
 pub struct F8(pub u8);
 
 /// Finite-only 4-bit float: E3M0 with the top exponent reserved for NaN.
 ///
-/// `PartialEq`/`PartialOrd` are float-semantic (via `f32`), not bitwise.
+/// `PartialEq`/`PartialOrd` are float-semantic, preserving unordered NaNs and equal signed zeros.
 #[derive(Copy, Clone, Default, Debug)]
 #[repr(transparent)]
 pub struct F4(pub u8);
 
-/// Float-semantic `PartialEq`/`PartialOrd` for the bit-pattern float wrappers.
-///
-/// Every type below stores a raw sign-magnitude bit pattern, so the *derived*
-/// comparison would order lexicographically on those bits. The sign bit is the
-/// most significant bit of the magnitude field, which makes the derive
-/// numerically wrong in three separate ways: every negative value sorts **above**
-/// every positive one, `-0` compares unequal to `+0`, and NaN compares ordered
-/// and reflexive. The comparison remains intentionally unordered for NaN and
-/// treats the two zeros as equal; [`NumericElement::min_scalar`](crate::NumericElement::min_scalar)
-/// and `max_scalar` add the explicit NaN and signed-zero value semantics needed
-/// by reductions and `clamp`.
-///
-/// The comparison therefore widens to `f32` first. That widening is **exact**
-/// for all six formats — each has at most an 11-bit significand and an exponent
-/// range inside `f32`'s, so no operand is perturbed and the result is the
-/// format's own IEEE 754 ordering rather than an approximation of it.
-///
-/// Deliberately no `Eq`/`Ord`/`Hash`: these are floats. NaN is unordered and
-/// non-reflexive and `-0 == +0` while their encodings differ, so the
-/// reflexivity, total-order, and `Eq`/`Hash`-agreement contracts do not hold —
-/// std's keyed and ordered collections silently corrupt on an impl that claims
-/// otherwise. Bit-exactness (encoding round trips, archive identity) is a
-/// distinct contract and is asserted on the raw field, not through these impls.
+// The conversion kernel's special-value policy also governs comparisons.
+// Raw storage equality would order NaNs and distinguish equal signed zeros.
 macro_rules! float_semantic_cmp {
-    ($($t:ident),+ $(,)?) => {$(
-        impl PartialEq for $t {
+    ($(($type:ident, $policy:ty, $exp:literal, $mant:literal)),+ $(,)?) => {$(
+        impl $type {
             #[inline]
-            fn eq(&self, other: &Self) -> bool {
-                self.to_f32() == other.to_f32()
+            pub(crate) fn encoded_is_nan(self) -> bool {
+                is_nan_encoded::<$policy, $exp, $mant>(u16::from(self.0))
             }
         }
 
-        impl PartialOrd for $t {
+        impl PartialEq for $type {
             #[inline]
-            fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> {
-                self.to_f32().partial_cmp(&other.to_f32())
+            fn eq(&self, other: &Self) -> bool {
+                self.partial_cmp(other) == Some(Ordering::Equal)
+            }
+        }
+
+        impl PartialOrd for $type {
+            #[inline]
+            fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+                compare_encoded::<$policy, $exp, $mant>(u16::from(self.0), u16::from(other.0))
             }
         }
     )+};
 }
 
-float_semantic_cmp!(F16, Bf16, Bf8, Bf4, F8, F4);
+float_semantic_cmp!(
+    (F16, Ieee, 5, 10),
+    (Bf16, Ieee, 8, 7),
+    (Bf8, Ieee, 5, 2),
+    (Bf4, Finite, 2, 1),
+    (F8, Finite, 4, 3),
+    (F4, Finite, 3, 0),
+);
 
 impl F16 {
     /// The value `+0.0`.
@@ -187,7 +184,7 @@ impl F16 {
     #[inline]
     #[must_use]
     pub fn is_nan(self) -> bool {
-        (self.0 & 0x7C00) == 0x7C00 && (self.0 & 0x03FF) != 0
+        self.encoded_is_nan()
     }
 
     /// Widen a slice of `F16` into `f32` — F16C-accelerated on x86-64, scalar
@@ -303,7 +300,7 @@ impl Bf16 {
     #[inline]
     #[must_use]
     pub fn is_nan(self) -> bool {
-        (self.0 & 0x7F80) == 0x7F80 && (self.0 & 0x007F) != 0
+        self.encoded_is_nan()
     }
 
     /// Widen a slice of `Bf16` into `f32` (a shift — exact). Writes

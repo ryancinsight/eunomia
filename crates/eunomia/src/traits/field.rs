@@ -145,7 +145,7 @@ pub trait RealField: FloatElement + PartialOrd + Neg<Output = Self> {
                             + t2 * (Self::from_f64(0.002_626_98)
                                 + t2 * (Self::from_f64(0.000_107_50)
                                     + t2 * Self::from_f64(7.4e-6))))));
-            (self * Self::from_f64(0.5)).ln() * -i0 + correction
+            (self.ln() - Self::LN_2) * -i0 + correction
         } else {
             // A&S 9.8.6: K₀(x) = e^{-x}/√x · Σ dₙ (2/x)^n.
             let t = Self::from_f64(2.0) / self;
@@ -156,9 +156,68 @@ pub trait RealField: FloatElement + PartialOrd + Neg<Output = Self> {
                             + t * (Self::from_f64(0.005_878_72)
                                 + t * (Self::from_f64(-0.002_515_40)
                                     + t * Self::from_f64(0.000_532_08))))));
-            (-self).exp() / self.sqrt() * series
+            bessel_k_tail(self, series)
         }
     }
+
+    /// Modified Bessel function of the second kind, order one, `K₁(self)`
+    /// for `self > 0`.
+    ///
+    /// Abramowitz & Stegun 9.8.7 for `0 < x ≤ 2` and 9.8.8 for `x > 2`,
+    /// evaluated in the precision of `Self` (the [`Self::bessel_k0`]
+    /// pattern; libm 0.2.16 provides no `k1`). The small-argument form
+    /// needs `I₁`, evaluated by A&S 9.8.3 on `0 < x ≤ 2 < 3.75`. Both
+    /// polynomial forms carry an absolute error below `2e-7` on their
+    /// stated domains. `K₁` diverges at the origin and is undefined for
+    /// `x ≤ 0`, so non-positive and non-finite arguments return `NaN`.
+    /// This is the derivative kernel of `K₀`: `d/dx K₀(x) = −K₁(x)`.
+    #[inline]
+    fn bessel_k1(self) -> Self {
+        if !(self.is_finite() && self > <Self as NumericElement>::ZERO) {
+            return <Self as NumericElement>::NAN;
+        }
+        if self <= Self::from_f64(2.0) {
+            // A&S 9.8.3: I₁(x) on 0 < x ≤ 2, t = (x/3.75)².
+            let t = (self / Self::from_f64(3.75)) * (self / Self::from_f64(3.75));
+            let i1 = self
+                * (Self::from_f64(0.5)
+                    + t * (Self::from_f64(0.878_905_94)
+                        + t * (Self::from_f64(0.514_988_69)
+                            + t * (Self::from_f64(0.150_849_34)
+                                + t * (Self::from_f64(0.026_587_33)
+                                    + t * (Self::from_f64(0.003_015_32)
+                                        + t * Self::from_f64(0.000_324_11)))))));
+            // A&S 9.8.7: K₁(x) = ln(x/2)·I₁(x) + (1/x)·[1 + Σ cₙ (x/2)^{2n}].
+            let y = (self * Self::from_f64(0.5)) * (self * Self::from_f64(0.5));
+            let correction = <Self as NumericElement>::ONE
+                + y * (Self::from_f64(0.154_431_44)
+                    + y * (Self::from_f64(-0.672_785_79)
+                        + y * (Self::from_f64(-0.181_568_97)
+                            + y * (Self::from_f64(-0.019_194_02)
+                                + y * (Self::from_f64(-0.001_104_04)
+                                    + y * Self::from_f64(-0.000_046_86))))));
+            (self.ln() - Self::LN_2) * i1 + correction / self
+        } else {
+            // A&S 9.8.8: K₁(x) = e^{-x}/√x · Σ dₙ (2/x)^n.
+            let t = Self::from_f64(2.0) / self;
+            let series = Self::from_f64(1.253_314_14)
+                + t * (Self::from_f64(0.234_986_19)
+                    + t * (Self::from_f64(-0.036_556_20)
+                        + t * (Self::from_f64(0.015_042_68)
+                            + t * (Self::from_f64(-0.007_803_53)
+                                + t * (Self::from_f64(0.003_256_14)
+                                    + t * Self::from_f64(-0.000_682_45))))));
+            bessel_k_tail(self, series)
+        }
+    }
+}
+
+/// Keep the exponential factors normal throughout the output's subnormal
+/// range. Apply the series and square-root scale before the final product.
+#[inline]
+fn bessel_k_tail<T: RealField>(x: T, series: T) -> T {
+    let half_exp = (x * T::from_f64(-0.5)).exp();
+    (half_exp * series / x.sqrt()) * half_exp
 }
 
 /// A scalar **field** that may be real or complex — the `nalgebra::ComplexField`

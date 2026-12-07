@@ -1,126 +1,30 @@
 # Eunomia backlog
 
+[Atlas v1 dependency backlog and release checklist](docs/atlas-v1-handoffs.md)
+
 <a id="eunomia-stable-qualification"></a>
-## EUNOMIA-STABLE-QUALIFICATION — qualify both crates for 1.0.0 [patch]
-- status: todo; priority: verification; milestone: M-1.0; needs: EUNOMIA-REAL-COMPONENT-RELEASE, EUNOMIA-V1-NUMERIC-REGRESSIONS, EUNOMIA-V1-COMPLEX-RANGE, EUNOMIA-V1-MACRO-CONTRACT, EUNOMIA-V1-FEATURE-COHORT, EUNOMIA-V1-PLATFORM-QUALIFICATION; basis: `eb44a5014ad8`.
-- Outcome: Qualify `eunomia` and `eunomia-derive` in lockstep. The latest
-  published pair is 0.12.1. Plan conditional maintenance checkpoints
-  **0.12.2–0.12.9** from the release tags. Mainline runs
-  **0.13.0–0.13.9**, then **0.14.0–0.14.9**, followed by
-  **1.0.0-beta.1 → 1.0.0-rc.1 → 1.0.0**. Every listed patch has its own
-  work and exit for both crates. Keep the line open for `.10+` as needed.
-- Acceptance: Complete the [versioned sprint exits](backlog/milestones.md)
-  and [release checklist](checklist.md#stable-release-checklist). Attach
-  exact-head evidence for numeric contracts, APIs and macros, features
-  and targets, packaged consumers and release controls. See the
-  [gap audit](gap_audit.md#incremental-release-baseline) for baseline tests.
-- Next step: Stage Leto against the 0.13.0 packages and keep the power
-  sweep [#237](https://github.com/ryancinsight/eunomia/pull/237) in its
-  existing review lane. The 0.13.1 sprint collects the remaining proof.
-
-<a id="EUNOMIA-V1-NUMERIC-REGRESSIONS"></a>
-## EUNOMIA-V1-NUMERIC-REGRESSIONS — qualify scalar contracts in 0.13.1–0.13.6 [patch]
-- status: todo; priority: verification; milestone: M-numeric-hardening; needs: EUNOMIA-REAL-COMPONENT-RELEASE.
-- Scope: 0.13.1 for the integer-power oracle and residual mutants, 0.13.2
-  for count/rounding evidence, 0.13.3 for extrema and zero signs, 0.13.4 for
-  special functions and 0.13.6 for representation/promotion. The complex
-  range audit owns 0.13.5. Count reciprocal implementation and threshold
-  regressions are in [#244](https://github.com/ryancinsight/eunomia/pull/244).
-- Acceptance: Apply the issue-level acceptance criteria below, plus
-  independent value/bit oracles, pointer-width thresholds and stated
-  error bounds. Compare with 0.13.0. Route a change in the published
-  behavior contract to the 0.14.0 API decision.
-
-<a id="EUNOMIA-V1-COMPLEX-RANGE"></a>
-## EUNOMIA-V1-COMPLEX-RANGE — qualify complex range and branch cuts in 0.13.5 [patch]
-- status: todo; priority: correctness; milestone: M-numeric-hardening; needs: EUNOMIA-REAL-COMPONENT-RELEASE.
-- Evidence: [Baseline probes](gap_audit.md#native-replay-and-focused-probes)
-  reproduce infinity and zero from `Complex64::norm` with representable
-  nonzero reference magnitudes.
-- Scope: `norm` and `norm_sqr` in `types/complex/float.rs` and callers with
-  a documented magnitude, logarithm, root or power contract.
-- Acceptance: Pin large and small inputs, zero signs, NaN/infinity
-  behavior and branch-cut rows using a scale-safe reference. Record which
-  dependent methods and formats need changes. Qualify layout and reduction
-  behavior in staged consumers. Route agreed observable changes to 0.14.0.
-
-<a id="EUNOMIA-V1-MACRO-CONTRACT"></a>
-## EUNOMIA-V1-MACRO-CONTRACT — qualify packaged layout derives in 0.13.7 [patch]
-- status: todo; priority: verification; milestone: M-numeric-hardening; needs: EUNOMIA-REAL-COMPONENT-RELEASE.
-- Scope: `eunomia-derive` expansions and `eunomia` re-exports, building on
-  the landed padded `Zeroable` repair.
-- Acceptance: Compile fixtures for padded `Zeroable`, padding-free `Pod`,
-  transparent generics, unsupported representations, incorrect field
-  bounds and the observed aliased-dependency E0433. Exercise direct and
-  re-exported macros at MSRV in packaged consumers. Compare to 0.13.0
-  and review alias support in 0.13.9.
-
-<a id="EUNOMIA-V1-FEATURE-COHORT"></a>
-## EUNOMIA-V1-FEATURE-COHORT — qualify features and API decisions in 0.14.0 [major]
-- status: todo; priority: correctness; milestone: M-layout-derives; needs: EUNOMIA-V1-NUMERIC-REGRESSIONS, EUNOMIA-V1-COMPLEX-RANGE, EUNOMIA-V1-MACRO-CONTRACT.
-- Scope: [PR #239](https://github.com/ryancinsight/eunomia/pull/239)
-  derive availability, E-027 consumer migration, E-026 bytemuck bridge,
-  ADR 0007, `from_f64` naming and remaining numeric/macro API decisions.
-  Stage the preview in 0.13.8 and close the decisions in 0.13.9.
-- Acceptance: Prove both feature opt-outs independently with default and
-  no-default downstream graphs. Qualify derive users and GPU ABI witnesses,
-  record ADR decisions and prepare migration guidance for approved breaks.
-
-<a id="EUNOMIA-V1-PLATFORM-QUALIFICATION"></a>
-## EUNOMIA-V1-PLATFORM-QUALIFICATION — execute platform and artifact gates in 0.14.1–0.14.9 [patch]
-- status: todo; priority: verification; milestone: M-platform-qualification; needs: EUNOMIA-V1-FEATURE-COHORT.
-- Scope: 0.14.1 packaged graphs, 0.14.2 GPU ABI, 0.14.3 native SIMD and
-  no-std dispatch, 0.14.4 archives, 0.14.5 NumPy, 0.14.6 performance,
-  0.14.7 platform/parity, 0.14.8 docs, 0.14.9 freeze entry. The packed
-  storage changes in [#244](https://github.com/ryancinsight/eunomia/pull/244)
-  carry the append regression and allocation evidence into 0.14.4.
-- Acceptance: Preserve promised representation bits, qualify checked
-  archive views, measure benchmark or allocation regressions on the
-  affected targets, and obtain an exact two-crate freeze-entry review.
-
+## EUNOMIA-STABLE-QUALIFICATION — eunomia stable-release qualification [patch] — todo
+- priority: verification; milestone: M-special-functions; basis: `31f90b4808c0`.
+- Outcome: Close the subnormal integer-power proof across the shipped number formats. Follow the [release scope](docs/adr/0012-release-scope-1-0.md) and [milestone exits](backlog/milestones.md). Planning targets for `eunomia` are 0.13.0, then 1.0.0: `main` carries the breaking `Complex` bound of [ADR 0013](docs/adr/0013-real-complex-components.md), so a 0.12.2 patch needs a branch at the `0.12.1` tag ([EUNOMIA-REAL-COMPONENT-RELEASE](#EUNOMIA-REAL-COMPONENT-RELEASE)). Verification alone can advance a patch version on that branch.
+- Acceptance and sequence: [stable-release checklist](checklist.md#stable-release-checklist).
 
 <a id="EUNOMIA-REAL-COMPONENT-RELEASE"></a>
-## EUNOMIA-REAL-COMPONENT-RELEASE — coordinate the 0.13.0 type identity across the Leto graph [major]
-- status: blocked; priority: correctness; milestone: M-real-components; needs: none; basis: `b13d421f24b9`.
-- Outcome: Release the [ADR 0013](docs/adr/0013-real-complex-components.md)
-  bound in 0.13.0. Leto adds `RealElement` to its complex `Scalar` impl.
-  Aequitas, Hermes and Mnemosyne must resolve the same Eunomia identity
-  before Leto adopts the published pair. Keep 0.12.x on the old bound.
-- Evidence: On Leto `beebc302c3e6`, the Leto-only change to staged 0.13.0
-  retained 0.12.1 through Aequitas 0.5.0, Hermes `87832ab`, and
-  Mnemosyne `e14d388`. `leto-ops` failed on F16/Bf16 `LaneScalar`,
-  `SimdOps` and `BackendKernel`. Staging the three provider requirements
-  against the same package pair passed 1,263 Leto and Leto Ops tests.
-  See the [staged graph and receipts](gap_audit.md#staged-0130-leto-handoff).
-- Acceptance: Stage one core and one derive identity. Verify Leto's
-  `T: Scalar + eunomia::RealElement + Neg<Output = T>` bound and run both
-  package suites. Publish Eunomia after release approval, then advance
-  the pinned/registry Aequitas, Hermes and Mnemosyne requirements, and
-  rerun the Leto tests on the resulting graph without local overrides.
-  Confirm `RealElement` is in the 0.13.0 source tag and absent in 0.12.x.
-- Blocker: release approval and a coherent downstream provider cohort.
-- Scope: Eunomia package pair, Leto workspace/complex `Scalar` bound,
-  and the adopted Aequitas, Hermes SIMD and Mnemosyne provider pins.
-
-
-<a id="EUNOMIA-POWI-SUBNORMAL-SWEEP"></a>
-## EUNOMIA-POWI-SUBNORMAL-SWEEP — the powi subnormal bound is pinned on three rows, not swept on every format [patch]
-- status: todo; priority: verification; milestone: M-special-functions; needs: none; basis: bf0bce90eabd.
-- Outcome: `powi_subnormal.rs` holds the bound of `power.rs` on every shipped format (`F4`, `Bf4`, `F8`, `Bf8`, `F16`, `Bf16`, `F32`, `f32`, `F64`, `f64`),
-  not only on the `Bf8`, `f32`, `F16` and `F8` pinned rows, and `integer_power.rs` holds each row its pin drops (`inverts_subnormal_power`) to `check_row`.
-- Evidence: the rescue PR #218 (`refs/pull/218/head`) carries both: `every_format!` over `upward_sweep` (log grid, powers from `2^(emin-2)` to `2^(emin+1)`,
-  `e` up to 24) and `result_sweep` (results `2^(emax-1)` to `2^(emax+1)`; skipped for `F4`, which has no subnormal), the dropped rows forwarded in `check_previous_powi`, and
-  `check_row`, `Format`, `largest_exponent` made `pub(super)`. At that head every format passes; dropping the exponent carry fails the upward sweep on `F8`..`f64`.
-- Acceptance: the upward sweep kills the carry-drop mutant (`Carried::multiply` without `.saturating_add(carry)`) on `F8`, `Bf8`, `F16`, `Bf16`, `F32`, `f32`, `F64`, `f64`; it fails at the
-  basis on `F16`, `Bf16`, `F32`, `f32`; `F4` and `Bf4` stay held by the pins (every row has `m = 1`, so the carry is zero).
-- Next step: restore the sweep and the hook from `refs/pull/218/head`; the counted diff is about 236 lines against `main` once the fix has landed.
-- Scope: `crates/eunomia/tests/float_element/powi_subnormal.rs`, `crates/eunomia/tests/float_element/integer_power.rs`.
+## EUNOMIA-REAL-COMPONENT-RELEASE — the release carrying ADR 0013 is 0.13.0 and ships with the leto `RealElement` bound [major]
+- status: blocked; priority: correctness; milestone: M-special-functions; needs: none; basis: `b13d421f24b9`.
+- Outcome: no 0.12.x release carries the narrowed `Complex<T>` impl; the release that does is the next breaking 0.x, 0.13.0, and leto changes its `Complex` `Scalar` impl in the same co-evolution unit.
+- Evidence (`b13d421f24b9`, read; [ADR 0013](docs/adr/0013-real-complex-components.md) Decision 4 and revision note; eunomia#229): every stack member resolves eunomia from the crates.io registry at 0.12.1 (leto `Cargo.lock:419`, requirement `0.12.1`, caret),
+  so a 0.12.x release cut from `main` reaches leto through `cargo update` and fails there (E0277, `T: RealElement`, through `Scalar: NumericElement`); leto cannot name `eunomia::RealElement` until a release exports it.
+- Acceptance: leto `crates/leto-ops/src/domain/scalar/impls.rs:313` reads `impl<T> Scalar for Complex<T> where T: Scalar + eunomia::RealElement + core::ops::Neg<Output = T> {}` and requires the released eunomia 0.13.x; leto builds and tests against it;
+  `git ls-tree -r <tag> --name-only` and `git grep -n RealElement <tag> -- crates` show `RealElement` in the 0.13.0 tag and in no 0.12.x tag.
+- Blocker: release authority; re-open trigger: the user's release decision for eunomia 0.13.0.
+- Next step: on that decision, release 0.13.0 under the co-evolution protocol, then edit leto line 313 as quoted and move leto's requirement.
+- Scope: leto `crates/leto-ops/src/domain/scalar/impls.rs`, eunomia workspace version.
 
 <a id="EUNOMIA-POWI-SATURATION-GUARD"></a>
 ## EUNOMIA-POWI-SATURATION-GUARD — the finite-only guard of powi's saturation predicate cannot change a result [patch]
-- status: todo; priority: verification; milestone: M-numeric-hardening; needs: EUNOMIA-FLOAT-EXTREMES-BITS; basis: ac61854df78a45a2144bf3aa9dc0c21858fa892f.
+- status: todo; priority: verification; milestone: M-special-functions; needs: none; basis: ac61854df78a45a2144bf3aa9dc0c21858fa892f.
 - Outcome: `saturates` (`crates/eunomia/src/traits/float/power.rs:218-220`) is `T::INFINITY.is_finite() && power.abs() == T::MAX_VALUE`; no test fails without its first conjunct.
-  `MAX_VALUE` and `INFINITY` are one constant expression in all ten formats (EUNOMIA-FLOAT-EXTREMES-BITS); `saturates` runs after the non-finite branch (`power.rs:132`), so it is false on an infinity.
+  `MAX_VALUE` and `INFINITY` are one constant expression in all ten formats (`reduction_identities_are_the_format_infinity_for_every_float` asserts `==` under each format's own `PartialEq`); `saturates` runs after the non-finite branch (`power.rs:132`), so it is false on an infinity.
 - Evidence: the dropped-conjunct mutant passes `--test float_element` (20 of 20) and the package (234 of 234), relayed from the PR #210 judge at `2ef8acd`;
   `power.rs` has changed since (139 lines added since `2ef8acd`; `saturates` has a second use at `:167`, after an infinity test on the same line), so the survivor is relayed, not confirmed at the basis. A rerun here is void, its disabled-branch control also passed.
 - Risk: the conjunct is a per-monomorphization constant, so it may let LLVM drop the branch for the seven formats with an infinity.
@@ -129,27 +33,12 @@
   `powi_equals_the_loop_it_replaced_bit_for_bit` and `powi_negative_exponent_rounds_the_exact_power_when_upward_saturates` passing unchanged, and have the `saturates` doc comment say the
   predicate admits every clamped power and an exact power equal to `T::MAX_VALUE` (`F8` `powi(240, -1)`), which the accumulator path rounds correctly. (ii) Any wrapper gains one: keep the
   conjunct and record the mutant as equivalent, with the asm diff, in the `saturates` doc comment.
-- Next step: take the per-format asm diffs once EUNOMIA-FLOAT-EXTREMES-BITS has landed, then branch (i) or (ii).
+- Next step: take the per-format asm diffs, then branch (i) or (ii).
 - Scope: `crates/eunomia/src/traits/float/power.rs`, `crates/eunomia/tests/float_element/powi_saturation.rs`.
-
-<a id="EUNOMIA-FLOAT-EXTREMES-BITS"></a>
-## EUNOMIA-FLOAT-EXTREMES-BITS — no test asserts `MAX_VALUE == INFINITY` under `T`'s own `==` [patch]
-- status: todo; priority: verification; milestone: M-numeric-hardening; needs: none; basis: ac61854df78a45a2144bf3aa9dc0c21858fa892f.
-- Outcome: for all ten `FloatElement` implementors `MAX_VALUE == INFINITY` under `T`'s own `==` (the comparison `saturates` makes) is pinned by a test, not by reading.
-- Evidence (`ac61854df78a45a2144bf3aa9dc0c21858fa892f`, read): `reduction_identities_are_the_format_infinity_for_every_float` (`crates/eunomia/tests/float_special/finite_extremes.rs:50-86`)
-  compares `to_f64` values of `MAX_VALUE`, `INFINITY` and the identity for f32, f64, F32, F64, F16, Bf16, Bf8, Bf4, F8 and F4, never `==` on `T`; the wrappers'
-  `PartialEq` is float-semantic (`types/floats.rs:6`). The bits are already pinned for `Bf4`, `F8` and `F4`, the formats whose `INFINITY` is finite, by
-  `numeric_constants_match_subbyte_value_contracts` (`crates/eunomia/tests/subbyte_convert.rs:107-125`: 0x05, 0x77, 0x06); the other seven have one infinity encoding.
-  The constants are `impls/primitives/numeric.rs:26,31` and `impls/wrappers/numeric.rs` `$inf`/`$max`; `NumericElement` is sealed (`traits/numeric.rs:16-17`), so the ten are all.
-- Acceptance: `assert_reduction_identities` (`finite_extremes.rs:54-70`) also asserts `T::MAX_VALUE == T::INFINITY`:
-  `git grep -n -e 'MAX_VALUE ==' -e '== .*INFINITY' -e 'assert_eq!(.*MAX_VALUE, .*INFINITY' -e 'MAX_VALUE,$' -- crates/eunomia/tests/float_special/finite_extremes.rs` prints a line
-  (`assert!` of `==` or `assert_eq!`; both compare under `T`'s own `PartialEq`, so the form is free: #213 round 2 N-2; the last pattern matches `T::MAX_VALUE,` alone on a line, where rustfmt wraps `assert_eq!`), and nothing at the basis. No bits assertion is added; the subbyte test owns them.
-- Next step: add the `==` assertion to `assert_reduction_identities`; EUNOMIA-POWI-SATURATION-GUARD needs it.
-- Scope: `crates/eunomia/tests/float_special/finite_extremes.rs`.
 
 <a id="EUNOMIA-POWI-QUOTIENT-BIAS-MUTANT"></a>
 ## EUNOMIA-POWI-QUOTIENT-BIAS-MUTANT — a downward 2^-20 bias on powi's saturated quotient survives every test [patch]
-- status: todo; priority: verification; milestone: M-numeric-hardening; needs: none; basis: ac61854df78a45a2144bf3aa9dc0c21858fa892f.
+- status: todo; priority: verification; milestone: M-special-functions; needs: none; basis: ac61854df78a45a2144bf3aa9dc0c21858fa892f.
 - Outcome: mutant M2e, the accumulator quotient at `power.rs:142` times `1 - 2^-20` with its sign kept, is killed by a row, or is
   recorded as an equivalent mutant together with the largest exponent `k` whose bias `2^-k` a row kills.
 - Evidence: relayed from the PR #210 judge (`/808` F-3, head `2ef8acd`; the saturated branch reads as at `2ef8acd` `power.rs:111-113`, but `power.rs` and the tests have changed since): M2e passes 234 of 234 and no
@@ -163,24 +52,9 @@
 - Next step: apply each bias to a `git archive` export of the head, touch the files, and run `cargo nextest run -p eunomia --test float_element`.
 - Scope: `crates/eunomia/tests/float_element/powi_saturation.rs`.
 
-<a id="EUNOMIA-COMPLEX-POWI-EXACT-CLAIM"></a>
-## EUNOMIA-COMPLEX-POWI-EXACT-CLAIM — Complex::powi is called exact but rounds its products [patch]
-- status: todo; priority: verification; milestone: M-numeric-hardening; needs: none; basis: 2327b325c5fc.
-- Outcome: no source or test text calls `Complex::powi` exact, and its Rustdoc states what it guarantees. `crates/eunomia/src/types/complex/float.rs:132-137`
-  says "**exact** exponentiation-by-squaring" and "exact up to the floating-point error of the multiplies"; the loop at `:150-158` rounds each complex
-  product and a negative `n` adds one division. Test `powi_is_exact_repeated_multiplication` (`:236`) has four `1e-12` literal tolerances in two assertions, the counted underived class.
-- Evidence (`0ae80384255f`, read): the Rustdoc, test name and tolerances above; `git grep -n -i powi` over `backlog.md`, `backlog/` and `gap_audit.md` finds no item for them.
-- Acceptance: `git grep -n -i 'exact' crates/eunomia/src/types/complex/float.rs` prints no line about `powi`; the test is renamed for the property it checks
-  and each tolerance is a named constant whose doc derives it from a per-product error bound in a cited source, or the assertion is exact equality on inputs whose products and quotient are exact
-  (representable is not enough: `w = (2-5i)/4` has exact products, but `w^-3 = (-9088-4160i)/29^3` is not dyadic);
-  the `w.powi(7)` and `w.powi(-3) * w.powi(3)` checks (`:250-254`) stay, for example `(1 + i)^7 = 8 - 8i` and `(1 + i)^-2 = -i/2`.
-- Next step: read the complex-multiplication error bound in a numerical-analysis reference before citing it; then reword the Rustdoc to state the number of
-  rounded complex products (the first, one times the base, is exact) and that bound.
-- Scope: `crates/eunomia/src/types/complex/float.rs`.
-
 <a id="EUNOMIA-COUNT-CAST-EXPECT"></a>
 ## EUNOMIA-COUNT-CAST-EXPECT — `convert/count.rs` expects one cast lint but holds a narrowing cast [patch]
-- status: todo; priority: verification; milestone: M-numeric-hardening; needs: none; basis: e5b65f5edae5.
+- status: todo; priority: verification; milestone: M-special-functions; needs: none; basis: e5b65f5edae5.
 - Outcome: the module-scoped `#![expect]` in `crates/eunomia/src/convert/count.rs` names every cast lint that fires in the module, with a reason for each.
 - Evidence (read; verdict F5 of eunomia#182 `0dccc32c0da7`): `count.rs:15-19` expects only `clippy::cast_precision_loss` (integer to float); `F32::from_float` holds `value as f32`,
   an `f64`-to-`f32` narrowing, which is `clippy::cast_possible_truncation` (class recalled, not observed firing: `Cargo.toml:38` allows it workspace-wide).
@@ -191,7 +65,7 @@
 
 <a id="EUNOMIA-COUNT-TEST-MODULE"></a>
 ## EUNOMIA-COUNT-TEST-MODULE — `convert/count.rs` splits its tests across two modules [patch]
-- status: todo; priority: tightening; milestone: M-numeric-hardening; needs: none; basis: e5b65f5edae5.
+- status: todo; priority: tightening; milestone: M-special-functions; needs: none; basis: e5b65f5edae5.
 - Outcome: the `count.rs` unit tests live in one place: the inline `mod native_float_tests` joins the `mod tests;` file module (`convert/count/tests.rs`).
 - Evidence (read; verdict F8 of eunomia#182): `count.rs:296-297` declares `#[cfg(test)] mod tests;` and `:299-300` an inline `mod native_float_tests`, holding
   `constant_narrowing_preserves_analytic_boundaries` and `constant_narrowing_matches_runtime_across_every_exponent_and_sign`.
@@ -202,10 +76,10 @@
 
 <a id="EUNOMIA-FROM-F64-RENAME"></a>
 ## EUNOMIA-FROM-F64-RENAME — `FloatElement::from_f64` names its source type [major]
-- status: todo; priority: tightening; milestone: M-layout-derives; needs: none; basis: e5b65f5edae5.
+- status: todo; priority: tightening; milestone: M-special-functions; needs: none; basis: e5b65f5edae5.
 - Outcome: the trait method `FloatElement::from_f64` (`crates/eunomia/src/traits/float.rs:23`) carries a name that holds no source type, as the integrity conversion rule schedules for the next change of that method.
 - Evidence (read; verdict F6 of eunomia#182): #182 changed its primitive and wrapper implementations without the rename; `git grep -c from_f64 -- crates` sums to 111 lines at the basis.
-  A rename of a public trait method is a SemVer break reserved for the 0.14.0 API decision.
+  A rename of a public trait method is a SemVer break, admitted by the 0.13.0 milestone.
 - Acceptance: `git grep -n -w from_f64 -- crates` prints nothing (it also matches the inherent `F16::from_f64`/`Bf16::from_f64`, `types/floats.rs:177,293`, and the macro parameter `$from_f64`, `impls/wrappers/float.rs:12,15,26`: the rename covers them);
   every in-stack caller is updated in the same co-evolution unit; the replacement name and migration are in an ADR drafted first;
   `cargo semver-checks` reports the break under `[major]`.
@@ -213,26 +87,24 @@
 - Scope: `crates/eunomia/src/traits/float.rs`, `crates/eunomia/src/types/floats.rs`, its implementations, tests and docs, `CHANGELOG.md`, `docs/adr/`.
 
 <a id="EUNOMIA-CHECKLIST-RETIRE"></a>
-## EUNOMIA-CHECKLIST-RETIRE — reconcile historical checklist receipts [patch]
-- status: todo; priority: verification; milestone: M-0.12-cohort; needs: none; basis: bf0bce90eabd.
-- Outcome: Resolve the historical boxes with evidence or an owning board
-  item. Keep the active stable-release checklist as the execution view
-  for the versioned sprint plan.
+## EUNOMIA-CHECKLIST-RETIRE — root `checklist.md` is a retired board form [patch]
+- status: todo; priority: verification; milestone: M-special-functions; needs: none; basis: bf0bce90eabd.
+- Outcome: `checklist.md` (236 lines) is deleted with no open state lost: each of its 12 open boxes is closed with evidence or lives in a board item, as hyperion#107 did.
+  The board lint counts the file (`board_checklist_files` in `scripts/atlas-board-lint.py`, atlas) and the conformance scan holds that count non-increasing per member.
 - Evidence (`bf0bce90eabd`, read): the 12 `- [ ]` boxes sit in the 0.12.0 cohort section (3: file lines 18, 20, 21), `EUNOMIA-CONST-NATIVE-FLOAT` (4: lines 39-42), `E-037` (1),
   `ATLAS-EUNOMIA-NAN-CONTRACT-2026-08-21` (3), `ATLAS-EUNOMIA-NUMPY-CI-2026-08-20` (1). Line 21 (merge and publication) closes with the #182 merge (`b2477bd8fde1`) and the 0.12.0 publication.
   Lines 18, 20 and 40 hold the independent review of #182's final head: its post-merge review posted `judge` `failure` on `0dccc32c0da7`, and the `Item: EUNOMIA-0-12-COHORT-REVIEW` commits (`0d76dfba5928`, `188d5ca5927b`, in `bf0bce90eabd`) fixed the gating findings. Gates, checks and floors: the closing PR names their receipts; floors belong on consumer boards.
   Receipts of the `done` blocks it cites, deleted by the #216 filing sweep (each commit an ancestor of origin/main, run): `E-037` `a296e12` (PR #85); `ATLAS-EUNOMIA-NAN-CONTRACT-2026-08-21` `834bd3b`, docs `8c4510e`;
   `ATLAS-EUNOMIA-NUMPY-CI-2026-08-20` CI run `33840122785` at `02397fa` (success; NumPy feature contract job success). ADR 0010 delivers CONST-NATIVE-FLOAT in 0.12.0 (`0dccc32`, in tag `crate-eunomia-v0.12.0`). Outside the file, `docs/adr/0009-default-release-version.md:43` reads "the backlog and checklist record the release as pending".
-- Acceptance: Every historical box identifies an item, a landed commit or
-  a release receipt, or stays open with its missing evidence recorded.
-  The stable checklist links to the same sprint criteria as the backlog.
-- Next step: Reconcile historical evidence when closing the 0.12 cohort
-  records below.
-- Scope: historical sections of `checklist.md` and their evidence links.
+- Acceptance: `git ls-files checklist.md` prints nothing at the closing PR head (it prints the file at the basis); the closing PR body names, for each of the 12 boxes,
+  the item ID or the landed commit or receipt that closes it; `git grep -n -i checklist -- docs` is empty; `backlog.md` stays at or under 1000 lines;
+  `docs/adr/0009-default-release-version.md` gains a `Revision <date>:` line for the rewording, as ADRs 0010 and 0011 have at line 7 (`git grep -n '^Revision'` over it prints nothing at the basis).
+- Next step: check CONST-NATIVE-FLOAT boxes 39, 41 and 42 (42, the archive-identity check, is EUNOMIA-ADR-RELEASE-RESIDUE's acceptance; 40 is closed above) against `0dccc32`, the 0.12.0 tag and the registry, fold any still open into an item, delete the file, reword ADR 0009:43 with a revision note.
+- Scope: `checklist.md`, `backlog.md`, `docs/adr/0009-default-release-version.md`.
 
 <a id="EUNOMIA-LADDER-0-12-CLOSE"></a>
 ## EUNOMIA-LADDER-0-12-CLOSE — the ladder and scope ADR 0012 still treat the published 0.12 cohort as an open bundle [patch]
-- status: todo; priority: verification; milestone: M-0.12-cohort; needs: none; basis: bf0bce90eabd.
+- status: todo; priority: verification; milestone: M-special-functions; needs: none; basis: bf0bce90eabd.
 - Outcome: no ladder, ADR or board text names the deleted bundle item or calls the 0.12 cohort blocked: M-0.12-cohort closes, M-1.0 drops it from `needs:`, and ADR 0011 and ADR 0012 cite what delivered it.
   Closing the block removes its outcome text, so a dated scope-ADR revision note and a judge verdict carry the change; no exit is edited in place.
 - Evidence (`bf0bce90eabd`, read): `backlog/milestones.md:8` names the deleted item as the M-0.12-cohort work and `:9` has M-1.0 need the block; ADR 0012 `:13`, `:26` and `:39` say "blocked"; ADR 0011 `:6` reads `Delivery: EUNOMIA-NUMPY-030-UNRELEASED-BUNDLE`.
@@ -245,7 +117,7 @@
 
 <a id="EUNOMIA-ADR-RELEASE-RESIDUE"></a>
 ## EUNOMIA-ADR-RELEASE-RESIDUE — ADR 0011 keeps pre-publication steps and ADR 0010 reads as a directive about consumer ranges [patch]
-- status: todo; priority: verification; milestone: M-0.12-cohort; needs: none; basis: bf0bce90eabd.
+- status: todo; priority: verification; milestone: M-special-functions; needs: none; basis: bf0bce90eabd.
 - Outcome: ADR 0011 and ADR 0010 describe the 0.12.0 release as it happened: no pre-publication instruction remains, the archive-identity check is recorded or dropped, and the consumer sentence states what consumers did.
 - Evidence (`bf0bce90eabd`, read; judge verdict on eunomia#214 round 1, F3, F6, F11): ADR 0011 `:80-82` reads "Coordinate Aequitas #140/141 ... before the automatic publisher runs. Verify immutable 0.12 archive identity and checksum after authorized publication.";
   no read artifact records that check (crates.io lists a sha256 checksum for eunomia 0.12.0; it was not compared with the tagged tree). ADR 0011 `:56` and `:82` are 126 and 114 characters in a file wrapped near 80.
@@ -257,7 +129,7 @@
 
 <a id="EUNOMIA-RELEASE-NOTES-GAPS"></a>
 ## EUNOMIA-RELEASE-NOTES-GAPS — the 0.12 notes give the CPython Python floor for every interpreter and the 0.11 notes omit the reduced-precision floor [patch]
-- status: todo; priority: verification; milestone: M-0.12-cohort; needs: none; basis: bf0bce90eabd.
+- status: todo; priority: verification; milestone: M-special-functions; needs: none; basis: bf0bce90eabd.
 - Outcome: `README.md`, the CHANGELOG `[0.12.0]` entry and ADR 0011 state the Python floor of the optional NumPy boundary per interpreter, and CHANGELOG `[0.11.0]` lists `FloatElement::floor` for the reduced-precision family (`9d29a66`).
 - Evidence (`bf0bce90eabd`, read; judge verdict on eunomia#214 round 1, F6, F10): `README.md:62`, `CHANGELOG.md:61-62` and ADR 0011 `:48` say Python 3.9 with no interpreter; `pyo3-ffi-0.30.1/build.rs:39-51` (local registry source) sets CPython min 3.9, PyPy 3.11, GraalPy 3.10.
   `9d29a66` is an ancestor of tag `crate-eunomia-v0.11.0` and not of `crate-eunomia-v0.10.0` (run); `git grep -n -i floor -- CHANGELOG.md` prints only `:162` (`binary_exponent`), and `git grep -c -i digamma -- CHANGELOG.md` prints 1, so the search finds an entry that exists.
@@ -269,7 +141,7 @@
 
 <a id="EUNOMIA-POWI-BOUND-MARGIN"></a>
 ## EUNOMIA-POWI-BOUND-MARGIN — `assert_outside_bound` compares in `f64` without stating why `f64` cannot flip it [patch]
-- status: todo; priority: verification; milestone: M-numeric-hardening; needs: none; basis: ac61854df78a45a2144bf3aa9dc0c21858fa892f.
+- status: todo; priority: verification; milestone: M-special-functions; needs: none; basis: ac61854df78a45a2144bf3aa9dc0c21858fa892f.
 - Outcome: a comment above `assert_outside_bound` names the least ratio of error to bound over its callers, 8/3, and says `f64` rounding of the bound and the comparison is far smaller.
 - Evidence (`ac61854df78a45a2144bf3aa9dc0c21858fa892f`, read; ratios derived in exact rationals): `crates/eunomia/tests/float_element/powi_saturation.rs:254-271` computes `bound` (`:256-261`) and compares (`:268`) in `f64`, with one doc line and no word on the margin;
   its two callers (`:276-277`) have error over bound `(900−240)/900 ÷ 1/16` = 176/15 (`F8` 30²) and `(9−3)/9 ÷ 1/4` = 8/3 (`Bf4` 3²), against `f64` relative rounding of about 2^-52. The `.powi` in the bound is `f64::powi`, not the trait method.
@@ -280,7 +152,7 @@
 
 <a id="EUNOMIA-COMPLEX-EXTREMUM-SIGNED-ZERO"></a>
 ## EUNOMIA-COMPLEX-EXTREMUM-SIGNED-ZERO — `Complex::max_scalar` and `min_scalar` return the first argument when parts differ only in zero sign [patch]
-- status: todo; priority: verification; milestone: M-numeric-hardening; needs: none; basis: f4f6da2e038f22f21b7581c27dce127771223f42.
+- status: todo; priority: verification; milestone: M-special-functions; needs: none; basis: f4f6da2e038f22f21b7581c27dce127771223f42.
 - Outcome: for `Complex<T>` with real `T`, `max_scalar` and `min_scalar` return one bit pattern for either argument order, as the wrapper default does (`traits/numeric.rs:81-82,110-111`: `min(-0, +0)` is `-0`, `max(-0, +0)` is `+0`; the primitive `f32` and `f64` overrides may return either zero, so the rule for `Complex64` is the `Complex` override's own), or the Complex docs state the tie rule.
 - Evidence (`f4f6da2e038f22f21b7581c27dce127771223f42`, read; re-validated against judge of eunomia#231, F5; the branch logic was run in a Python model of IEEE `==`, `>` and `>=`, not the Rust code): `impls/primitives/numeric.rs:356-372` returns `self` when `re` compares equal and `im` meets `<=`/`>=`; `-0 == +0`, so
   `max_scalar((-0, 0), (+0, 0))` is `(-0, 0)` and the reversed call `(+0, 0)`; `min_scalar` is the same, and an `im` zero sign behaves alike. The real default (`traits/numeric.rs:97-99`) resolves the zero tie by sign; the Complex override never does. `tests/complex_provider_contract.rs` has no signed-zero cell (`git grep -n -i -E 'to_bits|-0\.0|signed'` over it prints nothing). The override compares the parts with `<`, `==` and `>` and calls no component `min_scalar` (ADR 0013 `:123-125` lists recursion through the component's `min_scalar` as a rejected alternative for the nested case), so the acceptance below holds under either outcome of EUNOMIA-PRIMITIVE-ZERO-TIE.
@@ -291,31 +163,20 @@
 - Next step: decide the tie rule (the wrapper rule applied per component, `min(-0, +0)` is `-0` and `max(-0, +0)` is `+0`, is the recommended one), then add the test or the doc; the priority becomes `correctness` if the rule is the wrapper rule and the override is changed.
 - Scope: `crates/eunomia/src/impls/primitives/numeric.rs`, `crates/eunomia/tests/complex_provider_contract.rs`.
 
-<a id="EUNOMIA-ADR3-BYTEMUCK-GATING"></a>
-## EUNOMIA-ADR3-BYTEMUCK-GATING — ADR 0003 D2 says the bytemuck interop is unconditional while the ladder and E-026 plan to gate it [patch]
-- status: todo; priority: verification; milestone: M-layout-derives; needs: none; basis: 0a6bfda3a8a67d548edbcb3f4bb830b5c7f2af9f.
-- Outcome: ADR 0003 D2 and the board agree on whether `bytemuck` becomes an optional dependency, and the M-layout-derives exit no longer names the merged branch `feat/eunomia-layout-derives`.
-- Evidence (`0a6bfda3a8a67d548edbcb3f4bb830b5c7f2af9f`, read; judge of eunomia#226, filed): ADR 0003 `:60` reads "interop is unconditional rather than feature-gated" and `crates/eunomia/Cargo.toml:13` declares `bytemuck` non-optional, as D2 says; `backlog/milestones.md:7`, E-026 (`backlog.md`) and `gap_audit.md:71,172` plan "bytemuck optional, default-on" gating.
-  E-026 names hephaestus as the `default-features = false` consumer that relies on `bytemuck::Pod`; hephaestus (origin/master `fbc786279dd4`) has 0 `bytemuck` manifests and 0 `.rs` files naming it, coeus (origin/main `fbfbaafff8d2`) has 7 and 8. `milestones.md:6` names `feat/eunomia-layout-derives`, the head of PR #86 (merged; #87 delivered from `fix/eunomia-layout-derives-delivery`); neither remote branch exists.
-- Acceptance: with A = `git grep -n 'unconditional rather than feature-gated' -- docs/adr/0003-native-byte-layout-and-reduced-precision.md | wc -l` and B = `git grep -n -i -E 'bytemuck.{0,12}(gating|optional)|(gating|optional).{0,12}bytemuck' -- backlog.md backlog/milestones.md gap_audit.md | wc -l`, A prints 1 and B prints 4 at the basis, and at the closing head exactly one of them prints 0 and the other at least 1 (the decision is one-sided);
-  `git grep -n 'feat/eunomia-layout-derives' -- backlog/milestones.md` prints nothing (`:6` at the basis); the closing change adds a dated `Revision` line to ADR 0003 (D2 changed) or to ADR 0012 with a judge verdict on the ladder edit (exit retired).
-- Next step: record the decision; recommended option: keep D2 and retire the gating exit, since the code matches D2 and the driving consumer no longer depends on `bytemuck` (a veto point). Overturned by: a `default-features = false` consumer that must keep `bytemuck` out of its graph; none is read (hephaestus `fbc786279dd4` has 0 manifests and 0 files naming it, coeus `fbfbaafff8d2` uses it in 7 and 8), or a measurement that the unconditional `bytemuck` edge costs a consumer build time or binary size.
-- Scope: `docs/adr/0003-native-byte-layout-and-reduced-precision.md`, `docs/adr/0012-release-scope-1-0.md`, `backlog/milestones.md`, `backlog.md` (E-026), `gap_audit.md` (`:71`, `:172`).
-
 <a id="EUNOMIA-CHANGELOG-NEON-VERIFIED"></a>
-## EUNOMIA-CHANGELOG-NEON-VERIFIED — tie the NEON f8 claim to the witnessed revision [patch]
-- status: todo; priority: verification; milestone: M-platform-qualification; needs: none; basis: 0a6bfda3a8a67d548edbcb3f4bb830b5c7f2af9f.
-- Outcome: the `CHANGELOG.md` E-030 entry distinguishes the original record from the later native run. Cite the [baseline receipt](gap_audit.md#native-replay-and-focused-probes) with its revision and target.
+## EUNOMIA-CHANGELOG-NEON-VERIFIED — the CHANGELOG says the NEON f8 decode was verified on aarch64 and no aarch64 run exists [patch]
+- status: todo; priority: verification; milestone: M-special-functions; needs: none; basis: 0a6bfda3a8a67d548edbcb3f4bb830b5c7f2af9f.
+- Outcome: the `CHANGELOG.md` E-030 entry states what ran: the exhaustive differential exists as an aarch64-only test that has not been executed (E-030), or cites its run once E-030 closes.
 - Evidence (`0a6bfda3a8a67d548edbcb3f4bb830b5c7f2af9f`, read; judge of eunomia#226, filed): `CHANGELOG.md:248-253` reads "bit-exact against the scalar conversion kernel ... verified by an exhaustive phase-and-length differential test on aarch64";
   the test `neon_f8_unpack_bit_matches_scalar_for_every_byte_and_phase` is `cfg(target_arch = "aarch64")` (`crates/eunomia/tests/subbyte_convert.rs:307`) and every `runs-on` under `.github/workflows` is `ubuntu-latest` (`ci.yml:40,68,150,198`, `msrv.yml:39`, `book-pages.yml:54`); E-030 records that the test "was not executed". `gap_audit.md` G-T2 carried the same claim and is corrected by the filing PR.
 - Acceptance: `git grep -n 'verified by an exhaustive phase-and-length differential test on' -- CHANGELOG.md` prints nothing (`:251` at the basis); `git grep -c 'neon::unpack_f8_to_f32' -- CHANGELOG.md` prints 1 (the entry survives; deleting it fails);
-  the entry links to the native Apple Silicon receipt at `eb44a5014ad8`. Record final-candidate execution separately in the 0.14.3 sprint.
+  `git grep -n -i 'not executed' -- CHANGELOG.md` prints a line inside that entry (none at the basis), unless E-030 has closed with a recorded run, which the entry then cites.
 - Next step: reword `CHANGELOG.md:248-253` from E-030's text.
 - Scope: `CHANGELOG.md`.
 
 <a id="EUNOMIA-AVX2-F8-TEST-COMMENT"></a>
 ## EUNOMIA-AVX2-F8-TEST-COMMENT — the AVX2 f8 differential test's doc comment calls a gather decode branchless and cites E-031 [patch]
-- status: todo; priority: verification; milestone: M-platform-qualification; needs: none; basis: 0a6bfda3a8a67d548edbcb3f4bb830b5c7f2af9f.
+- status: todo; priority: verification; milestone: M-special-functions; needs: none; basis: 0a6bfda3a8a67d548edbcb3f4bb830b5c7f2af9f.
 - Outcome: the doc comment above `avx2_f8_unpack_bit_matches_scalar_for_every_byte` describes the decode it tests: a 256-entry table gather, retained after E-032 measured the branchless form slower.
 - Evidence (`0a6bfda3a8a67d548edbcb3f4bb830b5c7f2af9f`, read; judge of eunomia#226, filed): `crates/eunomia/tests/subbyte_convert.rs:280` reads "the branchless AVX2 `f8 -> f32` decode (E-031)"; `avx2::unpack_f8_to_f32` (`crates/eunomia/src/packed/unpack/intrinsics/avx2.rs:274-302`) indexes `TABLE_BITS: [u32; 256]` through `_mm256_i32gather_ps` (`:294`);
   E-032 records the branchless form implemented, about 27% slower, and the gather kept; E-031 is the F16C bulk conversion (`CHANGELOG.md:327`).
@@ -325,7 +186,7 @@
 
 <a id="EUNOMIA-NOSTD-AVX512-DETECTION-TEST"></a>
 ## EUNOMIA-NOSTD-AVX512-DETECTION-TEST — no test pins the no_std AVX-512 detection arms that E-028 corrected [patch]
-- status: todo; priority: verification; milestone: M-platform-qualification; needs: none; basis: 0a6bfda3a8a67d548edbcb3f4bb830b5c7f2af9f.
+- status: todo; priority: verification; milestone: M-special-functions; needs: none; basis: 0a6bfda3a8a67d548edbcb3f4bb830b5c7f2af9f.
 - Outcome: a test fails when either no_std AVX-512 detection arm drops its `avx512vl` requirement, the defect E-028 fixed without a test.
 - Evidence (`0a6bfda3a8a67d548edbcb3f4bb830b5c7f2af9f`, read; judge of eunomia#226, F1): `crates/eunomia/src/packed/unpack/arch.rs:12-17` (`has_avx512bw`) and `:34-38` (`has_avx512f`) are `cfg!(target_feature = ...)` expressions under `#[cfg(not(feature = "std"))]`; `git grep -n 'has_avx512' -- crates/eunomia/tests crates/eunomia/benches` prints nothing and `arch.rs` has no `cfg(test)` module.
   The CI feature matrix runs `cargo check`, not tests, for `--no-default-features` (`.github/workflows/ci.yml:116-130`), at default target features where `cfg!(target_feature = "avx512f")` is false, so no run evaluates an arm true. E-028 recorded "No unit test"; its entry was deleted from the board and the limit is recorded nowhere else.
@@ -335,7 +196,7 @@
 
 <a id="EUNOMIA-ZERO-TIE-TEST-SHAPE"></a>
 ## EUNOMIA-ZERO-TIE-TEST-SHAPE — eight type-named tests pin the wrapper zero tie that one property test would pin [patch]
-- status: todo; priority: verification; milestone: M-numeric-hardening; needs: none; basis: f4f6da2e038f22f21b7581c27dce127771223f42.
+- status: todo; priority: verification; milestone: M-special-functions; needs: none; basis: f4f6da2e038f22f21b7581c27dce127771223f42.
 - Outcome: `float_order.rs` pins the wrapper zero tie in one test named for the property: for each of `F32`, `F64`, `F16`, `Bf16`, `Bf8`, `Bf4`, `F8` and `F4` it calls `min_scalar` and `max_scalar` on `(+0, -0)` and `(-0, +0)` (the two orders and two functions the eight tests cover today), compares `to_bits` or the raw code, never float `==`, and reports every mismatching type, function and order in one failure.
 - Evidence (`f4f6da2e038f`, read; judge of eunomia#231, F1): `crates/eunomia/tests/float_order.rs:307-333` holds `wrapper_zero_test!` and eight invocations named `f32_`, `f64_`, `f16_`, `bf16_`, `bf8_`, `bf4_`, `f8_` and `f4_wrapper_zero_sign`; the loop at `:313-317` covers both orders and both functions per type. Standards (generic instantiation coverage) ask for one body over the shipped type list named for the property.
   Older tests in the file (`bf8_orders_as_ieee754`, `f16_negatives_sort_below_positives`) carry the same naming and stay out of scope.
@@ -347,7 +208,7 @@
 
 <a id="EUNOMIA-ZERO-TIE-CHANGELOG"></a>
 ## EUNOMIA-ZERO-TIE-CHANGELOG — CHANGELOG `[Unreleased]` has no entry for the wrapper `min_scalar`/`max_scalar` zero-sign change [patch]
-- status: todo; priority: verification; milestone: M-numeric-hardening; needs: EUNOMIA-PRIMITIVE-ZERO-TIE; basis: f4f6da2e038f22f21b7581c27dce127771223f42.
+- status: todo; priority: verification; milestone: M-special-functions; needs: EUNOMIA-PRIMITIVE-ZERO-TIE; basis: f4f6da2e038f22f21b7581c27dce127771223f42.
 - Outcome: `CHANGELOG.md` `[Unreleased]` has a `### Fixed` entry saying that `min_scalar` and `max_scalar` of `F16`, `Bf16`, `F32`, `F64`, `Bf8`, `Bf4`, `F8` and `F4` return `-0` and `+0` respectively for a mixed-sign zero pair in either argument order, and the primitive `f32`/`f64` sentence ADR 0005 holds once EUNOMIA-PRIMITIVE-ZERO-TIE closes (the need).
 - Evidence (`f4f6da2e038f`, read; judge of eunomia#231, F2): `[Unreleased]` holds `### Added`, `### Breaking` and `### Migration` only (`CHANGELOG.md:5-30`). Convention (run): `git log -6 origin/main -- CHANGELOG.md` shows fix commits adding entries by hand (`3320574`, `ac9729b`), and `git ls-tree -r origin/main --name-only` lists no changelog generator configuration (`cliff`, `release-plz`, `release.toml`); this item follows that history, while stack policy generates the changelog from conventional-commit subjects at release, a conflict this item does not resolve.
   At tag `crate-eunomia-v0.12.1` the default selected the zero with `is_negative_zero`, `value == T::ZERO && value.bitand(T::SIGN_MASK) == T::SIGN_MASK` (`traits/numeric.rs:289-291`, read), true for `+0` under float equality: derived, not run, that the released wrappers returned the first argument of `min_scalar` and the second of `max_scalar` for a zero pair.
@@ -357,7 +218,7 @@
 
 <a id="EUNOMIA-ADR5-REVISION-NOTE"></a>
 ## EUNOMIA-ADR5-REVISION-NOTE — ADR 0005 narrowed its Decision to the wrappers without a dated revision note [patch]
-- status: todo; priority: verification; milestone: M-numeric-hardening; needs: none; basis: f4f6da2e038f22f21b7581c27dce127771223f42.
+- status: todo; priority: verification; milestone: M-special-functions; needs: none; basis: f4f6da2e038f22f21b7581c27dce127771223f42.
 - Outcome: ADR 0005 carries one dated `Revision` note saying its Decision moved from "all real floating-point implementations" to the eight wrappers, that primitive `f32` and `f64` return either zero on a mixed-sign tie, and the evidence for the change (eunomia#231).
 - Evidence (`f4f6da2e038f`, read; judge of eunomia#231, F3): the Decision opened "one value contract for all real floating-point implementations" and said the primitive overrides "implement the same table" (`git show 9ccfb01^:docs/adr/0005-real-scalar-min-max-special-values.md`, lines 23 and 36); at the basis it reads "for the real floating-point wrappers" and lets the primitives return either zero (`:23`, `:34-36`).
   ADR governance rewrites a changed decision in place with a dated revision note; `git grep -n '^Revision' -- docs/adr/0005-real-scalar-min-max-special-values.md` prints nothing, while ADRs 0004, 0010, 0011 and 0013 carry them (`0013:8`).
@@ -367,7 +228,7 @@
 
 <a id="EUNOMIA-PRIMITIVE-ZERO-TIE"></a>
 ## EUNOMIA-PRIMITIVE-ZERO-TIE — ADR 0005 decides either-zero for primitive `f32`/`f64` on a premise std contradicts; confirm or revise [patch]
-- status: todo; priority: verification; milestone: M-numeric-hardening; needs: none; basis: f4f6da2e038f22f21b7581c27dce127771223f42.
+- status: todo; priority: verification; milestone: M-special-functions; needs: none; basis: f4f6da2e038f22f21b7581c27dce127771223f42.
 - Outcome: ADR 0005 confirms or revises its Accepted decision that `f32` and `f64` may return either zero on a mixed-sign tie, with std's documented behaviour as the rationale and the strongest rejected alternative recorded; the trait docs, the primitive override comments and the tests agree.
 - Evidence (`f4f6da2e038f`, read; judge of eunomia#231, F4 and N3): ADR 0005 `:34-36` states either-zero and `:58-59` keeps "the existing zero-cost path"; both sit beside the pre-#231 premise that the primitives "implement the same table" (`git show 9ccfb01^:docs/adr/0005-real-scalar-min-max-special-values.md`, line 36), which std does not give: core 1.97.0 `library/core/src/num/f32.rs:1027-1033` (`max`) and `:1054-1060` (`min`) say that for inputs that compare equal, `+0.0` and `-0.0` included, either "may be returned non-deterministically" (read at the pinned toolchain). `impls/primitives/numeric.rs:94-103` returns `self.min(other)` and `self.max(other)`.
   So `F32` and `f32` may return different zeros, and a reduction over `f32` may change its zero sign with target or optimization (derived from the std text and the two code paths, not run). The only other signed-zero tie item is EUNOMIA-COMPLEX-EXTREMUM-SIGNED-ZERO (`Complex`, not primitives).
@@ -379,7 +240,7 @@
 
 <a id="EUNOMIA-PRIMITIVE-ZERO-TIE-TEST"></a>
 ## EUNOMIA-PRIMITIVE-ZERO-TIE-TEST — no test asserts that a primitive mixed-sign zero pair gives a zero [patch]
-- status: todo; priority: verification; milestone: M-numeric-hardening; needs: none; basis: f4f6da2e038f22f21b7581c27dce127771223f42.
+- status: todo; priority: verification; milestone: M-special-functions; needs: none; basis: f4f6da2e038f22f21b7581c27dce127771223f42.
 - Outcome: one test calls `min_scalar` and `max_scalar` on `f32` and `f64` with `(+0, -0)` and `(-0, +0)`, eight calls, and asserts each result is a zero of either sign (`abs().to_bits() == 0`), so the either-zero contract of the primitives has a failing case in every call.
 - Evidence (`f4f6da2e038f`, read; judge of eunomia#231, F7 and N4): before #231 `assert_real_min_max_contract::<f32>` and `::<f64>` asserted `min_zero == negative_zero` under float equality (`git show 9ccfb01^:crates/eunomia/tests/float_order.rs`, lines 285 and 303), which fails when the override returns a nonzero value; the change removed it for the primitives and added nothing.
   Searched at the basis, not claimed complete: direct `min_scalar`/`max_scalar` calls in `crates/eunomia/tests` (`float_element.rs:102-103`, `integer_element.rs:42-43`, `complex_provider_contract.rs`, `float_order.rs`) and the `RealField::clamp` calls of `float_order.rs:337-339` pass no mixed-sign zero pair to a primitive.
@@ -390,7 +251,7 @@
 
 <a id="EUNOMIA-MINMAX-DOC-ORDER"></a>
 ## EUNOMIA-MINMAX-DOC-ORDER — the `min_scalar`/`max_scalar` docs no longer say the zero tie is independent of operand order [patch]
-- status: todo; priority: verification; milestone: M-numeric-hardening; needs: none; basis: f4f6da2e038f22f21b7581c27dce127771223f42.
+- status: todo; priority: verification; milestone: M-special-functions; needs: none; basis: f4f6da2e038f22f21b7581c27dce127771223f42.
 - Outcome: the Rustdoc of `NumericElement::min_scalar` and `max_scalar` states that the wrapper default returns `-0` for `min` and `+0` for `max` in either argument order, as ADR 0005 (`:56`) and the book (`docs/book/numeric_element.md`) do, and carries a doctest asserting it.
 - Evidence (`f4f6da2e038f`, read; judge of eunomia#231, F8): `crates/eunomia/src/traits/numeric.rs:81-82` and `:110-111` read "`min(-0, +0)` is `-0` in the wrapper default"; before #231 the same lines ended "`-0`, independent of operand order" (`git show 9ccfb01^:crates/eunomia/src/traits/numeric.rs`, lines 82 and 111), so `min(-0, +0)` now reads as one order. Neither doc block holds a code fence at the basis.
 - Acceptance: `cargo test --doc -p eunomia -- --list 2>/dev/null | grep -c -E 'NumericElement::(min|max)_scalar'` prints 2 (0 at the basis; derived from rustdoc's listing of doctests by item path, unrun), and `cargo test --doc -p eunomia` passes. Each doctest calls its function on `F32` pairs in both orders and compares `to_bits`; that it does, and that the prose says "either order" and keeps "in the wrapper default", is review-judged.
@@ -399,22 +260,22 @@
 
 <a id="EUNOMIA-USIZE-CHECKED-COUNT-ROWS"></a>
 ## EUNOMIA-USIZE-CHECKED-COUNT-ROWS — the checked float-to-`usize` conversion exists, but its `usize` classes and the `ceil` idiom are pinned only for `f64` [patch]
-- status: todo; priority: verification; milestone: M-numeric-hardening; needs: none; basis: 05c66d54c7f0937a94f11a497385e43c60009735.
+- status: todo; priority: verification; milestone: M-special-functions; needs: none; basis: 05c66d54c7f0937a94f11a497385e43c60009735.
 - Outcome: `usize::try_from_rounded` ([`IntegerTarget`](crates/eunomia/src/convert/integer.rs)) is the checked conversion a float-to-count site needs (NaN, either infinity, a value that rounds below 0 and one that rounds to 2^64 or above return a typed `IntegerConversionError`; a value in `[-0.5, 0)` rounds to `-0.0` and gives `Ok(0)`); a test over every `FloatElement` format and the idiom `usize::try_from_rounded(x.ceil())` pin the classes the suite leaves open, and its Rustdoc shows the idiom.
-- Evidence (read at the basis, not run): `convert/integer.rs` `try_from_rounded` returns `Err` for NaN, infinities and `value < 0.0 || value >= 2^64` (`value` the rounded value) at the reviewed 64-bit target before `value as usize`; the implementation derives the exponent from `usize::BITS`. It is in tag `crate-eunomia-v0.12.1` and the registry source of 0.12.1, so a consumer on `0.12.1` needs no eunomia change. The helios board (`backlog.md` H-130, H-137) says to check the locked eunomia for it and add it if absent; it is present. `convert/integer/tests.rs` pins `usize` at `-1.0`, 2^64 and 2^64 - 2048 (18446744073709549568) for `f64` only (`unsigned_boundary!`) and no test calls `try_from_rounded` on a `ceil()` result, the form of the three helios sites (`projector.rs:46`, `dvh.rs:131`, `gamma.rs:145`). Already pinned for every format and not repeated: NaN, infinities, `±0.5`, the `1.5` tie (`tests.rs:54-78`, `:185-200`) and the `Bf4`, `F8`, `F4` extrema (`:144-158`, `:234-239`). Default `FloatElement::ceil` (`traits/float.rs:345-346`, `libm::ceilf`) serves every format but the native-`f64` override (`native_f64.rs:171`); its only assertion is `wrappers/float.rs:200`, `f64`.
-- Acceptance: `cargo nextest run -p eunomia -E 'test(checked_count_classes_after_ceil)'` runs 1 test and passes (none matches at the basis); the target-neutral cases run without a width assertion, with separate 64-bit boundary rows and corresponding width-specific cases for other supported pointer widths. One generic body, instantiated for `f32`, `f64`, `F16`, `Bf16`, `Bf8`, `Bf4`, `F8`, `F4`, `F32`, `F64`, asserts with `assert_eq!` on the `Result`: `(0.5).ceil()` `Ok(1)` and `(-0.5).ceil()` (`-0.0`) `Ok(0)` for all ten; for the seven formats other than `Bf4`, `F8`, `F4`: `-1.0` `Err(OutOfRange)`, an exact integer `Ok`, and the greatest finite value as an explicit constant, never `T::MAX_VALUE` (the infinity for `F16`, `Bf16`, `Bf8`, `F32`, `F64`): `F16` 65504 `Ok(65504)`, `Bf8` 57344 `Ok(57344)`, `f32`/`F32`/`f64`/`F64`/`Bf16` (`f32::MAX`, `f64::MAX`, `(2 - 2^-7) * 2^127`) `Err(OutOfRange)`; boundary rows: `f64`/`F64` 2^64 - 2^11 `Ok(18446744073709549568)`, `f32`/`F32` 2^64 - 2^40 `Ok(18446742974197923840)`, `Bf16` 2^64 - 2^56 `Ok(18374686479671623680)`, and 2^64 `Err(OutOfRange)` for each of the three. On a supported 32-bit target, run the equivalent `2^32` boundary and adjust the greatest-finite cases by `usize::BITS`. Mutants killed that survive the basis (by reading, not run): default `ceil` using `libm::floorf` (`(0.5).ceil()` gives `Ok(0)`, `(-0.5).ceil()` gives `Err(OutOfRange)`) and a top-of-range rounding error in `to_f64` or `round_ties_even` of `f32`, `Bf16`, `F16`, `Bf8` (the boundary and greatest-finite rows); the `f64` rows already kill a saturating `Ok(value as usize)`. `cargo test --doc -p eunomia -- --list 2>/dev/null | grep -c 'IntegerTarget::try_from_rounded'` prints 2 (1 at the basis; a second doctest fence on `try_from_rounded` showing `usize::try_from_rounded((2.25_f64).ceil())` equal to `Ok(3)`; listing form derived, unrun), and `cargo test --doc -p eunomia convert::integer` passes.
+- Evidence (read at the basis, not run): `convert/integer.rs` `try_from_rounded` returns `Err` for NaN, infinities and `value < 0.0 || value >= 2^64` (`value` the rounded value) before `value as usize`; it is in tag `crate-eunomia-v0.12.1` and the registry source of 0.12.1, so a consumer on `0.12.1` needs no eunomia change. The helios board (`backlog.md` H-130, H-137) says to check the locked eunomia for it and add it if absent; it is present. `convert/integer/tests.rs` pins `usize` at `-1.0`, 2^64 and 2^64 - 2048 (18446744073709549568) for `f64` only (`unsigned_boundary!`) and no test calls `try_from_rounded` on a `ceil()` result, the form of the three helios sites (`projector.rs:46`, `dvh.rs:131`, `gamma.rs:145`). Already pinned for every format and not repeated: NaN, infinities, `±0.5`, the `1.5` tie (`tests.rs:54-78`, `:185-200`) and the `Bf4`, `F8`, `F4` extrema (`:144-158`, `:234-239`). Default `FloatElement::ceil` (`traits/float.rs:345-346`, `libm::ceilf`) serves every format but the native-`f64` override (`native_f64.rs:171`); its only assertion is `wrappers/float.rs:200`, `f64`.
+- Acceptance: `cargo nextest run -p eunomia -E 'test(checked_count_classes_after_ceil)'` runs 1 test and passes (none matches at the basis); its first statement asserts `usize::BITS == 64`, and one generic body, instantiated for `f32`, `f64`, `F16`, `Bf16`, `Bf8`, `Bf4`, `F8`, `F4`, `F32`, `F64`, asserts with `assert_eq!` on the `Result`: `(0.5).ceil()` `Ok(1)` and `(-0.5).ceil()` (`-0.0`) `Ok(0)` for all ten; for the seven formats other than `Bf4`, `F8`, `F4`: `-1.0` `Err(OutOfRange)`, an exact integer `Ok`, and the greatest finite value as an explicit constant, never `T::MAX_VALUE` (the infinity for `F16`, `Bf16`, `Bf8`, `F32`, `F64`): `F16` 65504 `Ok(65504)`, `Bf8` 57344 `Ok(57344)`, `f32`/`F32`/`f64`/`F64`/`Bf16` (`f32::MAX`, `f64::MAX`, `(2 - 2^-7) * 2^127`) `Err(OutOfRange)`; boundary rows: `f64`/`F64` 2^64 - 2^11 `Ok(18446744073709549568)`, `f32`/`F32` 2^64 - 2^40 `Ok(18446742974197923840)`, `Bf16` 2^64 - 2^56 `Ok(18374686479671623680)`, and 2^64 `Err(OutOfRange)` for each of the three. Mutants killed that survive the basis (by reading, not run): default `ceil` using `libm::floorf` (`(0.5).ceil()` gives `Ok(0)`, `(-0.5).ceil()` gives `Err(OutOfRange)`) and a top-of-range rounding error in `to_f64` or `round_ties_even` of `f32`, `Bf16`, `F16`, `Bf8` (the boundary and greatest-finite rows); the `f64` rows already kill a saturating `Ok(value as usize)`. `cargo test --doc -p eunomia -- --list 2>/dev/null | grep -c 'IntegerTarget::try_from_rounded'` prints 2 (1 at the basis; a second doctest fence on `try_from_rounded` showing `usize::try_from_rounded((2.25_f64).ceil())` equal to `Ok(3)`; listing form derived, unrun), and `cargo test --doc -p eunomia convert::integer` passes.
 - Not filed: a ceil or floor variant, a variant that rejects non-integral input and a scalar-trait method: composition with `ceil()` is exact, and the three sites above need nothing more; an additive [minor] method waits for a consumer composition cannot serve.
 - Next step: add the generic test to `convert/integer/tests.rs` (332 lines) and the second doctest fence to the `try_from_rounded` Rustdoc.
 - Scope: `crates/eunomia/src/convert/integer/tests.rs`, `crates/eunomia/src/convert/integer.rs` (the `try_from_rounded` doc only).
 
 <a id="EUNOMIA-REALFIELD-LN10-MIN-POSITIVE"></a>
 ## EUNOMIA-REALFIELD-LN10-MIN-POSITIVE — `RealField` has no `LN_10` and no smallest-positive-normal constant [minor]
-- status: todo; priority: feature; milestone: M-layout-derives; needs: none; basis: f4f6da2e038f22f21b7581c27dce127771223f42.
+- status: todo; priority: feature; milestone: M-special-functions; needs: none; basis: f4f6da2e038f22f21b7581c27dce127771223f42.
 - Outcome: generic code over `T: RealField` names `<T as RealField>::LN_10` and `<T as RealField>::MIN_POSITIVE`, the natural logarithm of 10 and the smallest positive normal value of `T`, without converting a literal.
 - Evidence (`f4f6da2e038f`, read; relayed by the lead, not read: the reviews of horae#147 and hyperion#124 needed both): `crates/eunomia/src/traits/field.rs:19-31` declares `PI`, `TAU`, `FRAC_PI_2`, `E`, `LN_2`, `SQRT_2` and `EPSILON`; `git grep -n -E 'LN_10|MIN_POSITIVE' -- crates/eunomia/src/traits crates/eunomia/src/impls` prints one line, the comment at `traits/field.rs:50` (run). `RealField` is implemented for `f32`, `f64`, `F32` and `F64` only (`impls/field.rs:12,39,75,104`); `F16` and `Bf16` have an inherent `MIN_POSITIVE` (`types/floats.rs:108,226`), not a trait constant.
   `FloatElement` is sealed (`traits/float.rs:9`) and `RealField` extends it, so a required constant breaks no downstream implementor (derived): [minor], additive.
 - Acceptance: `git grep -n -E 'const (LN_10|MIN_POSITIVE):' -- crates/eunomia/src/traits/field.rs | wc -l` prints 2 (0 at the basis); a test `crates/eunomia/tests/real_field_constants.rs` with one body instantiated over `f32`, `f64`, `F32` and `F64` compares each constant by `to_bits` with `core::fN::consts::LN_10` and `fN::MIN_POSITIVE` (`cargo nextest run -p eunomia --test real_field_constants` passes; at the basis it does not compile). It fails under each of eight mutants (derived, not run): `LN_10` set to `LN_2`, or `MIN_POSITIVE` set to `EPSILON`, in any one of the four impls.
-  The 0.14.0 ladder requires an explicit accept/defer decision based on consumer evidence and native-bit conformance.
+  The ladder has no exit check naming this feature (`backlog/milestones.md`); `M-special-functions` is the nearest block, and admitting it with an exit check or recording a non-goal is a ladder decision under a judge verdict.
 - Next step: add the two constants to `RealField` and the four impls from `core`'s constants, with the test.
 - Scope: `crates/eunomia/src/traits/field.rs`, `crates/eunomia/src/impls/field.rs`, `crates/eunomia/tests/real_field_constants.rs`, `CHANGELOG.md`.
 
@@ -430,31 +291,34 @@ E-030 (aarch64 execution evidence), E-032 (recorded finding).
   kernel special-value **policy parameter**, added when coeus/hephaestus
   quantization needs them. Dep: a driving consumer (E-023 is delivered, CHANGELOG.md). Acceptance: OCP
   reference vectors match; existing IEEE-style types unchanged. ADR 0003 D3.
-- **E-026 [arch] — gating deferred** The native `layout` vocabulary is delivered
-  ([CHANGELOG.md](CHANGELOG.md), ADR 0003 D2).
-  **Deferred (co-evolution, pairs with E-027):** making `bytemuck` an optional
-  (default-on) feature and gating its impls is NOT purely additive —
-  `default-features = false` consumers (e.g. hephaestus GPU buffers) rely on
-  `eunomia::Complex: bytemuck::Pod`, so it requires consumer verification, not a
-  solo eunomia commit. Milestone: M-layout-derives (E-026 gating exit).
-- **E-027 [arch] — todo; milestone: M-layout-derives.** Migrate the consumer
-  GPU-ABI structs onto the delivered E-026 native vocabulary while preserving
-  the `bytemuck::Pod` wgpu contract via the bridge. Verify this migration before
-  changing the bridge's feature gate. <a id="e-027"></a>
-  The provider derives are delivered (`eunomia-derive`, PRs #86 and #87;
-  [CHANGELOG.md](CHANGELOG.md), ADR 0003 D2); their branch is merged and deleted.
-  Consumer state by `git grep` at the fetched default branches: hephaestus (origin/master
-  `fbc786279dd4`) has `eunomia` as a direct dependency, 0 `bytemuck` manifests, 0 `.rs` files
-  naming `bytemuck`, and 134 lines matching `derive\(.*(Pod|Zeroable)`; coeus (origin/main
-  `fbfbaafff8d2`) has `bytemuck` in 7 manifests and 8 `.rs` files and 0 such lines.
-  The remaining migration is coeus.
-- **E-030 [patch] — NEON f8 decode delivered; baseline replay passed**
-  The exhaustive NEON-versus-scalar differential
-  `neon_f8_unpack_bit_matches_scalar_for_every_byte_and_phase`
-  passed on Apple Silicon at the [reviewed baseline](gap_audit.md#native-replay-and-focused-probes).
-  The existing ~700-byte size estimate and the original SemVer assessment
-  remain analytical. Rerun native AArch64 on the 0.14.3 candidate and retain
-  target, CPU-feature and revision evidence before the 0.14.x exit.
+- **E-026 [arch] — proposed; milestone: M-layout-derives.** Keep bytemuck
+  default-on, gate only Eunomia's foreign bytemuck impls behind a `bytemuck`
+  feature, and keep native layout operations plus `derive` independent. This is
+  a public no-default contract change and lands only as one co-evolution unit.
+  At fetched defaults, 22 consumers disable Eunomia defaults: Apollo, Athena,
+  CFDrs, Kwavers, Mnemosyne, and RITK also declare bytemuck; the other 16 do not.
+  Acceptance: default, no-default, no-default+bytemuck, and no-default+derive
+  provider graphs match ADR 0003; all 22 exact consumer candidate gates pass;
+  Electra's ordinary dependency audit passes and metadata shows only
+  Eunomia→`libm` and Aequitas→`typenum` as first-level external provider edges.
+  Its zero-external strict-transitive goal remains open.
+- **E-027 [arch] — todo; milestone: M-layout-derives.** Preserve each direct
+  bytemuck consumer's foreign-trait contract by enabling E-026 explicitly where
+  needed; lean consumers retain no feature. Dep: E-026. <a id="e-027"></a>
+  The provider derives are delivered (`eunomia-derive`, PRs #86, #87, and #247;
+  [CHANGELOG.md](CHANGELOG.md), ADR 0003 D2). Hephaestus and Coeus are lean:
+  neither fetched default names bytemuck in a manifest or Rust source.
+- **E-030 [patch] — NEON f8 decode delivered; aarch64 execution evidence open**
+  `neon::unpack_f8_to_f32` is a branchless 16-element arithmetic decode ([CHANGELOG.md](CHANGELOG.md);
+  `crates/eunomia/src/packed/unpack/intrinsics/neon.rs`). Open: the exhaustive NEON-versus-scalar
+  differential `neon_f8_unpack_bit_matches_scalar_for_every_byte_and_phase`
+  (`crates/eunomia/tests/subbyte_convert.rs`; 256 values x 16 phases x 257 lengths) is
+  `cfg(target_arch = "aarch64")` and was not executed. The aarch64 lib and test-target checks passed
+  under the 1.95.0 toolchain pinned then (`rust-toolchain.toml` now pins 1.97.0),
+  `.github/workflows/ci.yml` has no aarch64 job, the
+  ~700-byte rodata/text reduction is an analytical estimate (no two-revision release build), and the
+  `[patch]` SemVer class is by analysis (no mechanical run). An aarch64 hardware or CI run remains
+  the open execution evidence.
 - **E-032 [patch] — investigated, no change (finding recorded)** AVX2
   `unpack_f8_to_f32` optimization: the E-031 benchmark flagged it at ~7 Gelem/s
   (gather-bound hypothesis). A branchless SIMD E4M3 decode (`significand × 2^scale`,

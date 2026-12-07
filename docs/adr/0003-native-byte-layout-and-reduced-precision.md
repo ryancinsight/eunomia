@@ -56,12 +56,10 @@ replace, bytemuck.** Eunomia gains marker traits (`Zeroable`, `Pod`-equivalent)
 and the safe reinterpretation the stack actually uses (`cast_slice`(+mut),
 `bytes_of`, `from_bytes`, unaligned read), machine-checked for eunomia's own
 types via the existing `const _` size/align assertions + per-impl `// SAFETY:`.
-Because `bytemuck` remains a mandatory dependency for the GPU boundary, the
-interop is unconditional rather than feature-gated: Eunomia-owned wrappers and
-`Complex<T>` receive co-located implementations of both Eunomia's markers and
-`bytemuck::{Pod,Zeroable}`. A blanket bridge is not possible under Rust's orphan
-rules. The re-exported derives support concrete `repr(C)` and one-field
-`repr(transparent)` ABI types; generic `repr(C)` `Pod` derives are rejected
+Eunomia-owned wrappers and `Complex<T>` may additionally implement the foreign
+`bytemuck::{Pod,Zeroable}` traits at GPU boundaries. A blanket bridge is not
+possible under Rust's orphan rules. The re-exported derives support concrete
+`repr(C)` and one-field `repr(transparent)` ABI types; generic `repr(C)` `Pod` derives are rejected
 because stable Rust cannot prove that arbitrary field combinations contain no
 padding. Backend-owned ABI structs continue to own their direct `bytemuck`
 contracts. Scope is bounded to what the audit found consumers use — **no
@@ -103,34 +101,17 @@ D2's checked tier emulates on stable.
 
 ## Consequences
 
-- Eunomia's production and test source contains no external reduced-precision
-  provider; the datatype law owns both the representations and conversions,
-  while tests use an independent IEEE-754 oracle. Criterion's benchmark-only
-  dependency graph still resolves `half` transitively through `ciborium`; that
-  upstream serializer edge is not imported or used by Eunomia's datatype code.
+- Eunomia's datatype code owns reduced-precision representations and
+  conversions; tests use an independent IEEE-754 oracle. Criterion resolves
+  `half` only through its benchmark serializer.
 - One conversion kernel replaces five implementations and fixes the
   truncation/convention defects (G-C2/G-C3/G-A3).
-- Hermes, Leto, Apollo, and other Atlas consumers use `eunomia::F16`/`Bf16`
-  directly. Apollo's compact complex FFT surface uses `Complex<F16>`; no
-  consumer retains the external `half::f16` as a production representation.
-- **Verified (slice 1, this change):** the native kernel matches the independent
-  IEEE-754 reference for finite, infinite, zero, and NaN value-class semantics by exhaustive widen (all
-  2¹⁶ patterns, both formats), exhaustive finite round-trip, a ~4.2M-case
-  rounding sweep across every exponent/round/guard/sticky decision, and pinned
-  known-value/ties-to-even cases. NaN payload bits are intentionally not a
-  contract. `fmt`/`clippy -D warnings`/`nextest` (52/52)/doctest/rustdoc all
-  clean; purely additive `pub mod convert` ([minor]).
-- **Verified (slice 2):** E5M2, E2M1, E4M3, and E3M0 now instantiate the same
-  kernel through monomorphized IEEE or finite-only policies. Analytical
-  known-value, special-value, exhaustive finite-encoding round-trip, and
-  ties-to-even tests pin the four contracts. Exhaustive packed-dispatch
-  differential tests pin runtime-selected table wiring and directly exercise
-  AVX2/AVX-512 when the host reports those capabilities. The cutover also
-  corrects the E5M2/E2M1 subnormal scales and four-bit finite-limit/sign
-  constants. A dependency-free AArch64 compile harness includes the actual
-  kernel and NEON module, providing compile-time verification of that ISA path.
-- Delivered follow-ups are recorded in [CHANGELOG.md](../../CHANGELOG.md); the open
-  residue is in [backlog.md](../../backlog.md) (E-024, E-026, E-027, E-030, E-032).
+- Stack consumers use Eunomia's reduced-precision types directly.
+- Exhaustive encoding, rounding-decision, packed-dispatch differential, and
+  special-value tests pin every shipped format. Host-supported AVX2/AVX-512 is
+  exercised; AArch64 remains compile-checked only.
+- Delivered work is in [CHANGELOG.md](../../CHANGELOG.md); open residue is in
+  [backlog.md](../../backlog.md).
 
 ## Revision note — 2026-09-28
 
@@ -140,9 +121,28 @@ Rounding follows SoftFloat §6.1; remainder follows the Rust Reference.
 The assignment regression compares `%=` with `%`: E2M1 finite-only arithmetic
 saturates `2 * 2` to its maximum finite value `3`, so `3 % 2` is `1`, not `0`.
 
-## Revision note — 2026-11-24
+## Revision note — 2026-12-02
 
-The follow-up pointer named E-022…E-030 as tracked on the board; the board now
-holds only the open residue, and delivered slices live in the CHANGELOG.
+The 0.12 bridge remains unconditional. For 0.13, D2 proposes a default-on
+`bytemuck` feature that gates only Eunomia's foreign bytemuck implementations;
+the native markers, checked byte operations, and independent `derive` feature
+remain available without it. This preserves the default API while allowing
+lean consumers to exclude bytemuck.
+
+At the fetched defaults, 22 first-party consumers disable Eunomia's defaults.
+Six also declare bytemuck directly (Apollo, Athena, CFDrs, Kwavers, Mnemosyne,
+and RITK); the other 16 do not. Electra is the driving lean consumer. Its exact
+candidate must pass the ordinary dependency audit and metadata must show only
+two first-level external provider edges: Eunomia to `libm` and Aequitas to
+`typenum`. The zero-external `--strict-transitive` goal remains open.
+Hephaestus and Coeus do not require the bridge: neither names bytemuck in its
+current manifests or Rust source.
+
+The migration therefore requires one reviewed co-evolution unit: add the
+default-on feature, verify default/no-default/no-default-plus-feature graphs,
+enable it explicitly only for consumers whose public contracts need Eunomia
+types to implement foreign bytemuck traits, and pass all 22 consumer gates plus
+Electra's ordinary audit and metadata-edge check. No source, version, or
+publication change implements this proposal before that review.
 
 [#129097]: https://github.com/rust-lang/rust/issues/129097
