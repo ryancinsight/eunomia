@@ -302,7 +302,12 @@ where
 
     #[inline(always)]
     fn scalar_fmadd(self, b: Self, c: Self) -> Self {
-        self * b + c
+        let negative_imaginary = <T as NumericElement>::ZERO.wrapping_sub(self.im);
+        Self::new(
+            self.re
+                .scalar_fmadd(b.re, negative_imaginary.scalar_fmadd(b.im, c.re)),
+            self.re.scalar_fmadd(b.im, self.im.scalar_fmadd(b.re, c.im)),
+        )
     }
 
     #[inline(always)]
