@@ -243,17 +243,6 @@ impl_numeric_element_signed!(i64, 8);
 impl_numeric_element_signed!(isize, core::mem::size_of::<isize>());
 
 #[inline(always)]
-fn nested_component_fmadd<T: RealElement>(
-    first: T,
-    first_factor: T,
-    second: T,
-    second_factor: T,
-    addend: T,
-) -> T {
-    second.scalar_fmadd(second_factor, first.scalar_fmadd(first_factor, addend))
-}
-
-#[inline(always)]
 fn two_sum<T: RealElement>(left: T, right: T) -> (T, T) {
     let sum = left + right;
     let right_virtual = sum - left;
@@ -291,47 +280,8 @@ fn compensated_finite_component_fmadd<T: RealElement>(
     if !sum.is_finite() {
         return None;
     }
-
     let correction = product_sum_error + addend_error + first_error + second_error;
-    if correction.is_finite() {
-        Some(sum.scalar_fmadd(<T as NumericElement>::ONE, correction))
-    } else {
-        None
-    }
-}
-
-#[inline(always)]
-fn scaled_finite_component_fmadd<T: RealElement>(
-    first: T,
-    first_factor: T,
-    second: T,
-    second_factor: T,
-    addend: T,
-) -> T {
-    let first_scale = first.abs().max_scalar(second.abs());
-    let second_scale = first_factor.abs().max_scalar(second_factor.abs());
-    if first_scale == <T as NumericElement>::ZERO || second_scale == <T as NumericElement>::ZERO {
-        return addend;
-    }
-
-    let normalized = compensated_finite_component_fmadd(
-        first / first_scale,
-        first_factor / second_scale,
-        second / first_scale,
-        second_factor / second_scale,
-        <T as NumericElement>::ZERO,
-    );
-    let Some(normalized) = normalized else {
-        return nested_component_fmadd(first, first_factor, second, second_factor, addend);
-    };
-    let (small_scale, large_scale) = if first_scale < second_scale {
-        (first_scale, second_scale)
-    } else {
-        (second_scale, first_scale)
-    };
-    normalized
-        .scalar_fmadd(small_scale, <T as NumericElement>::ZERO)
-        .scalar_fmadd(large_scale, addend)
+    Some(sum.scalar_fmadd(<T as NumericElement>::ONE, correction))
 }
 
 #[inline(always)]
@@ -342,13 +292,11 @@ fn float_component_fmadd<T: RealElement>(
     second_factor: T,
     addend: T,
 ) -> T {
-    let nested = nested_component_fmadd(first, first_factor, second, second_factor, addend);
-    if !first.is_finite()
-        || !first_factor.is_finite()
-        || !second.is_finite()
-        || !second_factor.is_finite()
-        || !addend.is_finite()
-    {
+    let nested = second.scalar_fmadd(second_factor, first.scalar_fmadd(first_factor, addend));
+    let all_finite = [first, first_factor, second, second_factor, addend]
+        .into_iter()
+        .all(<T as NumericElement>::is_finite);
+    if !all_finite {
         return nested;
     }
 
@@ -367,7 +315,30 @@ fn float_component_fmadd<T: RealElement>(
             return compensated;
         }
     }
-    scaled_finite_component_fmadd(first, first_factor, second, second_factor, addend)
+
+    let first_scale = first.abs().max_scalar(second.abs());
+    let second_scale = first_factor.abs().max_scalar(second_factor.abs());
+    if first_scale == <T as NumericElement>::ZERO || second_scale == <T as NumericElement>::ZERO {
+        return addend;
+    }
+    let normalized = compensated_finite_component_fmadd(
+        first / first_scale,
+        first_factor / second_scale,
+        second / first_scale,
+        second_factor / second_scale,
+        <T as NumericElement>::ZERO,
+    );
+    let Some(normalized) = normalized else {
+        return nested;
+    };
+    let (small_scale, large_scale) = if first_scale < second_scale {
+        (first_scale, second_scale)
+    } else {
+        (second_scale, first_scale)
+    };
+    normalized
+        .scalar_fmadd(small_scale, <T as NumericElement>::ZERO)
+        .scalar_fmadd(large_scale, addend)
 }
 
 /// `Complex<T>` is a [`NumericElement`] for a real component `T` that has a
@@ -438,8 +409,8 @@ where
             )
         } else {
             Self::new(
-                nested_component_fmadd(self.re, b.re, negative_imaginary, b.im, c.re),
-                nested_component_fmadd(self.re, b.im, self.im, b.re, c.im),
+                negative_imaginary.scalar_fmadd(b.im, self.re.scalar_fmadd(b.re, c.re)),
+                self.im.scalar_fmadd(b.re, self.re.scalar_fmadd(b.im, c.im)),
             )
         }
     }
