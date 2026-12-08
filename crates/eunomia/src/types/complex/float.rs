@@ -30,10 +30,22 @@ impl<T: FloatElement + Neg<Output = T>> Complex<T> {
         T::component_fmadd::<false>(components, components, T::ZERO)
     }
 
-    /// Magnitude `√(re² + im²)`.
+    /// Magnitude `√(re² + im²)`, scaled so extreme magnitudes neither
+    /// overflow nor underflow the intermediate squares.
     #[inline]
     pub fn norm(self) -> T {
-        self.norm_sqr().sqrt()
+        if !self.re.is_finite() || !self.im.is_finite() {
+            return self.norm_sqr().sqrt();
+        }
+        let abs_re = self.re.abs();
+        let abs_im = self.im.abs();
+        let max = if abs_re > abs_im { abs_re } else { abs_im };
+        if max == T::ZERO {
+            return T::ZERO;
+        }
+        let x = self.re / max;
+        let y = self.im / max;
+        max * (x * x + y * y).sqrt()
     }
 
     /// L1 (taxicab) norm `|re| + |im|`.
@@ -90,44 +102,109 @@ impl<T: FloatElement + Neg<Output = T>> Complex<T> {
         }
     }
 
-    /// Complex exponential `e^self = e^re·(cos im + i·sin im)`.
+    /// Complex exponential `e^self = e^re·(cos im + i·sin im)`, holding the
+    /// real factor one binary exponent below overflow so a representable
+    /// component pair survives an overflowing magnitude.
     #[inline]
     pub fn exp(self) -> Self {
         let r = self.re.exp();
+        if r.is_finite() || r.is_nan() {
+            return Self {
+                re: r * self.im.cos(),
+                im: r * self.im.sin(),
+            };
+        }
+        // `r` is `+∞`: shift the exponent down by `ln 2`, apply the phase, and
+        // scale the components back up by an exact doubling. A result that
+        // still overflows is genuinely infinite and takes the naive path.
+        let shifted = (self.re - T::from_f64(core::f64::consts::LN_2)).exp();
+        if shifted.is_finite() {
+            let two = T::from_f32(2.0);
+            return Self {
+                re: (shifted * self.im.cos()) * two,
+                im: (shifted * self.im.sin()) * two,
+            };
+        }
         Self {
             re: r * self.im.cos(),
             im: r * self.im.sin(),
         }
     }
 
-    /// Principal complex natural logarithm `ln|z| + i·arg z`.
+    /// Principal complex natural logarithm `ln|z| + i·arg z`, keeping the
+    /// logarithmic magnitude separate from the norm so a non-finite norm
+    /// does not hide a finite logarithm.
     #[inline]
     pub fn ln(self) -> Self {
+        if !self.re.is_finite() || !self.im.is_finite() {
+            return Self {
+                re: self.norm().ln(),
+                im: self.arg(),
+            };
+        }
+        let abs_re = self.re.abs();
+        let abs_im = self.im.abs();
+        let max = if abs_re > abs_im { abs_re } else { abs_im };
+        if max == T::ZERO {
+            return Self {
+                re: T::ZERO.ln(),
+                im: self.arg(),
+            };
+        }
+        let x = self.re / max;
+        let y = self.im / max;
         Self {
-            re: self.norm().ln(),
+            re: max.ln() + (x * x + y * y).ln() * T::from_f32(0.5),
             im: self.arg(),
         }
     }
 
-    /// Principal complex square root.
+    /// Principal complex square root (shared scaled rectangular strategy).
     #[inline]
     pub fn sqrt(self) -> Self {
-        // √z = √r·(cos(θ/2) + i·sin(θ/2))
-        let r = self.norm().sqrt();
-        let half_theta = self.arg() * T::from_f32(0.5);
-        Self {
-            re: r * half_theta.cos(),
-            im: r * half_theta.sin(),
-        }
+        super::component_ops::principal_sqrt(self)
     }
 
-    /// `self` raised to a real power via `z^n = r^n·e^{i·n·θ}`.
+    /// `self` raised to a real power via `z^n = r^n·e^{i·n·θ}`, with the
+    /// magnitude carried as a scaled logarithm so an extreme-but-finite
+    /// result never passes through an overflowing or underflowing norm.
     #[inline]
     pub fn powf(self, n: T) -> Self {
         if let Some(power) = self.axis_power(n) {
             return power;
         }
-        let r_n = self.norm().powf(n);
+        if n == T::ZERO {
+            // `z^0 = 1` on every branch; scaling the argument by zero keeps a
+            // `NaN` phase `NaN`, as the legacy formula does.
+            let theta = self.arg() * n;
+            return Self {
+                re: theta.cos(),
+                im: theta.sin(),
+            };
+        }
+        if !self.re.is_finite() || !self.im.is_finite() || !n.is_finite() {
+            let r_n = self.norm().powf(n);
+            let n_theta = self.arg() * n;
+            return Self {
+                re: r_n * n_theta.cos(),
+                im: r_n * n_theta.sin(),
+            };
+        }
+        let abs_re = self.re.abs();
+        let abs_im = self.im.abs();
+        let max = if abs_re > abs_im { abs_re } else { abs_im };
+        if max == T::ZERO {
+            let r_n = self.norm().powf(n);
+            let n_theta = self.arg() * n;
+            return Self {
+                re: r_n * n_theta.cos(),
+                im: r_n * n_theta.sin(),
+            };
+        }
+        let x = self.re / max;
+        let y = self.im / max;
+        let log_magnitude = max.ln() + (x * x + y * y).ln() * T::from_f32(0.5);
+        let r_n = (n * log_magnitude).exp();
         let n_theta = self.arg() * n;
         Self {
             re: r_n * n_theta.cos(),
@@ -249,17 +326,15 @@ impl<T: FloatElement + Neg<Output = T>> Complex<T> {
         self.re.is_nan() || self.im.is_nan()
     }
 
-    /// Complex hyperbolic tangent.
+    /// Complex hyperbolic tangent via `tanh(x + iy) = (tanh x + i·tan y) /
+    /// (1 + i·tanh x·tan y)`: the denominator has magnitude at least one, so
+    /// no intermediate overflows, and the imaginary-axis identity
+    /// `tanh(iy) = i·tan y` holds by construction.
     #[inline]
     pub fn tanh(self) -> Self {
-        let two = T::from_f32(2.0);
-        let x2 = self.re * two;
-        let y2 = self.im * two;
-        let denom = x2.cosh() + y2.cos();
-        Self {
-            re: x2.sinh() / denom,
-            im: y2.sin() / denom,
-        }
+        let real = self.re.tanh();
+        let imaginary = self.im.tan();
+        Complex::new(real, imaginary) / Complex::new(T::ONE, real * imaginary)
     }
 }
 
