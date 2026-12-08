@@ -125,14 +125,13 @@ const fn widen_with<P: SpecialValues, const E: u32, const M: u32>(bits: u32) -> 
         if P::HAS_INFINITY && mant == 0 {
             f32_sign | (F32_EXP_ALL_ONES << F32_MANT_BITS)
         } else {
-            // A zero-width mantissa or a finite-only top exponent can carry no
-            // payload, so force the canonical quiet-NaN bit.
-            let payload = mant << mant_align;
-            let payload = if payload == 0 {
-                1 << (F32_MANT_BITS - 1)
-            } else {
-                payload
-            };
+            // Force the `f32` quiet bit on every NaN payload: hardware
+            // widening (e.g. `vcvtph2ps`) quiets signaling NaNs, and a
+            // payload that carries no bits (zero-width mantissa, finite-only
+            // top exponent) takes the canonical quiet NaN. Setting the bit
+            // unconditionally covers both — a real payload keeps its bits
+            // below it.
+            let payload = (mant << mant_align) | (1 << (F32_MANT_BITS - 1));
             f32_sign | (F32_EXP_ALL_ONES << F32_MANT_BITS) | payload
         }
     } else if exp == 0 {
@@ -218,10 +217,16 @@ const fn narrow_with<P: SpecialValues, const E: u32, const M: u32>(f32_bits: u32
         if !P::HAS_INFINITY {
             return out_sign | (exp_all_ones << M) | ((1 << M) - 1);
         }
-        // Right-align the payload; force a nonzero mantissa so a NaN never
-        // collapses into the infinity encoding.
-        let payload = f32_mant >> mant_align;
-        let mant = if payload == 0 { 1 } else { payload };
+        // Right-align the payload and set the target format's quiet bit
+        // (the top mantissa bit): hardware narrowing (e.g. `vcvtps2ph`)
+        // quiets every NaN, and the set bit also guarantees a nonzero
+        // mantissa, so a NaN never collapses into the infinity encoding. A
+        // zero-width mantissa has no quiet bit (and no payload) to set.
+        let mant = if M == 0 {
+            0
+        } else {
+            (f32_mant >> mant_align) | (1 << (M - 1))
+        };
         return out_sign | (exp_all_ones << M) | mant;
     }
 
