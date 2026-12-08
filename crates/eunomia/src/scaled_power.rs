@@ -56,7 +56,7 @@ pub fn scaled_power_ratio(a: f64, scale: [f64; 2], num: [f64; 2], den: [f64; 2],
                 let p = pow(q, y);
                 if p.is_normal() {
                     let r = c * p;
-                    if r.is_normal() && r.abs() < f64::MAX {
+                    if r.abs() >= 2.0 * f64::MIN_POSITIVE && r.abs() <= f64::MAX * 0.5 {
                         return r;
                     }
                 }
@@ -356,6 +356,50 @@ fn exact_linear(a: f64, factors: [f64; 2], num: [f64; 2], den: [f64; 2], y: f64)
     scale(q as f64, quantum).copysign(a)
 }
 
+// Evaluate the reduced exponential in two components only near rounding
+// boundaries. |r * ln(2)| <= ln(2) plus roundoff; 32 Taylor terms put
+// truncation below double-double arithmetic error.
+fn exp2_compensated(r: Dd) -> Dd {
+    let x = r.mul(Dd {
+        h: core::f64::consts::LN_2,
+        l: 2.319_046_813_846_299_6e-17,
+    });
+    let mut term = Dd::from(1.0);
+    let mut sum = term;
+    for i in 1..=32 {
+        term = term.mul(x).div(Dd::from(f64::from(i)));
+        sum = sum.add(term);
+    }
+    sum
+}
+
+// Round subnormals in integer units of 2^-1074, retaining the residual
+// until the final ties-to-even decision. Normal results use the rounded
+// high component, whose power-of-two scaling is exact unless it overflows.
+fn round_boundary(mut m: Dd, mut e: i32) -> f64 {
+    if m.h >= 2.0 {
+        m.h *= 0.5;
+        m.l *= 0.5;
+        e += 1;
+    }
+    if e < -1075 {
+        return 0.0;
+    }
+    if e > -1022 {
+        return scale(m.h, e);
+    }
+    let h = scale(m.h, e + 1074);
+    let l = scale(m.l, e + 1074);
+    let mut k = floor(h);
+    let delta = Dd::new(h - k, l).add(Dd::from(-0.5));
+    if delta.h > 0.0
+        || (delta.h == 0.0 && (delta.l > 0.0 || (delta.l == 0.0 && (k as u64) & 1 != 0)))
+    {
+        k += 1.0;
+    }
+    scale(k, -1074)
+}
+
 #[cold]
 #[inline(never)]
 fn carried(a: f64, factors: [f64; 2], num: [f64; 2], den: [f64; 2], y: f64) -> f64 {
@@ -406,7 +450,12 @@ fn carried(a: f64, factors: [f64; 2], num: [f64; 2], den: [f64; 2], y: f64) -> f
     let v = exp2(r.h);
     let v = fma(v, r.l * core::f64::consts::LN_2, v);
     let m = Dd { h: c.hi, l: c.lo }.mul(Dd::from(v));
-    scale(m.h + m.l, c.e + k as i32).copysign(a)
+    let e_out = c.e + k as i32;
+    if !(-1021..1022).contains(&e_out) {
+        let precise = Dd { h: c.hi, l: c.lo }.mul(exp2_compensated(r));
+        return round_boundary(precise, e_out).copysign(a);
+    }
+    scale(m.h + m.l, e_out).copysign(a)
 }
 
 #[cfg(test)]
@@ -449,5 +498,65 @@ mod tests {
             scaled_power_ratio(p(-1074), [0.5, 3.0], [1.0; 2], [1.0; 2], 0.0),
             2.0 * p(-1074)
         );
+    }
+
+    #[test]
+    fn adjacent_input_thresholds() {
+        // Binary64 inputs and independently rounded 160-digit references.
+        // Compare directly against the exact half-minimum and overflow
+        // thresholds in the oracle, rather than double-rounding subnormals.
+        let cases: [[u64; 5]; 6] = [
+            [
+                0x006f_7b65_c9db_c086,
+                0x3d86_78e1_1491_ece1,
+                0x3ffc_01be_98b6_cf42,
+                0x3ff8_0000_0000_0000,
+                0,
+            ],
+            [
+                0x006f_7b65_c9db_c088,
+                0x3d86_78e1_1491_ece1,
+                0x3ffc_01be_98b6_cf42,
+                0x3ff8_0000_0000_0000,
+                1,
+            ],
+            [
+                0x741a_10a7_a642_6ea4,
+                0x43ed_0ff7_1457_c3b0,
+                0x3ffb_2439_54e8_fa5b,
+                0x4008_0000_0000_0000,
+                0x7fef_ffff_ffff_fffe,
+            ],
+            [
+                0x741a_10a7_a642_6ea6,
+                0x43ed_0ff7_1457_c3b0,
+                0x3ffb_2439_54e8_fa5b,
+                0x4008_0000_0000_0000,
+                0x7ff0_0000_0000_0000,
+            ],
+            [
+                0x7e00_2d64_66ec_9efd,
+                0x43c2_523e_8d7c_2208,
+                0x3fe2_bac6_9330_ff28,
+                0x3fe0_0000_0000_0000,
+                0x7fef_ffff_ffff_fffe,
+            ],
+            [
+                0x7e00_2d64_66ec_9eff,
+                0x43c2_523e_8d7c_2208,
+                0x3fe2_bac6_9330_ff28,
+                0x3fe0_0000_0000_0000,
+                0x7ff0_0000_0000_0000,
+            ],
+        ];
+        for [a, n, d, y, expected] in cases {
+            let got = scaled_power_ratio_unit(
+                f64::from_bits(a),
+                f64::from_bits(n),
+                f64::from_bits(d),
+                f64::from_bits(y),
+            );
+            assert_eq!(got.to_bits(), expected);
+        }
     }
 }
