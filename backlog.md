@@ -10,14 +10,14 @@
 
 <a id="EUNOMIA-REAL-COMPONENT-RELEASE"></a>
 ## EUNOMIA-REAL-COMPONENT-RELEASE — the release carrying ADR 0013 is 0.13.0 and ships with the leto `RealElement` bound [major]
-- status: blocked; priority: correctness; milestone: M-special-functions; needs: none; basis: `b13d421f24b9`.
+- status: todo; priority: correctness; milestone: M-special-functions; needs: none; basis: `b13d421f24b9`.
 - Outcome: no 0.12.x release carries the narrowed `Complex<T>` impl; the release that does is the next breaking 0.x, 0.13.0, and leto changes its `Complex` `Scalar` impl in the same co-evolution unit.
 - Evidence (`b13d421f24b9`, read; [ADR 0013](docs/adr/0013-real-complex-components.md) Decision 4 and revision note; eunomia#229): every stack member resolves eunomia from the crates.io registry at 0.12.1 (leto `Cargo.lock:419`, requirement `0.12.1`, caret),
   so a 0.12.x release cut from `main` reaches leto through `cargo update` and fails there (E0277, `T: RealElement`, through `Scalar: NumericElement`); leto cannot name `eunomia::RealElement` until a release exports it.
-- Acceptance: leto `crates/leto-ops/src/domain/scalar/impls.rs:313` reads `impl<T> Scalar for Complex<T> where T: Scalar + eunomia::RealElement + core::ops::Neg<Output = T> {}` and requires the released eunomia 0.13.x; leto builds and tests against it;
+- Acceptance: leto `crates/leto-ops/src/domain/scalar/impls.rs:302` reads `impl<T> Scalar for Complex<T> where T: Scalar + eunomia::RealElement + core::ops::Neg<Output = T> {}` and requires the released eunomia 0.13.x; leto builds and tests against it;
   `git ls-tree -r <tag> --name-only` and `git grep -n RealElement <tag> -- crates` show `RealElement` in the 0.13.0 tag and in no 0.12.x tag.
-- Blocker: release authority; re-open trigger: the user's release decision for eunomia 0.13.0.
-- Next step: on that decision, release 0.13.0 under the co-evolution protocol, then edit leto line 313 as quoted and move leto's requirement.
+- Release: the 0.13.0 version bump is cut on `release/eunomia-0.13.0`; the merged bump publishes `eunomia-derive` 0.13.0 and `eunomia` 0.13.0 in dependency order and tags both. The release decision follows the user's instruction of December 2, 2026 to close the remaining open release items.
+- Next step: after the publisher reports both versions, edit leto line 302 as quoted and move leto's requirement to 0.13.0.
 - Scope: leto `crates/leto-ops/src/domain/scalar/impls.rs`, eunomia workspace version.
 
 <a id="EUNOMIA-POWI-SATURATION-GUARD"></a>
