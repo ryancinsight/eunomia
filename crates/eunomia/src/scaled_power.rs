@@ -11,18 +11,40 @@ const UNIT: [f64; 2] = [1.0; 2];
 /// retained. See [`scaled_power_ratio`] for the rounding contract.
 #[inline]
 pub fn scaled_power_ratio_unit(a: f64, n: f64, d: f64, y: f64) -> f64 {
-    let q = n / d;
-    // In biased binades 960..=1087, both magnitudes are in [2^-63, 2^65).
-    // With |y| <= 8 neither the power nor the final product can approach
-    // underflow or overflow. Fold both binade checks and the input sign
-    // check into one comparison.
-    let scale_binade = ((a.to_bits() >> 52) & 0x7ff).wrapping_sub(960);
-    let ratio_binade = (q.to_bits() >> 52).wrapping_sub(960);
-    let input_signs = ((n.to_bits() | d.to_bits()) >> 52) & 0x800;
-    if (scale_binade | ratio_binade | input_signs) < 128 && y.abs() <= 8.0 {
-        return a * pow(q, y);
+    if ordinary_unit_operands(a, n, d, y) {
+        return a * pow(n / d, y);
     }
+    unit_fallback(a, n, d, y)
+}
+
+/// Evaluate the same expression as [`scaled_power_ratio_unit`], returning
+/// `None` for invalid arguments or overflow and `Some` for finite results,
+/// including signed zero and gradual underflow.
+#[inline]
+pub fn checked_scaled_power_ratio_unit(a: f64, n: f64, d: f64, y: f64) -> Option<f64> {
+    if ordinary_unit_operands(a, n, d, y) {
+        return Some(a * pow(n / d, y));
+    }
+    let result = unit_fallback(a, n, d, y);
+    result.is_finite().then_some(result)
+}
+
+#[cold]
+#[inline(never)]
+fn unit_fallback(a: f64, n: f64, d: f64, y: f64) -> f64 {
     scaled_power_ratio(a, UNIT, [n, 1.0], [d, 1.0], y)
+}
+
+#[inline]
+fn ordinary_unit_operands(a: f64, n: f64, d: f64, y: f64) -> bool {
+    // In biased binades 960..=1087, each magnitude is in [2^-63, 2^65).
+    // The ratio stays within 2^±128, so with |y| <= 7 the power and the
+    // scaled result are normal. Check the operands before dividing to
+    // keep the range check independent of division latency.
+    let scale_binade = ((a.to_bits() >> 52) & 0x7ff).wrapping_sub(960);
+    let numerator_binade = (n.to_bits() >> 52).wrapping_sub(960);
+    let denominator_binade = (d.to_bits() >> 52).wrapping_sub(960);
+    (scale_binade | denominator_binade) < 128 && y.abs() <= 7.0 && numerator_binade < 128
 }
 
 /// Evaluate `a * scale[0] * scale[1] * ((num[0]*num[1])/(den[0]*den[1]))^y`.
@@ -455,7 +477,29 @@ fn carried(a: f64, factors: [f64; 2], num: [f64; 2], den: [f64; 2], y: f64) -> f
 
 #[cfg(test)]
 mod tests {
-    use super::{scaled_power_ratio, scaled_power_ratio_unit};
+    use super::{checked_scaled_power_ratio_unit, scaled_power_ratio, scaled_power_ratio_unit};
+
+    #[test]
+    fn checked_unit_reports_invalid_inputs_and_overflow() {
+        let checked = checked_scaled_power_ratio_unit;
+        let value = scaled_power_ratio_unit;
+        for (a, n, d, y) in [
+            (0.75, 2e6, 1e6, 1.5),
+            (0.75, 1.5e6, 1e6, 7.5),
+            (f64::MIN_POSITIVE, 2.0, 1.0, 1024.0),
+            (f64::from_bits(1), 0.25, 1.0, 1.0),
+            (-0.0, 2.0, 1.0, 1024.0),
+        ] {
+            assert_eq!(
+                checked(a, n, d, y).map(f64::to_bits),
+                Some(value(a, n, d, y).to_bits())
+            );
+        }
+        assert_eq!(checked(f64::MAX, 2.0, 1.0, 1.0), None);
+        assert_eq!(checked(1.0, 0.0, 1.0, 0.0), None);
+        assert_eq!(checked(1.0, -2.0, 1.0, 2.0), None);
+    }
+
     #[test]
     fn binary64_range_and_midpoints() {
         let p = |e: i32| {
@@ -468,8 +512,8 @@ mod tests {
         let eval = scaled_power_ratio_unit;
         // Both ends of the ordinary-path binade window remain normal even
         // when the maximum ordinary exponent is applied to the ratio.
-        assert_eq!(eval(p(-63), p(-63), 1.0, 8.0), p(-567));
-        assert_eq!(eval(-p(64), p(64), 1.0, 8.0), -p(576));
+        assert_eq!(eval(p(-63), p(-63), 1.0, 7.0), p(-504));
+        assert_eq!(eval(-p(64), p(64), 1.0, 7.0), -p(512));
         assert_eq!(eval(p(-1022), 2.0, 1.0, 1024.0), 4.0);
         assert_eq!(eval(p(1023), 0.5, 1.0, 1075.0), p(-52));
         assert_eq!(eval(1.0, p(1022), p(-1022), 0.5), p(1022));
