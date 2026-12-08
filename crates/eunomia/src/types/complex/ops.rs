@@ -60,6 +60,9 @@ impl<
         if let Some(quotient) = component_ops::integer_quotient(&self, &other) {
             return quotient;
         }
+        if let Some(quotient) = component_ops::float_quotient(&self, &other) {
+            return quotient;
+        }
         let denom = other.re.clone() * other.re.clone() + other.im.clone() * other.im.clone();
         Self {
             re: (self.re.clone() * other.re.clone() + self.im.clone() * other.im.clone())
@@ -371,6 +374,63 @@ mod tests {
         // mixed reference/value shapes
         assert_eq!(a + &b, a + b);
         assert_eq!(&a * b, a * b);
+    }
+
+    #[test]
+    fn quotient_survives_extreme_scales() {
+        // #254: self-quotients and reciprocals at the format extremes.
+        for k in [-90_i32, -30, 0, 30, 90] {
+            let z = Complex::new(2.0_f32.powi(k), 2.0_f32.powi(k));
+            assert_eq!(z / z, Complex::new(1.0, 0.0), "f32 z/z at 2^{k}");
+            assert_eq!(
+                Complex::new(1.0_f32, 0.0) / z,
+                Complex::new(2.0_f32.powi(-k - 1), -2.0_f32.powi(-k - 1)),
+                "f32 1/z at 2^{k}"
+            );
+        }
+        for k in [-600_i32, -300, 0, 300, 600] {
+            let z = Complex::new(2.0_f64.powi(k), 2.0_f64.powi(k));
+            assert_eq!(z / z, Complex::new(1.0, 0.0), "f64 z/z at 2^{k}");
+            assert_eq!(
+                Complex::new(1.0_f64, 0.0) / z,
+                Complex::new(2.0_f64.powi(-k - 1), -2.0_f64.powi(-k - 1)),
+                "f64 1/z at 2^{k}"
+            );
+        }
+        // A large-but-representable numerator needs no second pass:
+        // `(MAX + iMAX)/(1 + i)` is exactly `MAX + 0i`, on the overflow
+        // boundary itself.
+        assert_eq!(
+            Complex::new(f64::MAX, f64::MAX) / Complex::new(1.0, 1.0),
+            Complex::new(f64::MAX, 0.0)
+        );
+        assert_eq!(
+            Complex::new(f32::MAX, f32::MAX) / Complex::new(1.0, 1.0),
+            Complex::new(f32::MAX, 0.0)
+        );
+        // Self-division at the extreme scale, and a reciprocal below it.
+        let extreme = Complex::new(f64::MAX, f64::MAX);
+        assert_eq!(extreme / extreme, Complex::new(1.0, 0.0));
+        let tiny = Complex::new(1.0_f64, 0.0) / extreme;
+        assert_eq!(
+            tiny,
+            Complex::new(2.0_f64.powi(-1025), -2.0_f64.powi(-1025))
+        );
+        // Mixed magnitudes with a tiny denominator stay finite.
+        let mixed = Complex::new(2.0_f64.powi(300), 2.0_f64.powi(-300)) / Complex::new(1.0, 1.0);
+        assert_eq!(mixed, Complex::new(2.0_f64.powi(299), -2.0_f64.powi(299)));
+        // Zero and non-finite classes match the historical formula.
+        let nan = Complex::new(1.0_f64, 1.0) / Complex::new(0.0, 0.0);
+        assert!(nan.re.is_nan() && nan.im.is_nan());
+        let inf_denom = Complex::new(1.0_f64, 1.0) / Complex::new(f64::INFINITY, 0.0);
+        assert!(inf_denom.re.is_nan() && inf_denom.im.is_nan());
+        assert_eq!(
+            Complex::new(0.0_f64, 0.0) / Complex::new(3.0, 4.0),
+            Complex::new(0.0, 0.0)
+        );
+        // Cancellation at ordinary scale keeps full precision.
+        let cancel = Complex::new(1.0_f64, 1e-16) / Complex::new(1.0, 1e-16);
+        assert!((cancel.re - 1.0).abs() <= 1e-12 && cancel.im.abs() <= 1e-12);
     }
 
     #[test]
