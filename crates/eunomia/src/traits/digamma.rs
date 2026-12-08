@@ -19,6 +19,12 @@ pub(crate) fn evaluate<T: FloatElement>(input: T) -> T {
     if !input.is_finite() {
         return T::NAN;
     }
+    if input < T::ZERO && (T::ONE + input) == T::ONE {
+        // Near zero from below, `1 + input` rounds to one and the
+        // reflection's `pi * fraction` loses the pole scale: the recurrence
+        // `psi(x) = psi(1 + x) - 1/x` keeps the Laurent term exact instead.
+        return evaluate(T::ONE + input) - T::ONE / input;
+    }
     let half = T::from_f64(0.5);
     let (mut x, reflection) = if input < T::ZERO {
         // Subtract before multiplying by pi. For large negative inputs this
