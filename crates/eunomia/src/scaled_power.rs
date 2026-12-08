@@ -1,0 +1,561 @@
+//! Range-aware binary64 scalar power evaluation.
+
+use crate::FloatElement;
+
+const UNIT: [f64; 2] = [1.0; 2];
+
+/// Evaluate `a * (n / d)^y` without prematurely narrowing the ratio or power.
+///
+/// The scale and exponent must be finite; numerator and denominator must be
+/// positive finite values. Invalid arguments return NaN. Signed zero is
+/// retained. See [`scaled_power_ratio`] for the rounding contract.
+#[inline]
+pub fn scaled_power_ratio_unit(a: f64, n: f64, d: f64, y: f64) -> f64 {
+    let q = n / d;
+    // In biased binades 960..=1087, both magnitudes are in [2^-63, 2^65).
+    // With |y| <= 8 neither the power nor the final product can approach
+    // underflow or overflow. Fold both binade checks and the input sign
+    // check into one comparison.
+    let scale_binade = ((a.to_bits() >> 52) & 0x7ff).wrapping_sub(960);
+    let ratio_binade = (q.to_bits() >> 52).wrapping_sub(960);
+    let input_signs = ((n.to_bits() | d.to_bits()) >> 52) & 0x800;
+    if (scale_binade | ratio_binade | input_signs) < 128 && y.abs() <= 8.0 {
+        return a * pow(q, y);
+    }
+    scaled_power_ratio(a, UNIT, [n, 1.0], [d, 1.0], y)
+}
+
+/// Evaluate `a * scale[0] * scale[1] * ((num[0]*num[1])/(den[0]*den[1]))^y`.
+///
+/// Requires finite a and y, and strictly positive finite factors in scale,
+/// num and den. Invalid arguments return NaN. Signed zero is retained.
+/// Overflow and gradual underflow apply to the final result. Exceptional
+/// integral exponents -1, 0 and 1 use exact dyadic rational rounding;
+/// other exponents use a compensated approximation, not a universal
+/// correctly rounded transcendental contract. Ordinary results retain
+/// native arithmetic ordering.
+#[inline]
+pub fn scaled_power_ratio(a: f64, scale: [f64; 2], num: [f64; 2], den: [f64; 2], y: f64) -> f64 {
+    if y.abs() <= 8.0 && a.is_normal() {
+        let c1 = a * scale[0];
+        let c = c1 * scale[1];
+        let n = num[0] * num[1];
+        let d = den[0] * den[1];
+        if c1.is_normal()
+            && c.is_normal()
+            && n.is_normal()
+            && d.is_normal()
+            && scale[0] > 0.0
+            && scale[1] > 0.0
+            && num[0] > 0.0
+            && num[1] > 0.0
+            && den[0] > 0.0
+            && den[1] > 0.0
+        {
+            let q = n / d;
+            if q.is_normal() {
+                let p = pow(q, y);
+                if p.is_normal() {
+                    let r = c * p;
+                    if r.abs() >= 2.0 * f64::MIN_POSITIVE && r.abs() <= f64::MAX * 0.5 {
+                        return r;
+                    }
+                }
+            }
+        }
+    }
+    carried(a, scale, num, den, y)
+}
+
+#[inline]
+fn pow(x: f64, y: f64) -> f64 {
+    #[cfg(feature = "std")]
+    {
+        x.powf(y)
+    }
+    #[cfg(not(feature = "std"))]
+    {
+        libm::pow(x, y)
+    }
+}
+#[inline]
+fn fma(a: f64, b: f64, c: f64) -> f64 {
+    #[cfg(feature = "std")]
+    {
+        a.mul_add(b, c)
+    }
+    #[cfg(not(feature = "std"))]
+    {
+        libm::fma(a, b, c)
+    }
+}
+#[inline]
+fn exp2(x: f64) -> f64 {
+    #[cfg(feature = "std")]
+    {
+        x.exp2()
+    }
+    #[cfg(not(feature = "std"))]
+    {
+        libm::exp2(x)
+    }
+}
+#[inline]
+fn floor(x: f64) -> f64 {
+    #[cfg(feature = "std")]
+    {
+        x.floor()
+    }
+    #[cfg(not(feature = "std"))]
+    {
+        libm::floor(x)
+    }
+}
+#[inline]
+fn scale(x: f64, e: i32) -> f64 {
+    FloatElement::scale_binary(x, e)
+}
+
+#[derive(Clone, Copy)]
+struct Pair {
+    hi: f64,
+    lo: f64,
+    e: i32,
+}
+impl Pair {
+    fn split(x: f64) -> Self {
+        let e = FloatElement::binary_exponent(x).expect("positive finite factor");
+        Self {
+            hi: scale(x, -e),
+            lo: 0.0,
+            e,
+        }
+    }
+    fn product(a: f64, b: f64) -> Self {
+        let x = Self::split(a);
+        let y = Self::split(b);
+        let hi = x.hi * y.hi;
+        let lo = fma(x.hi, y.hi, -hi);
+        Self {
+            hi,
+            lo,
+            e: x.e + y.e,
+        }
+        .normalized()
+    }
+    fn normalized(mut self) -> Self {
+        if self.hi >= 2.0 {
+            self.hi *= 0.5;
+            self.lo *= 0.5;
+            self.e += 1;
+        }
+        self
+    }
+    fn times(self, b: f64) -> Self {
+        let x = Self::split(b);
+        let v = Dd {
+            h: self.hi,
+            l: self.lo,
+        }
+        .mul(Dd::from(x.hi));
+        Self {
+            hi: v.h,
+            lo: v.l,
+            e: self.e + x.e,
+        }
+        .normalized()
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Dd {
+    h: f64,
+    l: f64,
+}
+impl Dd {
+    fn new(h: f64, l: f64) -> Self {
+        let s = h + l;
+        let v = s - h;
+        Self {
+            h: s,
+            l: (h - (s - v)) + (l - v),
+        }
+    }
+    fn from(h: f64) -> Self {
+        Self { h, l: 0.0 }
+    }
+    fn add(self, b: Self) -> Self {
+        let s = Self::new(self.h, b.h);
+        Self::new(s.h, s.l + self.l + b.l)
+    }
+    fn neg(self) -> Self {
+        Self {
+            h: -self.h,
+            l: -self.l,
+        }
+    }
+    fn mul(self, b: Self) -> Self {
+        let h = self.h * b.h;
+        Self::new(h, fma(self.h, b.h, -h) + self.h * b.l + self.l * b.h)
+    }
+    fn div(self, b: Self) -> Self {
+        let q = self.h / b.h;
+        let r = self.add(Self::from(q).mul(b).neg());
+        Self::new(q, (r.h + r.l) / b.h)
+    }
+}
+fn log_ratio(n: Pair, d: Pair) -> Dd {
+    let a = Dd { h: n.hi, l: n.lo };
+    let b = Dd { h: d.hi, l: d.lo };
+    let z = a.add(b.neg()).div(a.add(b));
+    if z.h == 0.0 {
+        return z;
+    }
+    let z2 = z.mul(z);
+    let mut v = z;
+    let mut sum = z;
+    for k in (3..=41).step_by(2) {
+        v = v.mul(z2);
+        sum = sum.add(v.div(Dd::from(f64::from(k))));
+    }
+    sum.mul(Dd {
+        h: 2.0 * core::f64::consts::LOG2_E,
+        l: 4.071_054_748_186_206_6e-17,
+    })
+}
+
+// Fixed stack integer arithmetic is sufficient: at most five 53-bit
+// significands form the numerator and two form the denominator. The
+// rounding quotient has at most 53 bits; alignment never needs > 267 bits.
+#[derive(Clone, Copy)]
+struct Limbs([u64; 5]);
+impl Limbs {
+    fn one() -> Self {
+        Self([1, 0, 0, 0, 0])
+    }
+    fn multiply(&mut self, factor: u64) {
+        let mut carry = 0_u128;
+        for limb in &mut self.0 {
+            let p = u128::from(*limb) * u128::from(factor) + carry;
+            *limb = p as u64;
+            carry = p >> 64;
+        }
+        debug_assert_eq!(carry, 0);
+    }
+    fn bits(self) -> i32 {
+        for (i, &limb) in self.0.iter().enumerate().rev() {
+            if limb != 0 {
+                return (i as i32) * 64 + 64 - limb.leading_zeros() as i32;
+            }
+        }
+        0
+    }
+    fn shifted(self, shift: i32) -> Self {
+        debug_assert!(shift >= 0 && self.bits() + shift <= 320);
+        let words = shift as usize / 64;
+        let bits = shift as u32 % 64;
+        let mut out = Self([0; 5]);
+        for (i, &limb) in self.0.iter().enumerate() {
+            if limb == 0 {
+                continue;
+            }
+            out.0[i + words] |= limb << bits;
+            if bits != 0 && limb >> (64 - bits) != 0 {
+                out.0[i + words + 1] |= limb >> (64 - bits);
+            }
+        }
+        out
+    }
+    fn cmp(self, other: Self) -> core::cmp::Ordering {
+        self.0.iter().rev().cmp(other.0.iter().rev())
+    }
+    fn subtract(&mut self, other: Self) {
+        let mut borrow = false;
+        for (a, b) in self.0.iter_mut().zip(other.0) {
+            let (v, b1) = a.overflowing_sub(b);
+            let (v, b2) = v.overflowing_sub(u64::from(borrow));
+            *a = v;
+            borrow = b1 || b2;
+        }
+        debug_assert!(!borrow);
+    }
+}
+fn significand(x: f64) -> (u64, i32) {
+    let bits = x.to_bits();
+    let e = ((bits >> 52) & 2047) as i32;
+    let m = bits & ((1_u64 << 52) - 1);
+    if e == 0 {
+        (m, -1074)
+    } else {
+        (m | (1_u64 << 52), e - 1075)
+    }
+}
+fn exact_linear(a: f64, factors: [f64; 2], num: [f64; 2], den: [f64; 2], y: f64) -> f64 {
+    use core::cmp::Ordering;
+    let mut n = Limbs::one();
+    let mut d = Limbs::one();
+    let mut e = 0;
+    for x in [a.abs(), factors[0], factors[1]] {
+        let (m, k) = significand(x);
+        n.multiply(m);
+        e += k;
+    }
+    if y != 0.0 {
+        let (num, den) = if y < 0.0 { (den, num) } else { (num, den) };
+        for x in num {
+            let (m, k) = significand(x);
+            n.multiply(m);
+            e += k;
+        }
+        for x in den {
+            let (m, k) = significand(x);
+            d.multiply(m);
+            e -= k;
+        }
+    }
+    let mut k = n.bits() - d.bits();
+    let cmp = if k >= 0 {
+        n.cmp(d.shifted(k))
+    } else {
+        n.shifted(-k).cmp(d)
+    };
+    if cmp == Ordering::Less {
+        k -= 1;
+    }
+    let top = e + k;
+    if top > 1023 {
+        return f64::INFINITY.copysign(a);
+    }
+    if top < -1075 {
+        return 0.0_f64.copysign(a);
+    }
+    let quantum = (top - 52).max(-1074);
+    let shift = e - quantum;
+    if shift >= 0 {
+        n = n.shifted(shift);
+    } else {
+        d = d.shifted(-shift);
+    }
+    let mut q = 0_u64;
+    for bit in (0..=(n.bits() - d.bits())).rev() {
+        let part = d.shifted(bit);
+        if n.cmp(part) != Ordering::Less {
+            n.subtract(part);
+            q |= 1_u64 << bit;
+        }
+    }
+    let cmp = n.shifted(1).cmp(d);
+    if cmp == Ordering::Greater || (cmp == Ordering::Equal && q & 1 != 0) {
+        q += 1;
+    }
+    scale(q as f64, quantum).copysign(a)
+}
+
+// Evaluate the reduced exponential in two components only near rounding
+// boundaries. |r * ln(2)| <= ln(2) plus roundoff; 32 Taylor terms put
+// truncation below double-double arithmetic error.
+fn exp2_compensated(r: Dd) -> Dd {
+    let x = r.mul(Dd {
+        h: core::f64::consts::LN_2,
+        l: 2.319_046_813_846_299_6e-17,
+    });
+    let mut term = Dd::from(1.0);
+    let mut sum = term;
+    for i in 1..=32 {
+        term = term.mul(x).div(Dd::from(f64::from(i)));
+        sum = sum.add(term);
+    }
+    sum
+}
+
+// Round subnormals in integer units of 2^-1074, retaining the residual
+// until the final ties-to-even decision. Normal results use the rounded
+// high component, whose power-of-two scaling is exact unless it overflows.
+fn round_boundary(mut m: Dd, mut e: i32) -> f64 {
+    if m.h >= 2.0 {
+        m.h *= 0.5;
+        m.l *= 0.5;
+        e += 1;
+    }
+    if e < -1075 {
+        return 0.0;
+    }
+    if e > -1022 {
+        return scale(m.h, e);
+    }
+    let h = scale(m.h, e + 1074);
+    let l = scale(m.l, e + 1074);
+    let mut k = floor(h);
+    let delta = Dd::new(h - k, l).add(Dd::from(-0.5));
+    if delta.h > 0.0
+        || (delta.h == 0.0 && (delta.l > 0.0 || (delta.l == 0.0 && (k as u64) & 1 != 0)))
+    {
+        k += 1.0;
+    }
+    scale(k, -1074)
+}
+
+#[cold]
+#[inline(never)]
+fn carried(a: f64, factors: [f64; 2], num: [f64; 2], den: [f64; 2], y: f64) -> f64 {
+    if !a.is_finite()
+        || !y.is_finite()
+        || !factors
+            .into_iter()
+            .chain(num)
+            .chain(den)
+            .all(|x| x.is_finite() && x > 0.0)
+    {
+        return f64::NAN;
+    }
+    if a == 0.0 {
+        return a;
+    }
+    if y == 0.0 || y.abs() == 1.0 {
+        return exact_linear(a, factors, num, den, y);
+    }
+    let c = Pair::split(a.abs()).times(factors[0]).times(factors[1]);
+    let mut n = Pair::product(num[0], num[1]);
+    let d = Pair::product(den[0], den[1]);
+    let mut e = n.e - d.e;
+    if n.hi < d.hi * core::f64::consts::FRAC_1_SQRT_2 {
+        n.hi *= 2.0;
+        n.lo *= 2.0;
+        e -= 1;
+    } else if n.hi > d.hi * core::f64::consts::SQRT_2 {
+        n.hi *= 0.5;
+        n.lo *= 0.5;
+        e += 1;
+    }
+    let lr = Dd::from(f64::from(e)).add(log_ratio(n, d));
+    if lr.h == 0.0 {
+        return exact_linear(a, factors, num, den, 0.0);
+    }
+    if y.abs() > 8192.0 / lr.h.abs() {
+        let result = if y.is_sign_negative() == lr.h.is_sign_negative() {
+            f64::INFINITY
+        } else {
+            0.0
+        };
+        return result.copysign(a);
+    }
+    let t = lr.mul(Dd::from(y));
+    let k = floor(t.h);
+    let r = t.add(Dd::from(-k));
+    let v = exp2(r.h);
+    let v = fma(v, r.l * core::f64::consts::LN_2, v);
+    let m = Dd { h: c.hi, l: c.lo }.mul(Dd::from(v));
+    let e_out = c.e + k as i32;
+    if !(-1021..1022).contains(&e_out) {
+        let precise = Dd { h: c.hi, l: c.lo }.mul(exp2_compensated(r));
+        return round_boundary(precise, e_out).copysign(a);
+    }
+    scale(m.h + m.l, e_out).copysign(a)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{scaled_power_ratio, scaled_power_ratio_unit};
+    #[test]
+    fn binary64_range_and_midpoints() {
+        let p = |e: i32| {
+            if e >= -1022 {
+                f64::from_bits(((e + 1023) as u64) << 52)
+            } else {
+                f64::from_bits(1_u64 << (e + 1074))
+            }
+        };
+        let eval = scaled_power_ratio_unit;
+        // Both ends of the ordinary-path binade window remain normal even
+        // when the maximum ordinary exponent is applied to the ratio.
+        assert_eq!(eval(p(-63), p(-63), 1.0, 8.0), p(-567));
+        assert_eq!(eval(-p(64), p(64), 1.0, 8.0), -p(576));
+        assert_eq!(eval(p(-1022), 2.0, 1.0, 1024.0), 4.0);
+        assert_eq!(eval(p(1023), 0.5, 1.0, 1075.0), p(-52));
+        assert_eq!(eval(1.0, p(1022), p(-1022), 0.5), p(1022));
+        assert_eq!(eval(1.0, p(-1022), p(1022), 0.5), p(-1022));
+        assert_eq!(eval(p(1023), 3.0 * p(-52), p(1023), 1.0), 3.0 * p(-52));
+        assert_eq!(eval(p(-1022), 0.5, 1.0, 52.0), p(-1074));
+        assert_eq!(eval(p(-1022), 0.5, 1.0, 53.0), 0.0);
+        assert_eq!(eval(3.0 * p(-1022), 0.5, 1.0, 53.0), 2.0 * p(-1074));
+        assert_eq!(eval(p(1023), 2.0, 1.0, 1.0), f64::INFINITY);
+        assert_eq!(eval(f64::MAX, 1.0, 1.0, 1.0), f64::MAX);
+        assert_eq!(eval(p(-1074), 0.5, 1.0, 1.0), 0.0);
+        assert_eq!(eval(3.0 * p(-1074), 0.5, 1.0, 1.0), 2.0 * p(-1074));
+        assert_eq!(eval(3.0 * p(-1074), 2.0, 1.0, -1.0), 2.0 * p(-1074));
+        assert_eq!(eval(-0.0, 2.0, 1.0, 1024.0).to_bits(), (-0.0_f64).to_bits());
+        assert!(eval(1.0, 0.0, 1.0, 1.0).is_nan());
+        assert!(eval(1.0, -1.0, -1.0, 1.0).is_nan());
+        let near_one = f64::from_bits(1.0_f64.to_bits() - 1);
+        let got = eval(1.0, 1.0, near_one, p(52));
+        assert!(
+            got.to_bits()
+                .abs_diff(1.648_721_270_700_128_2_f64.to_bits())
+                <= 4
+        );
+        assert_eq!(
+            scaled_power_ratio(p(-1074), [0.5, 3.0], [1.0; 2], [1.0; 2], 0.0),
+            2.0 * p(-1074)
+        );
+    }
+
+    #[test]
+    fn adjacent_input_thresholds() {
+        // Binary64 inputs and independently rounded 160-digit references.
+        // Compare directly against the exact half-minimum and overflow
+        // thresholds in the oracle, rather than double-rounding subnormals.
+        let cases: [[u64; 5]; 6] = [
+            [
+                0x006f_7b65_c9db_c086,
+                0x3d86_78e1_1491_ece1,
+                0x3ffc_01be_98b6_cf42,
+                0x3ff8_0000_0000_0000,
+                0,
+            ],
+            [
+                0x006f_7b65_c9db_c088,
+                0x3d86_78e1_1491_ece1,
+                0x3ffc_01be_98b6_cf42,
+                0x3ff8_0000_0000_0000,
+                1,
+            ],
+            [
+                0x741a_10a7_a642_6ea4,
+                0x43ed_0ff7_1457_c3b0,
+                0x3ffb_2439_54e8_fa5b,
+                0x4008_0000_0000_0000,
+                0x7fef_ffff_ffff_fffe,
+            ],
+            [
+                0x741a_10a7_a642_6ea6,
+                0x43ed_0ff7_1457_c3b0,
+                0x3ffb_2439_54e8_fa5b,
+                0x4008_0000_0000_0000,
+                0x7ff0_0000_0000_0000,
+            ],
+            [
+                0x7e00_2d64_66ec_9efd,
+                0x43c2_523e_8d7c_2208,
+                0x3fe2_bac6_9330_ff28,
+                0x3fe0_0000_0000_0000,
+                0x7fef_ffff_ffff_fffe,
+            ],
+            [
+                0x7e00_2d64_66ec_9eff,
+                0x43c2_523e_8d7c_2208,
+                0x3fe2_bac6_9330_ff28,
+                0x3fe0_0000_0000_0000,
+                0x7ff0_0000_0000_0000,
+            ],
+        ];
+        for [a, n, d, y, expected] in cases {
+            let got = scaled_power_ratio_unit(
+                f64::from_bits(a),
+                f64::from_bits(n),
+                f64::from_bits(d),
+                f64::from_bits(y),
+            );
+            assert_eq!(got.to_bits(), expected);
+        }
+    }
+}

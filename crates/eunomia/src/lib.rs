@@ -12,6 +12,7 @@ pub mod layout;
 mod ops;
 mod packed;
 pub mod relative_eq;
+pub mod scaled_power;
 mod traits;
 mod types;
 
