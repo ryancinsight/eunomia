@@ -21,7 +21,7 @@ fn bench(c: &mut Criterion) {
                 sum += a * (n / d).powf(y);
             }
             black_box(sum)
-        })
+        });
     });
     g.bench_function("range_safe", |b| {
         b.iter(|| {
@@ -30,7 +30,7 @@ fn bench(c: &mut Criterion) {
                 sum += scaled_power_ratio_unit(a, n, d, y);
             }
             black_box(sum)
-        })
+        });
     });
     g.finish();
     c.bench_function("exceptional_power_ratio", |b| {
@@ -41,7 +41,7 @@ fn bench(c: &mut Criterion) {
                 1.0,
                 1024.0,
             ))
-        })
+        });
     });
 }
 criterion_group!(benches, bench);
