@@ -12,13 +12,14 @@ const UNIT: [f64; 2] = [1.0; 2];
 #[inline]
 pub fn scaled_power_ratio_unit(a: f64, n: f64, d: f64, y: f64) -> f64 {
     let q = n / d;
-    // The sign guard and normal ratio exclude invalid operands. For these
-    // binades and |y| <= 8 all intermediates and the result are normal.
-    if (y.abs() <= 8.0)
-        & in_binade(a, 923, 1123)
-        & in_binade(q, 923, 1123)
-        & ((n.to_bits() | d.to_bits()) >> 63 == 0)
-    {
+    // In biased binades 960..=1087, both magnitudes are in [2^-63, 2^65).
+    // With |y| <= 8 neither the power nor the final product can approach
+    // underflow or overflow. Fold both binade checks and the input sign
+    // check into one comparison.
+    let scale_binade = ((a.to_bits() >> 52) & 0x7ff).wrapping_sub(960);
+    let ratio_binade = (q.to_bits() >> 52).wrapping_sub(960);
+    let input_signs = ((n.to_bits() | d.to_bits()) >> 52) & 0x800;
+    if (scale_binade | ratio_binade | input_signs) < 128 && y.abs() <= 8.0 {
         return a * pow(q, y);
     }
     scaled_power_ratio(a, UNIT, [n, 1.0], [d, 1.0], y)
@@ -64,12 +65,6 @@ pub fn scaled_power_ratio(a: f64, scale: [f64; 2], num: [f64; 2], den: [f64; 2],
         }
     }
     carried(a, scale, num, den, y)
-}
-
-#[inline]
-fn in_binade(x: f64, lo: u32, hi: u32) -> bool {
-    let biased = ((x.to_bits() >> 52) & 2047) as u32;
-    biased.wrapping_sub(lo) <= hi - lo
 }
 
 #[inline]
@@ -471,6 +466,10 @@ mod tests {
             }
         };
         let eval = scaled_power_ratio_unit;
+        // Both ends of the ordinary-path binade window remain normal even
+        // when the maximum ordinary exponent is applied to the ratio.
+        assert_eq!(eval(p(-63), p(-63), 1.0, 8.0), p(-567));
+        assert_eq!(eval(-p(64), p(64), 1.0, 8.0), -p(576));
         assert_eq!(eval(p(-1022), 2.0, 1.0, 1024.0), 4.0);
         assert_eq!(eval(p(1023), 0.5, 1.0, 1075.0), p(-52));
         assert_eq!(eval(1.0, p(1022), p(-1022), 0.5), p(1022));
