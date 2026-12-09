@@ -766,23 +766,11 @@ mod tests {
         let tau = core::f64::consts::TAU;
         let cases = [
             (
-                positive_power_sum_ratio(
-                    1.0,
-                    [tau, large],
-                    [1.0, huge, 1.0],
-                    [large, normal],
-                    0.5,
-                ),
+                positive_power_sum_ratio(1.0, [tau, large], [1.0, huge, 1.0], [large, normal], 0.5),
                 6.990_275_687_580_919e-308_f64,
             ),
             (
-                positive_power_sum_ratio(
-                    huge,
-                    [tau, min],
-                    [huge, normal, 1.0],
-                    [min, 1.0],
-                    0.5,
-                ),
+                positive_power_sum_ratio(huge, [tau, min], [huge, normal, 1.0], [min, 1.0], 0.5),
                 6.276_647_879_697_477e146_f64,
             ),
         ];
