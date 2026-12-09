@@ -182,9 +182,7 @@ fn ordinary<T: NumericElement + Neg<Output = T>>(
         return false;
     }
     let cancellation = |x: T, y: T| {
-        x != T::ZERO
-            && y != T::ZERO
-            && (x + y).abs() <= (x.abs() + y.abs()) * threshold
+        x != T::ZERO && y != T::ZERO && (x + y).abs() <= (x.abs() + y.abs()) * threshold
     };
     !cancellation(num.re * den.re, num.im * den.im)
         && !cancellation(num.im * den.re, -(num.re * den.im))
@@ -195,7 +193,10 @@ fn quotient32(num: Complex<f32>, den: Complex<f32>) -> Complex<f32> {
     if !ordinary(num, den, 1e-6, 1e6, 1e-3) {
         if let Some([re, im]) =
             finite_complex_quotient::<Ieee, 8, 23, { fused_limbs(8, 23) + 1 }, _>([
-                num.re.to_bits(), num.im.to_bits(), den.re.to_bits(), den.im.to_bits(),
+                num.re.to_bits(),
+                num.im.to_bits(),
+                den.re.to_bits(),
+                den.im.to_bits(),
             ])
         {
             return Complex::new(f32::from_bits(re), f32::from_bits(im));
@@ -209,7 +210,10 @@ fn quotient64(num: Complex<f64>, den: Complex<f64>) -> Complex<f64> {
     if !ordinary(num, den, 1e-30, 1e30, 1e-6) {
         if let Some([re, im]) =
             finite_complex_quotient::<Ieee, 11, 52, { fused_limbs(11, 52) + 1 }, _>([
-                num.re.to_bits(), num.im.to_bits(), den.re.to_bits(), den.im.to_bits(),
+                num.re.to_bits(),
+                num.im.to_bits(),
+                den.re.to_bits(),
+                den.im.to_bits(),
             ])
         {
             return Complex::new(f64::from_bits(re), f64::from_bits(im));
