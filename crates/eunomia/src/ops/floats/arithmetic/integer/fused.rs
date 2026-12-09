@@ -231,12 +231,7 @@ fn quotient_pairs<P: SpecialValues, const E: u32, const M: u32, const LIMBS: usi
     let (_, denominator, den_exponent) = exact_pair::<LIMBS>(denominator);
     [real, imaginary].map(|pair| {
         let (sign, numerator, exponent) = exact_pair::<LIMBS>(pair);
-        rounded_ratio::<P, E, M, LIMBS>(
-            sign,
-            numerator,
-            denominator,
-            exponent - den_exponent,
-        )
+        rounded_ratio::<P, E, M, LIMBS>(sign, numerator, denominator, exponent - den_exponent)
     })
 }
 
@@ -293,5 +288,9 @@ fn rounded_ratio<P: SpecialValues, const E: u32, const M: u32, const LIMBS: usiz
     }
     // The integer is already rounded to the destination grid; the existing
     // packer handles carry into the next exponent, signed zero and overflow.
-    round_pack_wide::<P, E, M, 2>(sign, Significand::from_u128(u128::from(significand)), quantum)
+    round_pack_wide::<P, E, M, 2>(
+        sign,
+        Significand::from_u128(u128::from(significand)),
+        quantum,
+    )
 }
