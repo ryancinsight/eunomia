@@ -441,7 +441,7 @@ pub fn positive_product_ratio(a: f64, b: [f64; 2], c: [f64; 3]) -> Option<f64> {
         && numerator.is_normal()
     {
         let result = numerator / denominator;
-        if result >= 2.0 * f64::MIN_POSITIVE && result <= f64::MAX * 0.5 {
+        if (2.0 * f64::MIN_POSITIVE..=f64::MAX * 0.5).contains(&result) {
             return Some(result);
         }
     }
