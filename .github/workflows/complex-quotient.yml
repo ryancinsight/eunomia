@@ -52,6 +52,9 @@ jobs:
           if ! grep -q 'name = "complex_quotient"' "$base/crates/eunomia/Cargo.toml"; then
             printf '\n[[bench]]\nname = "complex_quotient"\nharness = false\n' >> "$base/crates/eunomia/Cargo.toml"
           fi
-          export CARGO_TARGET_DIR="$RUNNER_TEMP/quotient-target"
-          (cd "$base" && cargo bench --locked -p eunomia --bench complex_quotient -- --save-baseline base)
+          # Never share build fingerprints between source worktrees.
+          (cd "$base" && CARGO_TARGET_DIR="$RUNNER_TEMP/quotient-base-target" cargo bench --locked -p eunomia --bench complex_quotient -- --save-baseline base)
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/quotient-candidate-target"
+          mkdir -p "$CARGO_TARGET_DIR/criterion"
+          cp -a "$RUNNER_TEMP/quotient-base-target/criterion/." "$CARGO_TARGET_DIR/criterion/"
           cargo bench --locked -p eunomia --bench complex_quotient -- --baseline base
