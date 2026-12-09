@@ -185,12 +185,14 @@ impl Pair {
         self
     }
     fn times(self, b: f64) -> Self {
-        let x = Self::split(b);
+        self.times_pair(Self::split(b))
+    }
+    fn times_pair(self, x: Self) -> Self {
         let v = Dd {
             h: self.hi,
             l: self.lo,
         }
-        .mul(Dd::from(x.hi));
+        .mul(Dd { h: x.hi, l: x.lo });
         Self {
             hi: v.h,
             lo: v.l,
@@ -544,6 +546,22 @@ pub fn positive_power_sum_ratio(
     if power[0] == power[1] || y == 0.0 {
         return positive_product_ratio(a, b, c);
     }
+    if let Some(value) = ordinary_power_sum_ratio(a, b, c, power, y) {
+        return Some(value);
+    }
+    let left = Pair::product(b[0], b[1]);
+    let right = Pair::product(c[0], c[1]).times(c[2].abs());
+    carried_power_sum_pairs(a, left, right, c[2].is_sign_negative(), power, y)
+}
+
+#[inline]
+fn ordinary_power_sum_ratio(
+    a: f64,
+    b: [f64; 2],
+    c: [f64; 3],
+    power: [f64; 2],
+    y: f64,
+) -> Option<f64> {
     // Preserve the inexpensive ordinary evaluation only with every
     // intermediate normal and the denominator far from cancellation.
     // The first two correction factors may be materialized only here.
@@ -569,41 +587,33 @@ pub fn positive_power_sum_ratio(
             }
         }
     }
-    carried_power_sum_ratio(a, b, c, power, y)
+    None
 }
 
 #[cold]
 #[inline(never)]
-fn carried_power_sum_ratio(
+fn carried_power_sum_pairs(
     a: f64,
-    b: [f64; 2],
-    c: [f64; 3],
+    left: Pair,
+    right: Pair,
+    negative: bool,
     power: [f64; 2],
     y: f64,
 ) -> Option<f64> {
     let lr = carried_log_ratio(Pair::split(power[0]), Pair::split(power[1]));
-    if lr.h == 0.0 {
-        return positive_product_ratio(a, b, c);
-    }
     // The finite input factors can shift the correction-to-left ratio
     // by fewer than 6300 binades, and a by at most 1074. Beyond 8192
     // the result is unambiguously the scale, zero, or nonpositive.
-    if y.abs() > 8192.0 / lr.h.abs() {
+    if lr.h != 0.0 && y.abs() > 8192.0 / lr.h.abs() {
         if y.is_sign_negative() != lr.h.is_sign_negative() {
             return Some(a);
         }
-        return if c[2].is_sign_negative() {
-            None
-        } else {
-            Some(0.0)
-        };
+        return if negative { None } else { Some(0.0) };
     }
     let t = lr.mul(Dd::from(y));
     let k = floor(t.h);
     let r = t.add(Dd::from(-k));
     let v = exp2_compensated(r);
-    let left = Pair::product(b[0], b[1]);
-    let right = Pair::product(c[0], c[1]).times(c[2].abs());
     let m = Dd {
         h: right.hi,
         l: right.lo,
@@ -631,7 +641,7 @@ fn carried_power_sum_ratio(
     };
     let lhs = align(left);
     let rhs = align(right);
-    let den = if c[2].is_sign_negative() {
+    let den = if negative {
         lhs.add(rhs.neg())
     } else {
         lhs.add(rhs)
@@ -660,6 +670,155 @@ fn carried_power_sum_ratio(
     }
     let result = round_boundary(value, out_e);
     result.is_finite().then_some(result)
+}
+
+// Split pi constants retain about 106 bits; the low components are the
+// nearest binary64 residuals of the mathematical constants.
+const HALF_PI_LO: f64 = 6.123_233_995_736_766e-17;
+const TAU_LO: f64 = 2.449_293_598_294_706_4e-16;
+
+#[inline]
+fn tan(x: f64) -> f64 {
+    #[cfg(feature = "std")]
+    {
+        x.tan()
+    }
+    #[cfg(not(feature = "std"))]
+    {
+        libm::tan(x)
+    }
+}
+
+/// Evaluate `tan(pi*y/2)` after reducing a finite nonnegative argument.
+///
+/// Returns `None` at odd integers or for invalid arguments. Even integers
+/// give zero and half-integers give exactly plus or minus one. Near odd
+/// poles the cotangent identity avoids evaluating the rounded pole.
+#[inline]
+pub fn tan_pi_half(y: f64) -> Option<f64> {
+    if !y.is_finite() || y < 0.0 {
+        return None;
+    }
+    let r = y % 2.0;
+    let h = core::f64::consts::FRAC_PI_2;
+    if r == 0.0 {
+        Some(0.0)
+    } else if r == 1.0 {
+        None
+    } else if r == 0.5 {
+        Some(1.0)
+    } else if r == 1.5 {
+        Some(-1.0)
+    } else if r < 0.5 {
+        Some(tan(h * r))
+    } else if r < 1.5 {
+        Some(tan(h * (1.0 - r)).recip())
+    } else {
+        Some(tan(h * (r - 2.0)))
+    }
+}
+
+fn precise_tan_pair(r: f64) -> Pair {
+    // r is finite, reduced to [0,2), and neither integer nor half-integer.
+    let cot = (0.5..1.5).contains(&r);
+    let t = if cot { (1.0 - r).abs() } else { r.min(2.0 - r) };
+    let angle = Pair::split(t).times_pair(Pair {
+        hi: core::f64::consts::FRAC_PI_2,
+        lo: HALF_PI_LO,
+        e: 0,
+    });
+    // Below 2^-54 the cubic correction relative to the angle is below
+    // double-double precision. Retain its exponent even for subnormals.
+    if angle.e < -54 {
+        if cot {
+            let v = Dd::from(1.0).div(Dd {
+                h: angle.hi,
+                l: angle.lo,
+            });
+            return Pair {
+                hi: 2.0 * v.h,
+                lo: 2.0 * v.l,
+                e: -angle.e - 1,
+            };
+        }
+        return angle;
+    }
+    let x = Dd {
+        h: scale(angle.hi, angle.e),
+        l: scale(angle.lo, angle.e),
+    };
+    let x2 = x.mul(x).neg();
+    let mut st = x;
+    let mut ct = Dd::from(1.0);
+    let mut sin = st;
+    let mut cos = ct;
+    for n in 1..=18 {
+        let k = 2 * n;
+        st = st.mul(x2).div(Dd::from(f64::from(k * (k + 1))));
+        ct = ct.mul(x2).div(Dd::from(f64::from(k * (k - 1))));
+        sin = sin.add(st);
+        cos = cos.add(ct);
+    }
+    let v = if cot { cos.div(sin) } else { sin.div(cos) };
+    let e = FloatElement::binary_exponent(v.h).expect("positive reduced tangent");
+    Pair {
+        hi: scale(v.h, -e),
+        lo: scale(v.l, -e),
+        e,
+    }
+}
+
+/// Evaluate the positive expression
+/// `a*(2*pi*b)/(2*pi*b + c[0]*c[1]*(power[0]/power[1])^y*tan(pi*y/2))`.
+///
+/// The scale, b, correction factors and power operands must be positive
+/// finite; y must be finite and nonnegative. Returns `None` for invalid
+/// input, odd-integer poles, nonpositive or unresolved near-zero
+/// denominator, or final overflow. Even exponents return a exactly.
+/// The ordinary path uses native arithmetic; exceptional evaluation retains
+/// the exponent of the power and the reduced tangent, and compensates pi
+/// and the trigonometric evaluation. It is not an arbitrary-precision
+/// oracle: extremely ill-conditioned denominators remain unresolved.
+#[inline]
+pub fn positive_power_sum_ratio_tanpi(
+    a: f64,
+    b: f64,
+    c: [f64; 2],
+    power: [f64; 2],
+    y: f64,
+) -> Option<f64> {
+    if ![a, b, c[0], c[1], power[0], power[1]]
+        .into_iter()
+        .all(|v| v.is_finite() && v > 0.0)
+    {
+        return None;
+    }
+    let tangent = tan_pi_half(y)?;
+    if tangent == 0.0 {
+        return Some(a);
+    }
+    let tau = core::f64::consts::TAU;
+    // A subnormal tangent can have large relative rounding error; do not
+    // use it even when the subsequent products are ordinary.
+    if tangent.is_normal() {
+        if let Some(value) = ordinary_power_sum_ratio(a, [tau, b], [c[0], c[1], tangent], power, y)
+        {
+            return Some(value);
+        }
+    }
+    let r = y % 2.0;
+    let tan_pair = if r == 0.5 || r == 1.5 {
+        Pair::split(1.0)
+    } else {
+        precise_tan_pair(r)
+    };
+    let left = Pair::split(b).times_pair(Pair {
+        hi: tau * 0.25,
+        lo: TAU_LO * 0.25,
+        e: 2,
+    });
+    let right = Pair::product(c[0], c[1]).times_pair(tan_pair);
+    carried_power_sum_pairs(a, left, right, r > 1.0, power, y)
 }
 
 // Evaluate the reduced exponential in two components only near rounding
@@ -757,6 +916,31 @@ mod tests {
     use super::{checked_scaled_power_ratio_unit, scaled_power_ratio, scaled_power_ratio_unit};
 
     #[test]
+    fn tanpi_power_sum_ratio_compensates_physical_constants() {
+        use super::{positive_power_sum_ratio_tanpi, tan_pi_half};
+        let speed = 0.892_646_799_679_043_1;
+        let f = 1.573_872_931_380_995_2;
+        let value =
+            positive_power_sum_ratio_tanpi(speed, f, [speed, 11.078_217_365_901_455], [f, f], 1.5)
+                .expect("positive physical denominator");
+        let expected = 1.046_149_933_813_481_2e16_f64;
+        assert!((value / expected - 1.0).abs() < 2e-14);
+        let min = f64::from_bits(1);
+        let tiny = positive_power_sum_ratio_tanpi(1.0, min, [1.0; 2], [min; 2], min)
+            .expect("subnormal reduced tangent");
+        // tan(pi*min/2)/(2*pi*min) is 1/4 to far below binary64 precision.
+        assert_eq!(tiny, 0.8);
+        assert_eq!(tan_pi_half(0.0), Some(0.0));
+        assert_eq!(tan_pi_half(1.0), None);
+        assert_eq!(tan_pi_half(1.5), Some(-1.0));
+        assert_eq!(tan_pi_half(1e12 + 0.5), Some(1.0));
+        assert_eq!(
+            positive_power_sum_ratio_tanpi(1.0, 1.0, [1e18, 1.0], [1.0; 2], 2.0),
+            Some(1.0)
+        );
+    }
+
+    #[test]
     fn power_sum_ratio_preserves_unrepresentable_power() {
         use super::positive_power_sum_ratio;
         let min = f64::from_bits(1);
@@ -766,23 +950,11 @@ mod tests {
         let tau = core::f64::consts::TAU;
         let cases = [
             (
-                positive_power_sum_ratio(
-                    1.0,
-                    [tau, large],
-                    [1.0, huge, 1.0],
-                    [large, normal],
-                    0.5,
-                ),
+                positive_power_sum_ratio(1.0, [tau, large], [1.0, huge, 1.0], [large, normal], 0.5),
                 6.990_275_687_580_919e-308_f64,
             ),
             (
-                positive_power_sum_ratio(
-                    huge,
-                    [tau, min],
-                    [huge, normal, 1.0],
-                    [min, 1.0],
-                    0.5,
-                ),
+                positive_power_sum_ratio(huge, [tau, min], [huge, normal, 1.0], [min, 1.0], 0.5),
                 6.276_647_879_697_477e146_f64,
             ),
         ];
