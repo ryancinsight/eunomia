@@ -11,8 +11,9 @@ const UNIT: [f64; 2] = [1.0; 2];
 /// retained. See [`scaled_power_ratio`] for the rounding contract.
 #[inline]
 pub fn scaled_power_ratio_unit(a: f64, n: f64, d: f64, y: f64) -> f64 {
-    if ordinary_unit_operands(a, n, d, y) {
-        return a * pow(n / d, y);
+    let q = n / d;
+    if ordinary_unit_ratio(a, n, q, y) {
+        return a * pow(q, y);
     }
     unit_fallback(a, n, d, y)
 }
@@ -22,8 +23,9 @@ pub fn scaled_power_ratio_unit(a: f64, n: f64, d: f64, y: f64) -> f64 {
 /// including signed zero and gradual underflow.
 #[inline]
 pub fn checked_scaled_power_ratio_unit(a: f64, n: f64, d: f64, y: f64) -> Option<f64> {
-    if ordinary_unit_operands(a, n, d, y) {
-        return Some(a * pow(n / d, y));
+    let q = n / d;
+    if ordinary_unit_ratio(a, n, q, y) {
+        return Some(a * pow(q, y));
     }
     let result = unit_fallback(a, n, d, y);
     result.is_finite().then_some(result)
@@ -36,21 +38,19 @@ fn unit_fallback(a: f64, n: f64, d: f64, y: f64) -> f64 {
 }
 
 #[inline]
-fn ordinary_unit_operands(a: f64, n: f64, d: f64, y: f64) -> bool {
-    // In biased binades 960..=1087, each magnitude is in [2^-63, 2^65).
-    // The ratio stays within 2^±128, so with |y| <= 7 the power and the
-    // scaled result are normal. Check the operands before dividing to
-    // keep the range check independent of division latency.
-    // Work directly with encodings, preserving the fraction bits. The
-    // unsigned interval has width 128 binades (2^59 encodings).
-    // Subtraction wraps rejected encodings above that interval; the sign
-    // bit is cleared only for the signed scale, never for ratio operands.
+fn ordinary_unit_ratio(a: f64, n: f64, q: f64, y: f64) -> bool {
+    // The scale and positive ratio must lie in [2^-63, 2^65).
+    // With |y| <= 7 the power and scaled result stay well inside the
+    // normal range. A finite positive normal quotient also proves that
+    // both original operands are finite, nonzero and of the same sign.
+    // Checking the numerator sign therefore excludes two negatives.
     const LOWER: u64 = 960 << 52;
     const WIDTH: u64 = 1 << 59;
-    let scale = (a.to_bits() & 0x7fff_ffff_ffff_ffff).wrapping_sub(LOWER);
-    let numerator = n.to_bits().wrapping_sub(LOWER);
-    let denominator = d.to_bits().wrapping_sub(LOWER);
-    ((scale | numerator | denominator) < WIDTH) & (y.abs() <= 7.0)
+    const SIGN: u64 = 1 << 63;
+    let scale = (a.to_bits() & !SIGN).wrapping_sub(LOWER);
+    let ratio = q.to_bits().wrapping_sub(LOWER);
+    let negative_numerator = n.to_bits() & SIGN;
+    ((scale | ratio | negative_numerator) < WIDTH) & (y.abs() <= 7.0)
 }
 
 /// Evaluate `a * scale[0] * scale[1] * ((num[0]*num[1])/(den[0]*den[1]))^y`.
@@ -487,27 +487,48 @@ mod tests {
 
     #[test]
     fn ordinary_guard_matches_exponent_window() {
-        use super::ordinary_unit_operands;
+        use super::ordinary_unit_ratio;
         for exponent in 0..2048_u64 {
             for sign in [0, 1_u64 << 63] {
                 for fraction in [0, 1, (1_u64 << 52) - 1] {
                     let x = f64::from_bits(sign | (exponent << 52) | fraction);
                     let inside = (960..1088).contains(&exponent);
-                    assert_eq!(ordinary_unit_operands(x, 1.0, 1.0, 7.0), inside);
+                    assert_eq!(ordinary_unit_ratio(x, 1.0, 1.0, 7.0), inside);
                     assert_eq!(
-                        ordinary_unit_operands(1.0, x, 1.0, 7.0),
+                        ordinary_unit_ratio(1.0, 1.0, x, 7.0),
                         inside && sign == 0
                     );
                     assert_eq!(
-                        ordinary_unit_operands(1.0, 1.0, x, -7.0),
-                        inside && sign == 0
+                        ordinary_unit_ratio(1.0, x, 1.0, -7.0),
+                        sign == 0
                     );
                 }
             }
         }
         for y in [f64::NAN, f64::INFINITY, -f64::INFINITY, 7.5, -7.5] {
-            assert!(!ordinary_unit_operands(1.0, 1.0, 1.0, y));
+            assert!(!ordinary_unit_ratio(1.0, 1.0, 1.0, y));
         }
+        // Evaluate the actual public paths with invalid quotient operands.
+        for (n, d) in [
+            (-1.0, -1.0),
+            (0.0, 0.0),
+            (1.0, 0.0),
+            (0.0, 1.0),
+            (1.0, f64::INFINITY),
+            (f64::INFINITY, 1.0),
+            (f64::INFINITY, f64::INFINITY),
+            (f64::NAN, 1.0),
+            (1.0, f64::NAN),
+        ] {
+            assert_eq!(checked_scaled_power_ratio_unit(1.0, n, d, 1.0), None);
+            assert!(scaled_power_ratio_unit(1.0, n, d, 1.0).is_nan());
+        }
+        let min = f64::from_bits(1);
+        assert_eq!(scaled_power_ratio_unit(3.0, 4.0 * min, min, 0.5), 6.0);
+        assert_eq!(
+            checked_scaled_power_ratio_unit(3.0, f64::MAX, f64::MAX, 1.5),
+            Some(3.0)
+        );
     }
 
     #[test]
