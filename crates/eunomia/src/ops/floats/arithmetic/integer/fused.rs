@@ -182,11 +182,13 @@ where
     ];
     // A three-limb accumulator handles nearby product exponents plus the
     // largest destination precision (53 bits) and remainder headroom.
-    let result = if pairs.iter().all(|pair| pair_span(*pair) <= 126) {
-        quotient_pairs::<P, E, M, 3>(pairs)
-    } else {
-        quotient_pairs::<P, E, M, LIMBS>(pairs)
-    };
+    let result = compact_pairs::<P, E, M>(pairs).unwrap_or_else(|| {
+        if pairs.iter().all(|pair| pair_span(*pair) <= 126) {
+            quotient_pairs::<P, E, M, 3>(pairs)
+        } else {
+            quotient_pairs::<P, E, M, LIMBS>(pairs)
+        }
+    });
     Some(result.map(|bits| Bits::try_from(bits).expect("invariant: encoding fits storage")))
 }
 
@@ -356,4 +358,85 @@ fn compact_quotient(num: u128, den: u128, shift: i32) -> Option<u64> {
         quotient += 1;
     }
     u64::try_from(quotient).ok()
+}
+
+/// Align two products directly in a register-sized accumulator. Only use this
+/// route when both products and their possible carry fit; no low bits are lost.
+#[inline]
+fn compact_pair([left, right]: [Term; 2]) -> Option<(bool, u128, i32)> {
+    if left.class == Class::Zero {
+        if right.class == Class::Zero {
+            return Some((left.sign && right.sign, 0, 0));
+        }
+        return Some((right.sign, right.significand, right.exponent));
+    }
+    if right.class == Class::Zero {
+        return Some((left.sign, left.significand, left.exponent));
+    }
+    let exponent = left.exponent.min(right.exponent);
+    let ls = (left.exponent - exponent).unsigned_abs();
+    let rs = (right.exponent - exponent).unsigned_abs();
+    if ls >= left.significand.leading_zeros() || rs >= right.significand.leading_zeros() {
+        return None;
+    }
+    let l = left.significand << ls;
+    let r = right.significand << rs;
+    if left.sign == right.sign {
+        Some((left.sign, l + r, exponent))
+    } else {
+        match l.cmp(&r) {
+            Ordering::Less => Some((right.sign, r - l, exponent)),
+            Ordering::Equal => Some((false, 0, exponent)),
+            Ordering::Greater => Some((left.sign, l - r, exponent)),
+        }
+    }
+}
+
+#[inline]
+fn compact_pairs<P: SpecialValues, const E: u32, const M: u32>(
+    [real, imaginary, denominator]: [[Term; 2]; 3],
+) -> Option<[u64; 2]> {
+    let (_, den, de) = compact_pair(denominator)?;
+    let component = |pair| {
+        let (sign, num, ne) = compact_pair(pair)?;
+        compact_ratio::<P, E, M>(sign, num, den, ne - de)
+    };
+    Some([component(real)?, component(imaginary)?])
+}
+
+#[inline]
+fn compact_ratio<P: SpecialValues, const E: u32, const M: u32>(
+    sign: bool,
+    num: u128,
+    den: u128,
+    scale: i32,
+) -> Option<u64> {
+    let sign_bits = u64::from(sign) << (E + M);
+    if num == 0 {
+        return Some(sign_bits);
+    }
+    let bias = i32::try_from(1_u32 << (E - 1)).expect("invariant: bias fits i32") - 1;
+    let minimum = 1 - bias;
+    let fraction = i32::try_from(M).expect("invariant: fraction fits i32");
+    let shift = i32::try_from(num.ilog2()).expect("invariant: width fits i32")
+        - i32::try_from(den.ilog2()).expect("invariant: width fits i32");
+    let below = if shift >= 0 {
+        num < (den << shift.unsigned_abs())
+    } else {
+        (num << shift.unsigned_abs()) < den
+    };
+    let exponent = shift + scale - i32::from(below);
+    if exponent < minimum - fraction - 1 {
+        return Some(sign_bits);
+    }
+    if exponent > bias {
+        return Some(infinity_wide::<P, E, M>(sign));
+    }
+    let quantum = exponent.max(minimum) - fraction;
+    let significand = compact_quotient(num, den, scale - quantum)?;
+    Some(round_pack_wide::<P, E, M, 2>(
+        sign,
+        Significand::from_u128(u128::from(significand)),
+        quantum,
+    ))
 }
