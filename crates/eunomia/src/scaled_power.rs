@@ -941,6 +941,11 @@ mod tests {
         .expect("positive physical denominator");
         let expected = 1.046_149_933_813_481_2e16_f64;
         assert!((value / expected - 1.0).abs() < 2e-14);
+        let min = f64::from_bits(1);
+        let tiny = positive_power_sum_ratio_tanpi(1.0, min, [1.0; 2], [min; 2], min)
+            .expect("subnormal reduced tangent");
+        // tan(pi*min/2)/(2*pi*min) is 1/4 to far below binary64 precision.
+        assert_eq!(tiny, 0.8);
         assert_eq!(tan_pi_half(0.0), Some(0.0));
         assert_eq!(tan_pi_half(1.0), None);
         assert_eq!(tan_pi_half(1.5), Some(-1.0));
