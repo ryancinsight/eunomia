@@ -10,9 +10,15 @@ pub(super) fn powi<T: FloatElement + Neg<Output = T>>(base: Complex<T>, n: i32) 
         return Complex::ONE;
     }
     let exponent = n.unsigned_abs();
-    if n < 0 {
-        return Complex::<T>::ONE / positive_power(base, exponent, |left, right| left * right);
-    }
+    // Reciprocate first: forming the positive power and dividing afterward
+    // cannot recover once the power overflows (e.g. `(2 + 0i)^-1024` is a
+    // nonzero subnormal), while the reciprocal-first order keeps the
+    // logarithmic work and the exact integer semantics of the squaring.
+    let base = if n < 0 {
+        Complex::<T>::ONE / base
+    } else {
+        base
+    };
     let mut range_loss = false;
     // A final overflow can be legitimate. Replay only when the rounded
     // product leaves the format's range and is used by another multiply.

@@ -12,6 +12,8 @@
 mod component_ops;
 mod consts;
 mod float;
+
+pub(crate) use component_ops::principal_sqrt;
 #[cfg(feature = "numpy")]
 mod numpy_element;
 mod ops;

@@ -6,6 +6,8 @@ pub use complex::{Complex, Complex32, Complex64};
 pub use floats::{Bf16, Bf4, Bf8, F16, F32, F4, F64, F8};
 pub use ints::{I16, I32, I8};
 
+pub(crate) use complex::principal_sqrt;
+
 const _: () = {
     assert!(core::mem::size_of::<Complex32>() == 2 * core::mem::size_of::<f32>());
     assert!(core::mem::align_of::<Complex32>() == core::mem::align_of::<f32>());

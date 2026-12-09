@@ -316,15 +316,10 @@ where
         if let Some(result) = crate::impls::complex_integer::sqrt(self) {
             return result;
         }
-        let mag = (self.re * self.re + self.im * self.im).sqrt();
-        let half =
-            <T as NumericElement>::ONE / (<T as NumericElement>::ONE + <T as NumericElement>::ONE);
-        let u = ((mag + self.re) * half).sqrt();
-        let mut v = ((mag - self.re) * half).sqrt();
-        if self.im < <T as NumericElement>::ZERO {
-            v = -v;
-        }
-        Self::new(u, v)
+        // One principal-root strategy across the inherent, `ComplexField`,
+        // and trait routes: the scaled rectangular form with a sign-bit
+        // branch (a `< 0` comparison cannot distinguish `-0` from `+0`).
+        crate::types::principal_sqrt(self)
     }
 
     #[inline(always)]
