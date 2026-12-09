@@ -104,7 +104,7 @@ macro_rules! reduced_quotient {
 }
 
 /// Shared component-preserving quotient dispatch. The native ordinary-range
-/// path retains Smith; mixed scales and cancellation use exact cross products
+/// path uses bounded cross products; mixed scales and cancellation use exact cross products
 /// and a remainder-aware final rounding. Reduced formats round directly.
 #[inline]
 pub(super) fn float_quotient<T: Any + Clone>(
@@ -164,7 +164,7 @@ pub(super) fn float_quotient<T: Any + Clone>(
 }
 
 /// Conservative native fast-path domain. Bounds ensure that even the
-/// smallest scaled cross product remains normal. The cancellation check
+/// smallest nonzero cross product remains normal. The cancellation check
 /// sends nearly cancelling product pairs to the exact accumulator.
 #[inline]
 fn ordinary<T: NumericElement + Neg<Output = T>>(
@@ -173,57 +173,66 @@ fn ordinary<T: NumericElement + Neg<Output = T>>(
     minimum: T,
     maximum: T,
     threshold: T,
-) -> bool {
+) -> Option<Complex<T>> {
     let components = [num.re, num.im, den.re, den.im];
     if !components.iter().all(|x| {
         let magnitude = x.abs();
         magnitude == T::ZERO || (magnitude >= minimum && magnitude <= maximum)
     }) {
-        return false;
+        return None;
     }
-    let cancellation = |x: T, y: T| {
-        x != T::ZERO && y != T::ZERO && (x + y).abs() <= (x.abs() + y.abs()) * threshold
+    let real = (num.re * den.re, num.im * den.im);
+    let imag = (num.im * den.re, -(num.re * den.im));
+    let real_sum = real.0 + real.1;
+    let imag_sum = imag.0 + imag.1;
+    let cancellation = |(x, y): (T, T), sum: T| {
+        x != T::ZERO && y != T::ZERO && sum.abs() <= (x.abs() + y.abs()) * threshold
     };
-    !cancellation(num.re * den.re, num.im * den.im)
-        && !cancellation(num.im * den.re, -(num.re * den.im))
+    let denominator = den.re * den.re + den.im * den.im;
+    if denominator == T::ZERO || cancellation(real, real_sum) || cancellation(imag, imag_sum) {
+        return None;
+    }
+    Some(Complex::new(real_sum / denominator, imag_sum / denominator))
 }
 
 #[inline]
 fn quotient32(num: Complex<f32>, den: Complex<f32>) -> Complex<f32> {
-    if !ordinary(num, den, 1e-6, 1e6, 1e-3) {
-        if let Some(q) = axis_quotient(num, den) {
-            return q;
-        }
-        if let Some([re, im]) =
-            finite_complex_quotient::<Ieee, 8, 23, { fused_limbs(8, 23) + 1 }, _>([
-                num.re.to_bits(),
-                num.im.to_bits(),
-                den.re.to_bits(),
-                den.im.to_bits(),
-            ])
-        {
-            return Complex::new(f32::from_bits(re), f32::from_bits(im));
-        }
+    if let Some(q) = ordinary(num, den, 1e-6, 1e6, 1e-3) {
+        return q;
+    }
+    if let Some(q) = axis_quotient(num, den) {
+        return q;
+    }
+    if let Some([re, im]) =
+        finite_complex_quotient::<Ieee, 8, 23, { fused_limbs(8, 23) + 1 }, _>([
+            num.re.to_bits(),
+            num.im.to_bits(),
+            den.re.to_bits(),
+            den.im.to_bits(),
+        ])
+    {
+        return Complex::new(f32::from_bits(re), f32::from_bits(im));
     }
     quotient_or_naive(num, den, libm::ilogbf, libm::scalbnf)
 }
 
 #[inline]
 fn quotient64(num: Complex<f64>, den: Complex<f64>) -> Complex<f64> {
-    if !ordinary(num, den, 1e-30, 1e30, 1e-6) {
-        if let Some(q) = axis_quotient(num, den) {
-            return q;
-        }
-        if let Some([re, im]) =
-            finite_complex_quotient::<Ieee, 11, 52, { fused_limbs(11, 52) + 1 }, _>([
-                num.re.to_bits(),
-                num.im.to_bits(),
-                den.re.to_bits(),
-                den.im.to_bits(),
-            ])
-        {
-            return Complex::new(f64::from_bits(re), f64::from_bits(im));
-        }
+    if let Some(q) = ordinary(num, den, 1e-30, 1e30, 1e-6) {
+        return q;
+    }
+    if let Some(q) = axis_quotient(num, den) {
+        return q;
+    }
+    if let Some([re, im]) =
+        finite_complex_quotient::<Ieee, 11, 52, { fused_limbs(11, 52) + 1 }, _>([
+            num.re.to_bits(),
+            num.im.to_bits(),
+            den.re.to_bits(),
+            den.im.to_bits(),
+        ])
+    {
+        return Complex::new(f64::from_bits(re), f64::from_bits(im));
     }
     quotient_or_naive(num, den, libm::ilogb, libm::scalbn)
 }
