@@ -154,9 +154,12 @@ fn tanh_saturates_and_respects_the_pole() {
 #[test]
 fn negative_powi_reciprocates_first() {
     // #260: representable small results never see the overflowing power.
+    // Pin `2^-1024` (subnormal) by bits: the `llvm.powi` lowering overflows
+    // the intermediate `2^1024` to infinity before reciprocating on some
+    // platforms, yielding `0.0` where the power is representable.
     assert_eq!(
         Complex::new(2.0_f64, 0.0).powi(-1024),
-        Complex::new(2.0_f64.powi(-1024), 0.0)
+        Complex::new(f64::from_bits(0x0004_0000_0000_0000), 0.0)
     );
     assert_eq!(
         Complex::new(2.0_f64.powi(300), 0.0).powi(-2),

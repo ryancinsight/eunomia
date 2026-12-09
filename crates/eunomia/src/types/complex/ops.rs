@@ -412,9 +412,16 @@ mod tests {
         let extreme = Complex::new(f64::MAX, f64::MAX);
         assert_eq!(extreme / extreme, Complex::new(1.0, 0.0));
         let tiny = Complex::new(1.0_f64, 0.0) / extreme;
+        // Pin the correctly-rounded value by bits, not by `powi`: the
+        // `llvm.powi` lowering overflows the intermediate `2^1025` to
+        // infinity before reciprocating on some platforms, yielding `0.0`
+        // where `2^-1025` is representable.
         assert_eq!(
             tiny,
-            Complex::new(2.0_f64.powi(-1025), -2.0_f64.powi(-1025))
+            Complex::new(
+                f64::from_bits(0x0002_0000_0000_0000),
+                f64::from_bits(0x8002_0000_0000_0000)
+            )
         );
         // Mixed magnitudes with a tiny denominator stay finite.
         let mixed = Complex::new(2.0_f64.powi(300), 2.0_f64.powi(-300)) / Complex::new(1.0, 1.0);
