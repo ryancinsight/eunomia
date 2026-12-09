@@ -47,6 +47,32 @@ fn digamma_analytic_anchors_preserve_precision() {
 }
 
 #[test]
+fn digamma_near_zero_negative_pole_overflows() {
+    // #264: one step from the negative zero pole overflows through the
+    // independent recurrence, instead of rounding the `pi * fraction`
+    // quotient down to `MAX`.
+    assert_eq!(
+        FloatElement::digamma(-f32::from_bits(0x0020_0000)),
+        f32::INFINITY
+    );
+    // Adjacent magnitudes keep their historical classes: the smaller still
+    // overflows, the larger stays finite.
+    assert_eq!(
+        FloatElement::digamma(-f32::from_bits(0x001f_ffff)),
+        f32::INFINITY
+    );
+    assert!(FloatElement::digamma(-f32::from_bits(0x0020_0001)).is_finite());
+    // The positive side already overflowed through the recurrence; both
+    // subnormal poles keep their signs.
+    assert_eq!(
+        FloatElement::digamma(f32::from_bits(0x0020_0000)),
+        f32::NEG_INFINITY
+    );
+    assert_eq!(FloatElement::digamma(-f64::from_bits(1)), f64::INFINITY);
+    assert_eq!(FloatElement::digamma(f64::from_bits(1)), f64::NEG_INFINITY);
+}
+
+#[test]
 fn digamma_domain_and_signed_pole_limits() {
     let _trace = trace();
     let _arrange = tracing::info_span!("arrange").entered();
