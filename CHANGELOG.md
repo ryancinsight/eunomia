@@ -4,6 +4,8 @@ All notable changes to Eunomia are documented here.
 
 ## [Unreleased]
 
+## [0.13.0]
+
 ### Added
 
 - `RealElement`, a sealed marker for every element type that is not `Complex`:
@@ -40,6 +42,9 @@ All notable changes to Eunomia are documented here.
 
 ### Fixed
 
+- Preserve finite components of complex division across extreme operand scales.
+  Use exact cross products and remainder-aware destination rounding for mixed
+  scales, near cancellation, and reduced formats (#320, #255).
 - Append packed four-bit values at the logical end when a copied view has
   extra backing bytes. Preserve bytes beyond the region being appended.
 
