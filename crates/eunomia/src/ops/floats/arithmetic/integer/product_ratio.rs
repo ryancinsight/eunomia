@@ -78,9 +78,9 @@ fn product<const N: usize>(factors: [f64; N]) -> Option<(Wide, i32)> {
 fn round_ratio(n: &mut Wide, d: &mut Wide, exp: i32) -> f64 {
     let mut k = n.bit_len() as i32 - d.bit_len() as i32;
     let cmp = if k >= 0 {
-        n.cmp(&d.shift_left(k as u32))
+        (*n).cmp(&d.shift_left(k as u32))
     } else {
-        n.shift_left(k.unsigned_abs()).cmp(d)
+        n.shift_left(k.unsigned_abs()).cmp(&*d)
     };
     if cmp == Ordering::Less {
         k -= 1;
@@ -139,16 +139,40 @@ mod tests {
         let tau = core::f64::consts::TAU;
         // Independently rounded exact rational over binary64 operands.
         let cases = [
-            (4.0, [tau, pow2(1022), 1.0], [4.0, pow2(1022), 1.0, 1.0], false, 0x4003_8d70_50d0_5568),
-            (pow2(1023), [tau, 1.0, 1.0], [pow2(1023), pow2(1022), 1.0, 1.0], false, 0x0039_21fb_5444_2d18),
-            (0.892_646_799_679_043_1, [tau, 1.573_872_931_380_995_2, 1.0], [0.892_646_799_679_043_1, 11.078_217_365_901_455, 1.0, 1.0], true, 0x4351_1b69_3484_0c0d),
+            (
+                4.0,
+                [tau, pow2(1022), 1.0],
+                [4.0, pow2(1022), 1.0, 1.0],
+                false,
+                0x4003_8d70_50d0_5568,
+            ),
+            (
+                pow2(1023),
+                [tau, 1.0, 1.0],
+                [pow2(1023), pow2(1022), 1.0, 1.0],
+                false,
+                0x0039_21fb_5444_2d18,
+            ),
+            (
+                0.892_646_799_679_043_1,
+                [tau, 1.573_872_931_380_995_2, 1.0],
+                [0.892_646_799_679_043_1, 11.078_217_365_901_455, 1.0, 1.0],
+                true,
+                0x4351_1b69_3484_0c0d,
+            ),
         ];
         for (scale, a, b, subtract, expected) in cases {
             assert_eq!(ratio(scale, a, b, subtract).map(f64::to_bits), Some(expected));
         }
         for (e, expected) in [(-52, 3), (-51, 6), (-50, 13)] {
             assert_eq!(
-                ratio(pow2(1023), [tau, pow2(e), 1.0], [pow2(1023), pow2(1023), 1.0, 1.0], false).map(f64::to_bits),
+                ratio(
+                    pow2(1023),
+                    [tau, pow2(e), 1.0],
+                    [pow2(1023), pow2(1023), 1.0, 1.0],
+                    false,
+                )
+                .map(f64::to_bits),
                 Some(expected),
             );
         }
