@@ -258,7 +258,7 @@ fn axis_quotient<T: NumericElement + Neg<Output = T>>(
 }
 
 /// The product of two shipped reduced significands is exact in binary64,
-/// and its exponent cannot overflow or underflow that carrier. TwoSum
+/// and its exponent cannot overflow or underflow that carrier. `TwoSum`
 /// certifies exact addition of the products. A destination midpoint or a
 /// non-normal destination result is delegated to the exact integer kernel:
 /// rounding the binary64 quotient via f32 cannot cross a reduced midpoint
