@@ -49,8 +49,7 @@ fn ordinary_unit_ratio(a: f64, n: f64, q: f64, y: f64) -> bool {
     const WIDTH: u32 = 1 << 27;
     const SIGN: u32 = 1 << 31;
     const MAX_EXPONENT: u32 = 0x401f_ffff;
-    let scale = ((a.to_bits() >> 32) as u32 & !SIGN)
-        | ((n.to_bits() >> 32) as u32 & SIGN);
+    let scale = ((a.to_bits() >> 32) as u32 & !SIGN) | ((n.to_bits() >> 32) as u32 & SIGN);
     let scale = scale.wrapping_sub(LOWER);
     let ratio = ((q.to_bits() >> 32) as u32).wrapping_sub(LOWER);
     let exponent = (y.to_bits() >> 32) as u32 & !SIGN;
