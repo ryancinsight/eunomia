@@ -1,8 +1,35 @@
 //! `NumericElement` impls for the wrapper scalar types (via the
 //! `impl_numeric_element!` / `impl_numeric_for_byte_float!` macros).
 
+use crate::convert::{Finite, Ieee, SpecialValues};
+use crate::ops::{fused_limbs, fused_sum};
 use crate::traits::{private, NumericElement};
 use crate::types::{Bf16, Bf4, Bf8, F16, F32, F4, F64, F8, I16, I32, I8};
+
+/// Single-rounding `a * b + c` for a narrow format: the exact fused sum of
+/// one product and the addend. The second product lane is a signed zero
+/// carrying the product's sign, so an exact zero sum keeps the IEEE sign
+/// (`+0` unless both the product and the addend are negative). `LIMBS` is
+/// the caller-evaluated [`fused_limbs`] capacity for the format, kept as a
+/// parameter (rather than derived here) because generic const parameters
+/// cannot drive const operations.
+#[inline]
+fn fmadd_once<P: SpecialValues, const E: u32, const M: u32, const LIMBS: usize, Bits>(
+    a: Bits,
+    b: Bits,
+    c: Bits,
+) -> Bits
+where
+    Bits: Copy + Into<u64> + TryFrom<u64>,
+    <Bits as TryFrom<u64>>::Error: core::fmt::Debug,
+{
+    let shift = E + M;
+    let sign = |v: Bits| {
+        let bits: u64 = v.into();
+        Bits::try_from((bits >> shift) << shift).expect("invariant: the sign bit fits the storage")
+    };
+    fused_sum::<P, E, M, LIMBS, false, Bits>([a, sign(a)], [b, sign(b)], c)
+}
 
 // `impl_numeric_element!` declares the wrapper-level NumericElement body. The
 // trailing eight closure args (`$sat_add`/`$sat_mul`/`$chk_add`/`$chk_mul`/
@@ -175,7 +202,9 @@ impl_numeric_element!(
     F16(0xFFFF),
     F16(0x8000), // sign bit
     |x: F16| x.to_f32() as f64,
-    |x: F16, b: F16, c: F16| F16::from_f32(x.to_f32().scalar_fmadd(b.to_f32(), c.to_f32())),
+    |x: F16, b: F16, c: F16| F16(fmadd_once::<Ieee, 5, 10, { fused_limbs(5, 10) }, _>(
+        x.0, b.0, c.0
+    )),
     |x: F16| F16::from_f32(x.to_f32().abs()),
     |x: F16| F16::from_f32(x.to_f32().sqrt()),
     |x: F16| x.is_finite(),
@@ -244,7 +273,9 @@ impl_numeric_element!(
     Bf16(0xFFFF),
     Bf16(0x8000), // sign bit
     |x: Bf16| x.to_f32() as f64,
-    |x: Bf16, b: Bf16, c: Bf16| Bf16::from_f32(x.to_f32().scalar_fmadd(b.to_f32(), c.to_f32())),
+    |x: Bf16, b: Bf16, c: Bf16| Bf16(fmadd_once::<Ieee, 8, 7, { fused_limbs(8, 7) }, _>(
+        x.0, b.0, c.0
+    )),
     |x: Bf16| Bf16::from_f32(x.to_f32().abs()),
     |x: Bf16| Bf16::from_f32(x.to_f32().sqrt()),
     |x: Bf16| x.is_finite(),
@@ -256,7 +287,7 @@ impl_numeric_element!(
 );
 
 macro_rules! impl_numeric_for_byte_float {
-    ($t:ident, $zero:expr, $one:expr, $nan:expr, $inf:expr, $min:expr, $max:expr, $sign_mask:expr) => {
+    ($t:ident, $zero:expr, $one:expr, $nan:expr, $inf:expr, $min:expr, $max:expr, $sign_mask:expr, $policy:ty, $exp:literal, $mant:literal) => {
         impl_numeric_element!(
             $t,
             $zero,
@@ -269,7 +300,13 @@ macro_rules! impl_numeric_for_byte_float {
             $t(0xFF),
             $sign_mask,
             |x: $t| x.to_f32() as f64,
-            |x: $t, b: $t, c: $t| $t::from_f32(x.to_f32().scalar_fmadd(b.to_f32(), c.to_f32())),
+            |x: $t, b: $t, c: $t| $t(fmadd_once::<
+                $policy,
+                $exp,
+                $mant,
+                { fused_limbs($exp, $mant) },
+                _,
+            >(x.0, b.0, c.0)),
             |x: $t| $t::from_f32(x.to_f32().abs()),
             |x: $t| $t::from_f32(x.to_f32().sqrt()),
             |x: $t| x.to_f32().is_finite(),
@@ -291,7 +328,10 @@ impl_numeric_for_byte_float!(
     Bf8(0x7C),
     Bf8(0xFC),
     Bf8(0x7C),
-    Bf8(0x80)
+    Bf8(0x80),
+    Ieee,
+    5,
+    2
 );
 // Bf4: 4-bit packed in u8 — sign bit is bit 3 (0x08)
 impl_numeric_for_byte_float!(
@@ -302,7 +342,10 @@ impl_numeric_for_byte_float!(
     Bf4(0x05),
     Bf4(0x0D),
     Bf4(0x05),
-    Bf4(0x08)
+    Bf4(0x08),
+    Finite,
+    2,
+    1
 );
 // F8: 1.4.3 format — sign bit is bit 7 (0x80)
 impl_numeric_for_byte_float!(
@@ -313,7 +356,10 @@ impl_numeric_for_byte_float!(
     F8(0x77),
     F8(0xF7),
     F8(0x77),
-    F8(0x80)
+    F8(0x80),
+    Finite,
+    4,
+    3
 );
 // F4: 4-bit packed in u8 — sign bit is bit 3 (0x08)
 impl_numeric_for_byte_float!(
@@ -324,7 +370,10 @@ impl_numeric_for_byte_float!(
     F4(0x06),
     F4(0x0E),
     F4(0x06),
-    F4(0x08)
+    F4(0x08),
+    Finite,
+    3,
+    0
 );
 
 impl_numeric_element!(
