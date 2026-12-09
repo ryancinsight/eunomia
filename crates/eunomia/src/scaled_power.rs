@@ -374,10 +374,10 @@ fn round_rational<const N: usize>(mut n: Limbs<N>, mut d: Limbs<N>, e: i32) -> f
     }
     let top = e + k;
     if top > 1023 {
-        return f64::INFINITY.copysign(a);
+        return f64::INFINITY;
     }
     if top < -1075 {
-        return 0.0_f64.copysign(a);
+        return 0.0;
     }
     let quantum = (top - 52).max(-1074);
     let shift = e - quantum;
@@ -417,7 +417,10 @@ fn round_rational<const N: usize>(mut n: Limbs<N>, mut d: Limbs<N>, e: i32) -> f
 pub fn positive_product_ratio(a: f64, b: [f64; 2], c: [f64; 3]) -> Option<f64> {
     if !a.is_finite()
         || a <= 0.0
-        || !b.into_iter().chain([c[0], c[1]]).all(|v| v.is_finite() && v > 0.0)
+        || !b
+            .into_iter()
+            .chain([c[0], c[1]])
+            .all(|v| v.is_finite() && v > 0.0)
         || !c[2].is_finite()
     {
         return None;
@@ -612,12 +615,24 @@ mod tests {
             ),
             Some(f64::from_bits(0x4351_1b69_3484_0c0d))
         );
-        assert_eq!(positive_product_ratio(1.0, [1.0; 2], [1.0, 1.0, -1.0]), None);
-        assert_eq!(positive_product_ratio(1.0, [1.0; 2], [1.0, 2.0, -1.0]), None);
-        assert_eq!(positive_product_ratio(1.0, [1.0; 2], [1.0, 2.0, 0.0]), Some(1.0));
+        assert_eq!(
+            positive_product_ratio(1.0, [1.0; 2], [1.0, 1.0, -1.0]),
+            None
+        );
+        assert_eq!(
+            positive_product_ratio(1.0, [1.0; 2], [1.0, 2.0, -1.0]),
+            None
+        );
+        assert_eq!(
+            positive_product_ratio(1.0, [1.0; 2], [1.0, 2.0, 0.0]),
+            Some(1.0)
+        );
         let min = f64::from_bits(1);
         assert_eq!(positive_product_ratio(min, [1.0; 2], [1.0; 3]), Some(0.0));
-        assert_eq!(positive_product_ratio(3.0 * min, [1.0; 2], [1.0; 3]), Some(2.0 * min));
+        assert_eq!(
+            positive_product_ratio(3.0 * min, [1.0; 2], [1.0; 3]),
+            Some(2.0 * min)
+        );
     }
 
     #[test]
