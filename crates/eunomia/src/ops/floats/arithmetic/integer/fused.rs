@@ -268,6 +268,15 @@ fn rounded_ratio<P: SpecialValues, const E: u32, const M: u32, const LIMBS: usiz
     }
     let quantum = exponent.max(minimum) - fraction;
     let shift = scale - quantum;
+    if let (Some(num), Some(den)) = (numerator.compact(), denominator.compact()) {
+        if let Some(significand) = compact_quotient(num, den, shift) {
+            return round_pack_wide::<P, E, M, 2>(
+                sign,
+                Significand::from_u128(u128::from(significand)),
+                quantum,
+            );
+        }
+    }
     let (mut remainder, divisor) = if shift >= 0 {
         (numerator.shift_left(shift.unsigned_abs()), denominator)
     } else {
@@ -293,4 +302,58 @@ fn rounded_ratio<P: SpecialValues, const E: u32, const M: u32, const LIMBS: usiz
         Significand::from_u128(u128::from(significand)),
         quantum,
     )
+}
+
+/// Round a compact exact ratio in hardware-sized quotient chunks. Each chunk
+/// shifts a remainder smaller than the divisor, preserving every discarded
+/// bit without a full-width per-bit long division. Wider ratios retain the
+/// existing limb path.
+#[inline]
+fn compact_quotient(num: u128, den: u128, shift: i32) -> Option<u64> {
+    let (mut numerator, mut divisor) = (num, den);
+    let mut remaining = shift.unsigned_abs();
+    if shift < 0 {
+        if remaining > divisor.leading_zeros() {
+            return None;
+        }
+        divisor <<= remaining;
+        remaining = 0;
+    } else if remaining <= numerator.leading_zeros() {
+        numerator <<= remaining;
+        remaining = 0;
+    }
+    // A narrow quotient uses one native integer division instead of the
+    // software u128 division or the limb-by-limb quotient loop.
+    if remaining == 0 {
+        if let (Ok(n), Ok(d)) = (u64::try_from(numerator), u64::try_from(divisor)) {
+            let quotient = n / d;
+            let remainder = n % d;
+            return Some(
+                quotient
+                    + u64::from(
+                        remainder > d - remainder
+                            || (remainder == d - remainder && quotient & 1 != 0),
+                    ),
+            );
+        }
+    }
+    let capacity = divisor.leading_zeros();
+    if remaining != 0 && capacity == 0 {
+        return None;
+    }
+    let mut quotient = numerator / divisor;
+    let mut remainder = numerator % divisor;
+    while remaining != 0 {
+        let chunk = remaining.min(capacity);
+        remainder <<= chunk;
+        quotient = (quotient << chunk) | (remainder / divisor);
+        remainder %= divisor;
+        remaining -= chunk;
+    }
+    // Compare against d-r rather than doubling r (which may overflow).
+    let other = divisor - remainder;
+    if remainder > other || (remainder == other && quotient & 1 != 0) {
+        quotient += 1;
+    }
+    u64::try_from(quotient).ok()
 }
