@@ -55,5 +55,9 @@ required-features = ["derive"]
 name = "conversions"
 harness = false
 
+[[bench]]
+name = "complex_quotient"
+harness = false
+
 [lints]
 workspace = true

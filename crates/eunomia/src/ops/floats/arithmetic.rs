@@ -5,4 +5,4 @@ mod primitive;
 mod reduced;
 
 // Shared kernels used by the scalar trait implementations.
-pub(crate) use integer::{floor, fused_limbs, fused_sum};
+pub(crate) use integer::{finite_complex_quotient, floor, fused_limbs, fused_sum};

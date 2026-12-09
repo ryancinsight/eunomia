@@ -5,4 +5,4 @@
 
 mod arithmetic;
 
-pub(crate) use arithmetic::{floor, fused_limbs, fused_sum};
+pub(crate) use arithmetic::{finite_complex_quotient, floor, fused_limbs, fused_sum};

@@ -1,0 +1,60 @@
+name: Complex quotient qualification
+
+on:
+  pull_request:
+    paths:
+      - 'crates/eunomia/src/ops/floats/arithmetic/integer/**'
+      - 'crates/eunomia/src/types/complex/**'
+      - 'crates/eunomia/tests/complex_quotient_exact.rs'
+      - 'crates/eunomia/benches/complex_quotient.rs'
+      - 'scripts/check_complex_quotient_fixtures.py'
+      - '.github/workflows/complex-quotient.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: complex-quotient-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  qualification:
+    name: Exact reference, native no-default and paired quotient benchmarks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_TERM_COLOR: never
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+    steps:
+      - name: Check out candidate and base history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4
+        with:
+          toolchain: 1.97.0
+      - name: Independent rational oracle and native feature lanes
+        run: |
+          set -euo pipefail
+          python3 scripts/check_complex_quotient_fixtures.py
+          cargo test --locked -p eunomia --test complex_quotient_exact
+          cargo test --locked -p eunomia --test complex_quotient_exact --no-default-features
+      - name: Compare identical benchmarks on the same runner
+        run: |
+          set -euo pipefail
+          git worktree add --detach "$RUNNER_TEMP/quotient-base" "$BASE_SHA"
+          trap 'git worktree remove --force "$RUNNER_TEMP/quotient-base"' EXIT
+          base="$RUNNER_TEMP/quotient-base"
+          cp crates/eunomia/benches/complex_quotient.rs "$base/crates/eunomia/benches/"
+          if ! grep -q 'name = "complex_quotient"' "$base/crates/eunomia/Cargo.toml"; then
+            printf '\n[[bench]]\nname = "complex_quotient"\nharness = false\n' >> "$base/crates/eunomia/Cargo.toml"
+          fi
+          # Never share build fingerprints between source worktrees.
+          (cd "$base" && CARGO_TARGET_DIR="$RUNNER_TEMP/quotient-base-target" cargo bench --locked -p eunomia --bench complex_quotient -- --save-baseline base)
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/quotient-candidate-target"
+          mkdir -p "$CARGO_TARGET_DIR/criterion"
+          cp -a "$RUNNER_TEMP/quotient-base-target/criterion/." "$CARGO_TARGET_DIR/criterion/"
+          cargo bench --locked -p eunomia --bench complex_quotient -- --baseline base
