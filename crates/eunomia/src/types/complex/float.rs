@@ -7,6 +7,23 @@ use core::ops::Neg;
 
 mod power;
 
+/// Euclidean remainder of an integral-valued finite dividend modulo the
+/// positive divisor `4`, without the `std`-only [`f64::rem_euclid`].
+///
+/// `f64` remainder (`%`) and comparison both live in `core`, so this keeps the
+/// `no_std` (`--no-default-features`) build working. For integral finite
+/// dividends it matches `rem_euclid` bit for bit (the `-0.0` passthrough
+/// compares equal to `0.0` at every use site).
+#[inline]
+fn euclid_rem_4(x: f64) -> f64 {
+    let r = x % 4.0;
+    if r < 0.0 {
+        r + 4.0
+    } else {
+        r
+    }
+}
+
 /// Floating-point complex surface — the `num_complex::Complex` replacement.
 ///
 /// Bounded on [`FloatElement`], which supplies the real transcendentals
@@ -163,13 +180,13 @@ impl<T: FloatElement + Neg<Output = T>> Complex<T> {
         let turn = exponent % 4.0;
         // The side of the output axis follows the signed transverse input
         // through the derivative n*z^(n-1). Only its quadrant and sign matter.
-        let rotation = (quarter * (turn - 1.0)).rem_euclid(4.0);
+        let rotation = euclid_rem_4(quarter * (turn - 1.0));
         let negative_transverse = transverse.to_f64().is_sign_negative()
             ^ exponent.is_sign_negative()
             ^ (rotation >= 2.0);
         let zero = if negative_transverse { -zero } else { zero };
         let magnitude = component.abs().powf(n);
-        Some(match (quarter * turn).rem_euclid(4.0) {
+        Some(match euclid_rem_4(quarter * turn) {
             0.0 => Self::new(magnitude, zero),
             1.0 => Self::new(zero, magnitude),
             2.0 => Self::new(-magnitude, zero),
