@@ -192,10 +192,7 @@ impl Pair {
             h: self.hi,
             l: self.lo,
         }
-        .mul(Dd {
-            h: x.hi,
-            l: x.lo,
-        });
+        .mul(Dd { h: x.hi, l: x.lo });
         Self {
             hi: v.h,
             lo: v.l,
@@ -611,11 +608,7 @@ fn carried_power_sum_pairs(
         if y.is_sign_negative() != lr.h.is_sign_negative() {
             return Some(a);
         }
-        return if negative {
-            None
-        } else {
-            Some(0.0)
-        };
+        return if negative { None } else { Some(0.0) };
     }
     let t = lr.mul(Dd::from(y));
     let k = floor(t.h);
@@ -728,11 +721,7 @@ pub fn tan_pi_half(y: f64) -> Option<f64> {
 fn precise_tan_pair(r: f64) -> Pair {
     // r is finite, reduced to [0,2), and neither integer nor half-integer.
     let cot = (0.5..1.5).contains(&r);
-    let t = if cot {
-        (1.0 - r).abs()
-    } else {
-        r.min(2.0 - r)
-    };
+    let t = if cot { (1.0 - r).abs() } else { r.min(2.0 - r) };
     let angle = Pair::split(t).times_pair(Pair {
         hi: core::f64::consts::FRAC_PI_2,
         lo: HALF_PI_LO,
@@ -931,14 +920,9 @@ mod tests {
         use super::{positive_power_sum_ratio_tanpi, tan_pi_half};
         let speed = 0.892_646_799_679_043_1;
         let f = 1.573_872_931_380_995_2;
-        let value = positive_power_sum_ratio_tanpi(
-            speed,
-            f,
-            [speed, 11.078_217_365_901_455],
-            [f, f],
-            1.5,
-        )
-        .expect("positive physical denominator");
+        let value =
+            positive_power_sum_ratio_tanpi(speed, f, [speed, 11.078_217_365_901_455], [f, f], 1.5)
+                .expect("positive physical denominator");
         let expected = 1.046_149_933_813_481_2e16_f64;
         assert!((value / expected - 1.0).abs() < 2e-14);
         let min = f64::from_bits(1);
