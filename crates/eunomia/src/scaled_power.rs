@@ -511,10 +511,7 @@ mod tests {
         let edge = 7.0_f64.to_bits();
         for y in [f64::from_bits(edge - 1), 7.0, f64::from_bits(edge + 1)] {
             for sign in [-1.0, 1.0] {
-                assert_eq!(
-                    ordinary_unit_ratio(1.0, 1.0, 1.0, sign * y),
-                    y <= 7.0
-                );
+                assert_eq!(ordinary_unit_ratio(1.0, 1.0, 1.0, sign * y), y <= 7.0);
             }
         }
         // Evaluate the actual public paths with invalid quotient operands.
