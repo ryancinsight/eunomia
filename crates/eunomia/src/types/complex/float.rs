@@ -7,6 +7,23 @@ use core::ops::Neg;
 
 mod power;
 
+/// Euclidean remainder of an integral-valued finite dividend modulo the
+/// positive divisor `4`, without the `std`-only [`f64::rem_euclid`].
+///
+/// `f64` remainder (`%`) and comparison both live in `core`, so this keeps the
+/// `no_std` (`--no-default-features`) build working. For integral finite
+/// dividends it matches `rem_euclid` bit for bit (the `-0.0` passthrough
+/// compares equal to `0.0` at every use site).
+#[inline]
+fn euclid_rem_4(x: f64) -> f64 {
+    let r = x % 4.0;
+    if r < 0.0 {
+        r + 4.0
+    } else {
+        r
+    }
+}
+
 /// Floating-point complex surface — the `num_complex::Complex` replacement.
 ///
 /// Bounded on [`FloatElement`], which supplies the real transcendentals
@@ -155,18 +172,24 @@ impl<T: FloatElement + Neg<Output = T>> Complex<T> {
         if exponent == 0.0 {
             return Some(Self::new(T::ONE, zero));
         }
-        let remainder = (exponent % 4.0) as i32;
+        // The exponent is integral and finite, so its remainder modulo four is
+        // one of `-3..=3` exactly; the quadrant arithmetic below stays in
+        // `f64` (exact for these small integers) instead of converting back
+        // to a machine integer with a bare `as` cast.
+        let quarter = f64::from(quarter_turn);
+        let turn = exponent % 4.0;
         // The side of the output axis follows the signed transverse input
         // through the derivative n*z^(n-1). Only its quadrant and sign matter.
-        let rotation = (quarter_turn * (remainder - 1)).rem_euclid(4);
-        let negative_transverse =
-            transverse.to_f64().is_sign_negative() ^ exponent.is_sign_negative() ^ (rotation >= 2);
+        let rotation = euclid_rem_4(quarter * (turn - 1.0));
+        let negative_transverse = transverse.to_f64().is_sign_negative()
+            ^ exponent.is_sign_negative()
+            ^ (rotation >= 2.0);
         let zero = if negative_transverse { -zero } else { zero };
         let magnitude = component.abs().powf(n);
-        Some(match (quarter_turn * remainder).rem_euclid(4) {
-            0 => Self::new(magnitude, zero),
-            1 => Self::new(zero, magnitude),
-            2 => Self::new(-magnitude, zero),
+        Some(match euclid_rem_4(quarter * turn) {
+            0.0 => Self::new(magnitude, zero),
+            1.0 => Self::new(zero, magnitude),
+            2.0 => Self::new(-magnitude, zero),
             _ => Self::new(zero, -magnitude),
         })
     }
