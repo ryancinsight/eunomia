@@ -66,7 +66,39 @@ impl<const LIMBS: usize> Significand<LIMBS> {
         Self(words)
     }
 
-    pub(super) fn bit_len(self) -> u32 {
+    /// Multiply an exact significand by a word. Callers bound the capacity.
+    pub(super) fn multiply_word(&mut self, factor: u64) {
+        let mut carry = 0_u128;
+        for word in &mut self.0 {
+            let product = u128::from(*word) * u128::from(factor) + carry;
+            *word = product as u64;
+            carry = product >> u64::BITS;
+        }
+        debug_assert_eq!(carry, 0);
+    }
+
+    /// Shift an entire significand, not just a single u128.
+    pub(super) fn shift_left(&self, shift: u32) -> Self {
+        debug_assert!(self.bit_len() + shift <= LIMBS as u32 * u64::BITS);
+        let words = (shift / u64::BITS) as usize;
+        let bits = shift % u64::BITS;
+        let mut result = Self::ZERO;
+        for (index, &word) in self.0.iter().enumerate() {
+            if word == 0 {
+                continue;
+            }
+            result.0[index + words] |= word << bits;
+            if bits != 0 {
+                let upper = word >> (u64::BITS - bits);
+                if upper != 0 {
+                    result.0[index + words + 1] |= upper;
+                }
+            }
+        }
+        result
+    }
+
+    pub(super) fn bit_len(&self) -> u32 {
         self.0
             .iter()
             .rposition(|word| *word != 0)
