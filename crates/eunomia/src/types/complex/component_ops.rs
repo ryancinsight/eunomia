@@ -10,6 +10,9 @@ use crate::{
     F4, F64, F8, I16, I32, I8,
 };
 
+use crate::convert::{Finite, Ieee};
+use crate::ops::{finite_complex_quotient, fused_limbs};
+
 use super::{ops::scalar_product, Complex};
 
 /// Safe dispatch for the generic operators. Each type check is a constant
@@ -85,84 +88,137 @@ pub(super) fn product<T: Any + Clone>(left: &Complex<T>, right: &Complex<T>) -> 
         .or_else(|| for_component(left, right, unsigned_product::<usize>))
 }
 
-/// Range-aware complex quotient for the floating-point components.
-///
-/// Each side is scaled by its own binary exponent so the larger component
-/// lands in `[0.5, 1)`, Smith's ratio method runs on values that cannot
-/// overflow, and the result is rescaled by the exponent difference — exact
-/// unless the true quotient itself overflows or underflows. Non-finite
-/// components and a zero denominator fall back to the naive formula,
-/// preserving its historical classes. Narrow formats compute in `f32` (exact
-/// for their scaled significands) and narrow once.
+/// Reduced formats round directly to their own encoding; nonfinite and
+/// zero-divisor operands retain the historical widened fallback.
+macro_rules! reduced_quotient {
+    ($num:expr, $den:expr, $ty:ident, $policy:ty, $e:literal, $m:literal) => {{
+        let (num, den) = ($num, $den);
+        finite_complex_quotient::<$policy, $e, $m, { fused_limbs($e, $m) + 1 }, _>([
+            num.re.0, num.im.0, den.re.0, den.im.0,
+        ])
+        .map_or_else(
+            || narrow_quotient(num, den, $ty::to_f32, $ty::from_f32),
+            |[re, im]| Complex::new($ty(re), $ty(im)),
+        )
+    }};
+}
+
+/// Shared component-preserving quotient dispatch. The native ordinary-range
+/// path retains Smith; mixed scales and cancellation use exact cross products
+/// and a remainder-aware final rounding. Reduced formats round directly.
 #[inline]
 pub(super) fn float_quotient<T: Any + Clone>(
     left: &Complex<T>,
     right: &Complex<T>,
 ) -> Option<Complex<T>> {
-    for_component(left, right, |num: Complex<f32>, den: Complex<f32>| {
-        quotient_or_naive(num, den, libm::ilogbf, libm::scalbnf)
-    })
-    .or_else(|| {
-        for_component(left, right, |num: Complex<f64>, den: Complex<f64>| {
-            quotient_or_naive(num, den, libm::ilogb, libm::scalbn)
+    for_component(left, right, quotient32)
+        .or_else(|| for_component(left, right, quotient64))
+        .or_else(|| {
+            for_component(left, right, |num: Complex<F32>, den: Complex<F32>| {
+                let q = quotient32(
+                    Complex::new(num.re.0, num.im.0),
+                    Complex::new(den.re.0, den.im.0),
+                );
+                Complex::new(F32(q.re), F32(q.im))
+            })
         })
-    })
-    .or_else(|| {
-        for_component(left, right, |num: Complex<F32>, den: Complex<F32>| {
-            let quotient = quotient_or_naive(
-                Complex::new(num.re.0, num.im.0),
-                Complex::new(den.re.0, den.im.0),
-                libm::ilogbf,
-                libm::scalbnf,
-            );
-            Complex::new(F32(quotient.re), F32(quotient.im))
+        .or_else(|| {
+            for_component(left, right, |num: Complex<F64>, den: Complex<F64>| {
+                let q = quotient64(
+                    Complex::new(num.re.0, num.im.0),
+                    Complex::new(den.re.0, den.im.0),
+                );
+                Complex::new(F64(q.re), F64(q.im))
+            })
         })
-    })
-    .or_else(|| {
-        for_component(left, right, |num: Complex<F64>, den: Complex<F64>| {
-            let quotient = quotient_or_naive(
-                Complex::new(num.re.0, num.im.0),
-                Complex::new(den.re.0, den.im.0),
-                libm::ilogb,
-                libm::scalbn,
-            );
-            Complex::new(F64(quotient.re), F64(quotient.im))
+        .or_else(|| {
+            for_component(left, right, |num: Complex<F16>, den: Complex<F16>| {
+                reduced_quotient!(num, den, F16, Ieee, 5, 10)
+            })
         })
-    })
-    .or_else(|| {
-        for_component(left, right, |num: Complex<F16>, den: Complex<F16>| {
-            narrow_quotient(num, den, F16::to_f32, F16::from_f32)
+        .or_else(|| {
+            for_component(left, right, |num: Complex<Bf16>, den: Complex<Bf16>| {
+                reduced_quotient!(num, den, Bf16, Ieee, 8, 7)
+            })
         })
-    })
-    .or_else(|| {
-        for_component(left, right, |num: Complex<Bf16>, den: Complex<Bf16>| {
-            narrow_quotient(num, den, Bf16::to_f32, Bf16::from_f32)
+        .or_else(|| {
+            for_component(left, right, |num: Complex<Bf8>, den: Complex<Bf8>| {
+                reduced_quotient!(num, den, Bf8, Ieee, 5, 2)
+            })
         })
-    })
-    .or_else(|| {
-        for_component(left, right, |num: Complex<Bf8>, den: Complex<Bf8>| {
-            narrow_quotient(num, den, Bf8::to_f32, Bf8::from_f32)
+        .or_else(|| {
+            for_component(left, right, |num: Complex<F8>, den: Complex<F8>| {
+                reduced_quotient!(num, den, F8, Finite, 4, 3)
+            })
         })
-    })
-    .or_else(|| {
-        for_component(left, right, |num: Complex<F8>, den: Complex<F8>| {
-            narrow_quotient(num, den, F8::to_f32, F8::from_f32)
+        .or_else(|| {
+            for_component(left, right, |num: Complex<Bf4>, den: Complex<Bf4>| {
+                reduced_quotient!(num, den, Bf4, Finite, 2, 1)
+            })
         })
-    })
-    .or_else(|| {
-        for_component(left, right, |num: Complex<Bf4>, den: Complex<Bf4>| {
-            narrow_quotient(num, den, Bf4::to_f32, Bf4::from_f32)
+        .or_else(|| {
+            for_component(left, right, |num: Complex<F4>, den: Complex<F4>| {
+                reduced_quotient!(num, den, F4, Finite, 3, 0)
+            })
         })
-    })
-    .or_else(|| {
-        for_component(left, right, |num: Complex<F4>, den: Complex<F4>| {
-            narrow_quotient(num, den, F4::to_f32, F4::from_f32)
-        })
-    })
 }
 
-/// Widen a narrow-format quotient into `f32`, divide there, and narrow once
-/// (correctly rounded by the format's own conversion contract).
+/// Conservative native fast-path domain. Bounds ensure that even the
+/// smallest scaled cross product remains normal. The cancellation check
+/// sends nearly cancelling product pairs to the exact accumulator.
+#[inline]
+fn ordinary<T: NumericElement + Neg<Output = T>>(
+    num: Complex<T>,
+    den: Complex<T>,
+    minimum: T,
+    maximum: T,
+    threshold: T,
+) -> bool {
+    let components = [num.re, num.im, den.re, den.im];
+    if !components.iter().all(|x| {
+        let magnitude = x.abs();
+        magnitude == T::ZERO || (magnitude >= minimum && magnitude <= maximum)
+    }) {
+        return false;
+    }
+    let cancellation = |x: T, y: T| {
+        x != T::ZERO
+            && y != T::ZERO
+            && (x + y).abs() <= (x.abs() + y.abs()) * threshold
+    };
+    !cancellation(num.re * den.re, num.im * den.im)
+        && !cancellation(num.im * den.re, -(num.re * den.im))
+}
+
+#[inline]
+fn quotient32(num: Complex<f32>, den: Complex<f32>) -> Complex<f32> {
+    if !ordinary(num, den, 1e-6, 1e6, 1e-3) {
+        if let Some([re, im]) =
+            finite_complex_quotient::<Ieee, 8, 23, { fused_limbs(8, 23) + 1 }, _>([
+                num.re.to_bits(), num.im.to_bits(), den.re.to_bits(), den.im.to_bits(),
+            ])
+        {
+            return Complex::new(f32::from_bits(re), f32::from_bits(im));
+        }
+    }
+    quotient_or_naive(num, den, libm::ilogbf, libm::scalbnf)
+}
+
+#[inline]
+fn quotient64(num: Complex<f64>, den: Complex<f64>) -> Complex<f64> {
+    if !ordinary(num, den, 1e-30, 1e30, 1e-6) {
+        if let Some([re, im]) =
+            finite_complex_quotient::<Ieee, 11, 52, { fused_limbs(11, 52) + 1 }, _>([
+                num.re.to_bits(), num.im.to_bits(), den.re.to_bits(), den.im.to_bits(),
+            ])
+        {
+            return Complex::new(f64::from_bits(re), f64::from_bits(im));
+        }
+    }
+    quotient_or_naive(num, den, libm::ilogb, libm::scalbn)
+}
+
+/// Historical widened fallback for reduced-format nonfinite and zero divisors.
 #[inline]
 fn narrow_quotient<T: Copy>(
     num: Complex<T>,
