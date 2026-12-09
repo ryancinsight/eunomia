@@ -66,6 +66,24 @@ impl<const LIMBS: usize> Significand<LIMBS> {
         Self(words)
     }
 
+    /// Shift an exact magnitude left. Callers reserve sufficient headroom.
+    pub(super) fn shift_left(self, shift: u32) -> Self {
+        let words = usize::try_from(shift / u64::BITS).expect("invariant: limb index fits usize");
+        let bits = shift % u64::BITS;
+        let mut result = [0; LIMBS];
+        for (index, word) in self.0.iter().copied().enumerate() {
+            if let Some(target) = result.get_mut(index + words) {
+                *target |= word << bits;
+            }
+            if bits != 0 {
+                if let Some(target) = result.get_mut(index + words + 1) {
+                    *target |= word >> (u64::BITS - bits);
+                }
+            }
+        }
+        Self(result)
+    }
+
     pub(super) fn bit_len(self) -> u32 {
         self.0
             .iter()
