@@ -699,7 +699,12 @@ pub fn tan_pi_half(y: f64) -> Option<f64> {
     if !y.is_finite() || y < 0.0 {
         return None;
     }
-    let r = y % 2.0;
+    let r = if y < 2.0 { y } else { y % 2.0 };
+    tan_pi_half_reduced(r)
+}
+
+#[inline]
+fn tan_pi_half_reduced(r: f64) -> Option<f64> {
     let h = core::f64::consts::FRAC_PI_2;
     if r == 0.0 {
         Some(0.0)
@@ -787,6 +792,29 @@ pub fn positive_power_sum_ratio_tanpi(
     power: [f64; 2],
     y: f64,
 ) -> Option<f64> {
+    // On this bounded domain, even the worst-case ratio, power,
+    // reduced tangent, products and final quotient stay normal.
+    // One combined interval test replaces per-intermediate checks.
+    const LOWER: u64 = 960 << 52;
+    const WIDTH: u64 = 1 << 59;
+    let bounded = (a.to_bits().wrapping_sub(LOWER)
+        | b.to_bits().wrapping_sub(LOWER)
+        | c[0].to_bits().wrapping_sub(LOWER)
+        | c[1].to_bits().wrapping_sub(LOWER)
+        | power[0].to_bits().wrapping_sub(LOWER)
+        | power[1].to_bits().wrapping_sub(LOWER)
+        | y.to_bits().wrapping_sub(LOWER))
+        < WIDTH;
+    if bounded && y < 2.0 {
+        let tangent = tan_pi_half_reduced(y)?;
+        let loss = c[1] * pow(power[0] / power[1], y);
+        let correction = (c[0] * loss / (core::f64::consts::TAU * b)) * tangent;
+        let denominator = 1.0 + correction;
+        // Cancellation requires the compensated physical evaluator.
+        if denominator >= 0.5 {
+            return Some(a / denominator);
+        }
+    }
     if ![a, b, c[0], c[1], power[0], power[1]]
         .into_iter()
         .all(|v| v.is_finite() && v > 0.0)
