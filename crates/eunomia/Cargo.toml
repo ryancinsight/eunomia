@@ -55,5 +55,9 @@ required-features = ["derive"]
 name = "conversions"
 harness = false
 
+[[bench]]
+name = "scaled_power"
+harness = false
+
 [lints]
 workspace = true
