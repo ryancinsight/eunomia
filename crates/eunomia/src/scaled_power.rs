@@ -257,14 +257,14 @@ fn log_ratio(n: Pair, d: Pair) -> Dd {
     })
 }
 
-// Fixed stack integer arithmetic is sufficient: at most five 53-bit
-// significands form the numerator and two form the denominator. The
-// rounding quotient has at most 53 bits; alignment never needs > 267 bits.
+// Fixed stack integer arithmetic; each caller selects its proven capacity.
 #[derive(Clone, Copy)]
-struct Limbs([u64; 5]);
-impl Limbs {
+struct Limbs<const N: usize>([u64; N]);
+impl<const N: usize> Limbs<N> {
     fn one() -> Self {
-        Self([1, 0, 0, 0, 0])
+        let mut limbs = [0; N];
+        limbs[0] = 1;
+        Self(limbs)
     }
     fn multiply(&mut self, factor: u64) {
         let mut carry = 0_u128;
@@ -284,10 +284,10 @@ impl Limbs {
         0
     }
     fn shifted(self, shift: i32) -> Self {
-        debug_assert!(shift >= 0 && self.bits() + shift <= 320);
+        debug_assert!(shift >= 0 && self.bits() + shift <= (N * 64) as i32);
         let words = shift as usize / 64;
         let bits = shift as u32 % 64;
-        let mut out = Self([0; 5]);
+        let mut out = Self([0; N]);
         for (i, &limb) in self.0.iter().enumerate() {
             if limb == 0 {
                 continue;
@@ -301,6 +301,16 @@ impl Limbs {
     }
     fn cmp(self, other: Self) -> core::cmp::Ordering {
         self.0.iter().rev().cmp(other.0.iter().rev())
+    }
+    fn add(&mut self, other: Self) {
+        let mut carry = false;
+        for (a, b) in self.0.iter_mut().zip(other.0) {
+            let (v, c1) = a.overflowing_add(b);
+            let (v, c2) = v.overflowing_add(u64::from(carry));
+            *a = v;
+            carry = c1 || c2;
+        }
+        debug_assert!(!carry);
     }
     fn subtract(&mut self, other: Self) {
         let mut borrow = false;
@@ -324,9 +334,9 @@ fn significand(x: f64) -> (u64, i32) {
     }
 }
 fn exact_linear(a: f64, factors: [f64; 2], num: [f64; 2], den: [f64; 2], y: f64) -> f64 {
-    use core::cmp::Ordering;
-    let mut n = Limbs::one();
-    let mut d = Limbs::one();
+    // Five 53-bit factors; rounding alignment needs at most 267 bits.
+    let mut n = Limbs::<5>::one();
+    let mut d = Limbs::<5>::one();
     let mut e = 0;
     for x in [a.abs(), factors[0], factors[1]] {
         let (m, k) = significand(x);
@@ -346,6 +356,13 @@ fn exact_linear(a: f64, factors: [f64; 2], num: [f64; 2], den: [f64; 2], y: f64)
             e -= k;
         }
     }
+    round_rational(n, d, e).copysign(a)
+}
+
+// Round the positive integer ratio n/d times 2^e, with one final
+// ties-to-even decision. Both integers must be nonzero.
+fn round_rational<const N: usize>(mut n: Limbs<N>, mut d: Limbs<N>, e: i32) -> f64 {
+    use core::cmp::Ordering;
     let mut k = n.bits() - d.bits();
     let cmp = if k >= 0 {
         n.cmp(d.shifted(k))
@@ -381,7 +398,89 @@ fn exact_linear(a: f64, factors: [f64; 2], num: [f64; 2], den: [f64; 2], y: f64)
     if cmp == Ordering::Greater || (cmp == Ordering::Equal && q & 1 != 0) {
         q += 1;
     }
-    scale(q as f64, quantum).copysign(a)
+    scale(q as f64, quantum)
+}
+
+/// Evaluate `a * product(b) / (product(b) + product(c))`.
+///
+/// All inputs must be finite. The scale `a`, both `b` factors, and the
+/// first two `c` factors must be strictly positive. The last `c` factor
+/// may be signed or zero. Returns `None` for invalid arguments, a
+/// nonpositive denominator, or final overflow. A positive result that
+/// underflows is returned as `Some(0.0)`.
+///
+/// The ordinary path uses normal arithmetic away from cancellation and
+/// range boundaries. The exceptional path exactly rounds the rational
+/// expression over the supplied binary64 factors, not the real numbers
+/// they may approximate. No intermediate product is narrowed there.
+#[inline]
+pub fn positive_product_ratio(a: f64, b: [f64; 2], c: [f64; 3]) -> Option<f64> {
+    if !a.is_finite()
+        || a <= 0.0
+        || !b.into_iter().chain([c[0], c[1]]).all(|v| v.is_finite() && v > 0.0)
+        || !c[2].is_finite()
+    {
+        return None;
+    }
+    if c[2] == 0.0 {
+        return Some(a);
+    }
+    let left = b[0] * b[1];
+    let right_pair = c[0] * c[1];
+    let right = right_pair * c[2];
+    let denominator = left + right;
+    let numerator = a * left;
+    if left.is_normal()
+        && right_pair.is_normal()
+        && right.is_normal()
+        && denominator.is_normal()
+        && denominator >= 0.5 * left
+        && numerator.is_normal()
+    {
+        let result = numerator / denominator;
+        if result >= 2.0 * f64::MIN_POSITIVE && result <= f64::MAX * 0.5 {
+            return Some(result);
+        }
+    }
+    exact_product_ratio(a, b, c)
+}
+
+#[cold]
+#[inline(never)]
+fn exact_product_ratio(a: f64, b: [f64; 2], c: [f64; 3]) -> Option<f64> {
+    use core::cmp::Ordering;
+    // A two-factor product has exponent >= -2148 and magnitude < 2^2048;
+    // a three-factor product has exponent >= -3222 and magnitude < 2^3072.
+    // Aligning their integer significands therefore needs at most 5271
+    // bits including the sum carry. Quotient rounding needs at most 54
+    // additional bits. 88 limbs (5632 bits) cover both bounds.
+    const N: usize = 88;
+    fn product<const N: usize>(factors: &[f64]) -> (Limbs<N>, i32) {
+        let mut p = Limbs::<N>::one();
+        let mut e = 0;
+        for &factor in factors {
+            let (m, k) = significand(factor.abs());
+            p.multiply(m);
+            e += k;
+        }
+        (p, e)
+    }
+    let (left, le) = product::<N>(&b);
+    let (right, re) = product::<N>(&c);
+    let (numerator, ne) = product::<N>(&[a, b[0], b[1]]);
+    let de = le.min(re);
+    let mut denominator = left.shifted(le - de);
+    let right = right.shifted(re - de);
+    if c[2].is_sign_negative() {
+        if denominator.cmp(right) != Ordering::Greater {
+            return None;
+        }
+        denominator.subtract(right);
+    } else {
+        denominator.add(right);
+    }
+    let result = round_rational(numerator, denominator, ne - de);
+    result.is_finite().then_some(result)
 }
 
 // Evaluate the reduced exponential in two components only near rounding
@@ -489,6 +588,37 @@ fn carried(a: f64, factors: [f64; 2], num: [f64; 2], den: [f64; 2], y: f64) -> f
 #[cfg(test)]
 mod tests {
     use super::{checked_scaled_power_ratio_unit, scaled_power_ratio, scaled_power_ratio_unit};
+
+    #[test]
+    fn signed_product_ratio_range_and_cancellation() {
+        use super::positive_product_ratio;
+        let huge = f64::from_bits(2046_u64 << 52);
+        let large = f64::from_bits(2045_u64 << 52);
+        let tau = core::f64::consts::TAU;
+        assert_eq!(
+            positive_product_ratio(4.0, [tau, large], [4.0, large, 1.0]),
+            Some(f64::from_bits(0x4003_8d70_50d0_5568))
+        );
+        assert_eq!(
+            positive_product_ratio(huge, [tau, 1.0], [huge, large, 1.0]),
+            Some(f64::from_bits(0x0039_21fb_5444_2d18))
+        );
+        let speed = 0.892_646_799_679_043_1;
+        assert_eq!(
+            positive_product_ratio(
+                speed,
+                [tau, 1.573_872_931_380_995_2],
+                [speed, 11.078_217_365_901_455, -1.0],
+            ),
+            Some(f64::from_bits(0x4351_1b69_3484_0c0d))
+        );
+        assert_eq!(positive_product_ratio(1.0, [1.0; 2], [1.0, 1.0, -1.0]), None);
+        assert_eq!(positive_product_ratio(1.0, [1.0; 2], [1.0, 2.0, -1.0]), None);
+        assert_eq!(positive_product_ratio(1.0, [1.0; 2], [1.0, 2.0, 0.0]), Some(1.0));
+        let min = f64::from_bits(1);
+        assert_eq!(positive_product_ratio(min, [1.0; 2], [1.0; 3]), Some(0.0));
+        assert_eq!(positive_product_ratio(3.0 * min, [1.0; 2], [1.0; 3]), Some(2.0 * min));
+    }
 
     #[test]
     fn ordinary_guard_matches_exponent_window() {
