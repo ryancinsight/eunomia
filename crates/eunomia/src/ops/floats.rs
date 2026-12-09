@@ -6,3 +6,5 @@
 mod arithmetic;
 
 pub(crate) use arithmetic::{floor, fused_limbs, fused_sum};
+
+pub use arithmetic::positive_scaled_product_ratio;
