@@ -203,14 +203,12 @@ fn quotient32(num: Complex<f32>, den: Complex<f32>) -> Complex<f32> {
     if let Some(q) = axis_quotient(num, den) {
         return q;
     }
-    if let Some([re, im]) =
-        finite_complex_quotient::<Ieee, 8, 23, { fused_limbs(8, 23) + 1 }, _>([
-            num.re.to_bits(),
-            num.im.to_bits(),
-            den.re.to_bits(),
-            den.im.to_bits(),
-        ])
-    {
+    if let Some([re, im]) = finite_complex_quotient::<Ieee, 8, 23, { fused_limbs(8, 23) + 1 }, _>([
+        num.re.to_bits(),
+        num.im.to_bits(),
+        den.re.to_bits(),
+        den.im.to_bits(),
+    ]) {
         return Complex::new(f32::from_bits(re), f32::from_bits(im));
     }
     quotient_or_naive(num, den, libm::ilogbf, libm::scalbnf)
