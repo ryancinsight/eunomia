@@ -6,3 +6,5 @@ mod reduced;
 
 // Shared kernels used by the scalar trait implementations.
 pub(crate) use integer::{floor, fused_limbs, fused_sum};
+
+pub use integer::positive_scaled_product_ratio;
