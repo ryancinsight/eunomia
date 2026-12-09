@@ -150,3 +150,148 @@ fn exact_sum<const LIMBS: usize>(
         Ordering::Greater => (false, positive.subtract(negative)),
     }
 }
+
+/// Finite complex quotient, with one destination rounding per component.
+/// The existing fused-product accumulator supplies the exact cross products;
+/// the quotient retains the integer remainder until the rounding decision.
+/// Nonfinite inputs and zero divisors are left to the historical caller.
+pub(crate) fn finite_complex_quotient<
+    P: SpecialValues,
+    const E: u32,
+    const M: u32,
+    const LIMBS: usize,
+    Bits: Copy + Into<u64> + TryFrom<u64>,
+>(
+    operands: [Bits; 4],
+) -> Option<[Bits; 2]>
+where
+    Bits::Error: core::fmt::Debug,
+{
+    let [a, b, c, d] = operands.map(|bits| decode_wide::<P, E, M>(bits.into()));
+    if [a, b, c, d]
+        .iter()
+        .any(|term| !matches!(term.class, Class::Finite | Class::Zero))
+        || (c.class == Class::Zero && d.class == Class::Zero)
+    {
+        return None;
+    }
+    let pairs = [
+        [Term::product(a, c, false), Term::product(b, d, false)],
+        [Term::product(b, c, false), Term::product(a, d, true)],
+        [Term::product(c, c, false), Term::product(d, d, false)],
+    ];
+    // A three-limb accumulator handles nearby product exponents plus the
+    // largest destination precision (53 bits) and remainder headroom.
+    let result = if pairs.iter().all(|pair| pair_span(*pair) <= 126) {
+        quotient_pairs::<P, E, M, 3>(pairs)
+    } else {
+        quotient_pairs::<P, E, M, LIMBS>(pairs)
+    };
+    Some(result.map(|bits| Bits::try_from(bits).expect("invariant: encoding fits storage")))
+}
+
+fn pair_span(pair: [Term; 2]) -> i32 {
+    let mut low = i32::MAX;
+    let mut high = i32::MIN;
+    for term in pair.iter().filter(|term| term.class == Class::Finite) {
+        low = low.min(term.exponent);
+        let width = i32::try_from(u128::BITS - term.significand.leading_zeros())
+            .expect("invariant: product width fits i32");
+        high = high.max(term.exponent + width);
+    }
+    if low == i32::MAX {
+        0
+    } else {
+        high - low
+    }
+}
+
+fn exact_pair<const LIMBS: usize>(pair: [Term; 2]) -> (bool, Significand<LIMBS>, i32) {
+    let exponent = pair
+        .iter()
+        .filter(|term| term.class == Class::Finite)
+        .map(|term| term.exponent)
+        .min();
+    let Some(exponent) = exponent else {
+        return (pair[0].sign && pair[1].sign, Significand::ZERO, 0);
+    };
+    let zero = Term {
+        sign: true,
+        class: Class::Zero,
+        significand: 0,
+        exponent: 0,
+    };
+    let (sign, magnitude) = exact_sum([pair[0], pair[1], zero], exponent);
+    (sign, magnitude, exponent)
+}
+
+fn quotient_pairs<P: SpecialValues, const E: u32, const M: u32, const LIMBS: usize>(
+    [real, imaginary, denominator]: [[Term; 2]; 3],
+) -> [u64; 2] {
+    let (_, denominator, den_exponent) = exact_pair::<LIMBS>(denominator);
+    [real, imaginary].map(|pair| {
+        let (sign, numerator, exponent) = exact_pair::<LIMBS>(pair);
+        rounded_ratio::<P, E, M, LIMBS>(
+            sign,
+            numerator,
+            denominator,
+            exponent - den_exponent,
+        )
+    })
+}
+
+/// Round the exact ratio to an integer multiple of the destination quantum.
+/// The additional limb in the wide instantiation covers the normalization
+/// shift (at most the destination precision plus two remainder bits).
+fn rounded_ratio<P: SpecialValues, const E: u32, const M: u32, const LIMBS: usize>(
+    sign: bool,
+    numerator: Significand<LIMBS>,
+    denominator: Significand<LIMBS>,
+    scale: i32,
+) -> u64 {
+    let sign_bits = u64::from(sign) << (E + M);
+    if numerator == Significand::ZERO {
+        return sign_bits;
+    }
+    let bias = i32::try_from(1_u32 << (E - 1)).expect("invariant: bias fits i32") - 1;
+    let minimum = 1 - bias;
+    let fraction = i32::try_from(M).expect("invariant: mantissa width fits i32");
+    let minimum_quantum = minimum - fraction;
+    let shift = i32::try_from(numerator.bit_len()).expect("invariant: width fits i32")
+        - i32::try_from(denominator.bit_len()).expect("invariant: width fits i32");
+    let below = if shift >= 0 {
+        numerator < denominator.shift_left(shift.unsigned_abs())
+    } else {
+        numerator.shift_left(shift.unsigned_abs()) < denominator
+    };
+    let exponent = shift + scale - i32::from(below);
+    if exponent < minimum_quantum - 1 {
+        return sign_bits;
+    }
+    if exponent > bias {
+        return infinity_wide::<P, E, M>(sign);
+    }
+    let quantum = exponent.max(minimum) - fraction;
+    let shift = scale - quantum;
+    let (mut remainder, divisor) = if shift >= 0 {
+        (numerator.shift_left(shift.unsigned_abs()), denominator)
+    } else {
+        (numerator, denominator.shift_left(shift.unsigned_abs()))
+    };
+    let mut significand = 0_u64;
+    for bit in (0..=M).rev() {
+        let candidate = divisor.shift_left(bit);
+        if remainder >= candidate {
+            remainder = remainder.subtract(candidate);
+            significand |= 1_u64 << bit;
+        }
+    }
+    match remainder.add(remainder).cmp(&divisor) {
+        Ordering::Greater => significand += 1,
+        Ordering::Equal if significand & 1 != 0 => significand += 1,
+        _ => {}
+    }
+    // The integer is already rounded to the destination grid; the existing
+    // packer handles carry into the next exponent, signed zero and overflow.
+    round_pack_wide::<P, E, M, 2>(sign, Significand::from_u128(u128::from(significand)), quantum)
+}
