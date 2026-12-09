@@ -257,6 +257,22 @@ fn log_ratio(n: Pair, d: Pair) -> Dd {
     })
 }
 
+// Logarithm of a ratio of normalized exponent-carrying products. Reduce
+// the significand ratio before applying the compensated series.
+fn carried_log_ratio(mut n: Pair, d: Pair) -> Dd {
+    let mut e = n.e - d.e;
+    if n.hi < d.hi * core::f64::consts::FRAC_1_SQRT_2 {
+        n.hi *= 2.0;
+        n.lo *= 2.0;
+        e -= 1;
+    } else if n.hi > d.hi * core::f64::consts::SQRT_2 {
+        n.hi *= 0.5;
+        n.lo *= 0.5;
+        e += 1;
+    }
+    Dd::from(f64::from(e)).add(log_ratio(n, d))
+}
+
 // Fixed stack integer arithmetic; each caller selects its proven capacity.
 #[derive(Clone, Copy)]
 struct Limbs<const N: usize>([u64; N]);
@@ -486,6 +502,166 @@ fn exact_product_ratio(a: f64, b: [f64; 2], c: [f64; 3]) -> Option<f64> {
     result.is_finite().then_some(result)
 }
 
+/// Evaluate `a * product(b) / (product(b) + product(c) * (power[0]/power[1])^y)`.
+///
+/// The input contract is that of [`positive_product_ratio`], with two
+/// additional positive finite power operands and a finite exponent.
+/// The exceptional path carries the power's exponent into the denominator
+/// without narrowing it to binary64. For equal power operands or zero
+/// exponent it uses the rational product-sum kernel directly.
+/// Returns `None` on invalid input, nonpositive or unresolved near-zero
+/// denominator, or final overflow. A positive result rounding to zero
+/// returns `Some(0.0)`. Fractional powers are compensated approximations,
+/// not universally correctly rounded real expressions. A cancellation
+/// closer than 2^-90 of the aligned terms is conservatively unresolved.
+///
+/// # Rounding
+/// The supplied constants and signed correction factor are binary64 values;
+/// their physical or transcendental approximation errors are not removed.
+#[inline]
+pub fn positive_power_sum_ratio(
+    a: f64,
+    b: [f64; 2],
+    c: [f64; 3],
+    power: [f64; 2],
+    y: f64,
+) -> Option<f64> {
+    if !a.is_finite()
+        || a <= 0.0
+        || !b
+            .into_iter()
+            .chain([c[0], c[1]])
+            .chain(power)
+            .all(|v| v.is_finite() && v > 0.0)
+        || !c[2].is_finite()
+        || !y.is_finite()
+    {
+        return None;
+    }
+    if c[2] == 0.0 {
+        return Some(a);
+    }
+    if power[0] == power[1] || y == 0.0 {
+        return positive_product_ratio(a, b, c);
+    }
+    // Preserve the inexpensive ordinary evaluation only with every
+    // intermediate normal and the denominator far from cancellation.
+    // The first two correction factors may be materialized only here.
+    let q = power[0] / power[1];
+    if ordinary_unit_ratio(c[1], power[0], q, y) {
+        let loss = c[1] * pow(q, y);
+        let left = b[0] * b[1];
+        let right_pair = c[0] * loss;
+        let right = right_pair * c[2];
+        let den = left + right;
+        let num = a * left;
+        if loss.is_normal()
+            && left.is_normal()
+            && right_pair.is_normal()
+            && right.is_normal()
+            && den.is_normal()
+            && den >= 0.5 * left
+            && num.is_normal()
+        {
+            let value = num / den;
+            if (2.0 * f64::MIN_POSITIVE..=f64::MAX * 0.5).contains(&value) {
+                return Some(value);
+            }
+        }
+    }
+    carried_power_sum_ratio(a, b, c, power, y)
+}
+
+#[cold]
+#[inline(never)]
+fn carried_power_sum_ratio(
+    a: f64,
+    b: [f64; 2],
+    c: [f64; 3],
+    power: [f64; 2],
+    y: f64,
+) -> Option<f64> {
+    let lr = carried_log_ratio(Pair::split(power[0]), Pair::split(power[1]));
+    if lr.h == 0.0 {
+        return positive_product_ratio(a, b, c);
+    }
+    // The finite input factors can shift the correction-to-left ratio
+    // by fewer than 6300 binades, and a by at most 1074. Beyond 8192
+    // the result is unambiguously the scale, zero, or nonpositive.
+    if y.abs() > 8192.0 / lr.h.abs() {
+        if y.is_sign_negative() != lr.h.is_sign_negative() {
+            return Some(a);
+        }
+        return if c[2].is_sign_negative() {
+            None
+        } else {
+            Some(0.0)
+        };
+    }
+    let t = lr.mul(Dd::from(y));
+    let k = floor(t.h);
+    let r = t.add(Dd::from(-k));
+    let v = exp2_compensated(r);
+    let left = Pair::product(b[0], b[1]);
+    let right = Pair::product(c[0], c[1]).times(c[2].abs());
+    let m = Dd {
+        h: right.hi,
+        l: right.lo,
+    }
+    .mul(v);
+    let right = Pair {
+        hi: m.h,
+        lo: m.l,
+        e: right.e + k as i32,
+    }
+    .normalized();
+
+    // Align only the significant components. Discarding a term more
+    // than 110 binades smaller is below double-double precision.
+    let e = left.e.max(right.e);
+    let align = |p: Pair| {
+        if p.e - e < -110 {
+            Dd::from(0.0)
+        } else {
+            Dd {
+                h: scale(p.hi, p.e - e),
+                l: scale(p.lo, p.e - e),
+            }
+        }
+    };
+    let lhs = align(left);
+    let rhs = align(right);
+    let den = if c[2].is_sign_negative() {
+        lhs.add(rhs.neg())
+    } else {
+        lhs.add(rhs)
+    };
+    // A sign this close to zero cannot be established by the
+    // approximate power alone. Do not report an invented velocity.
+    if den.h <= scale(1.0, -90) {
+        return None;
+    }
+    let de = FloatElement::binary_exponent(den.h)?;
+    let den = Dd {
+        h: scale(den.h, -de),
+        l: scale(den.l, -de),
+    };
+    let num = left.times(a);
+    let mut value = Dd {
+        h: num.hi,
+        l: num.lo,
+    }
+    .div(den);
+    let mut out_e = num.e - e - de;
+    if value.h < 1.0 {
+        value.h *= 2.0;
+        value.l *= 2.0;
+        out_e -= 1;
+    }
+    let result = round_boundary(value, out_e);
+    result.is_finite().then_some(result)
+}
+
 // Evaluate the reduced exponential in two components only near rounding
 // boundaries. |r * ln(2)| <= ln(2) plus roundoff; 32 Taylor terms put
 // truncation below double-double arithmetic error.
@@ -550,19 +726,7 @@ fn carried(a: f64, factors: [f64; 2], num: [f64; 2], den: [f64; 2], y: f64) -> f
         return exact_linear(a, factors, num, den, y);
     }
     let c = Pair::split(a.abs()).times(factors[0]).times(factors[1]);
-    let mut n = Pair::product(num[0], num[1]);
-    let d = Pair::product(den[0], den[1]);
-    let mut e = n.e - d.e;
-    if n.hi < d.hi * core::f64::consts::FRAC_1_SQRT_2 {
-        n.hi *= 2.0;
-        n.lo *= 2.0;
-        e -= 1;
-    } else if n.hi > d.hi * core::f64::consts::SQRT_2 {
-        n.hi *= 0.5;
-        n.lo *= 0.5;
-        e += 1;
-    }
-    let lr = Dd::from(f64::from(e)).add(log_ratio(n, d));
+    let lr = carried_log_ratio(Pair::product(num[0], num[1]), Pair::product(den[0], den[1]));
     if lr.h == 0.0 {
         return exact_linear(a, factors, num, den, 0.0);
     }
@@ -591,6 +755,54 @@ fn carried(a: f64, factors: [f64; 2], num: [f64; 2], den: [f64; 2], y: f64) -> f
 #[cfg(test)]
 mod tests {
     use super::{checked_scaled_power_ratio_unit, scaled_power_ratio, scaled_power_ratio_unit};
+
+    #[test]
+    fn power_sum_ratio_preserves_unrepresentable_power() {
+        use super::positive_power_sum_ratio;
+        let min = f64::from_bits(1);
+        let normal = f64::MIN_POSITIVE;
+        let large = f64::from_bits(2045_u64 << 52);
+        let huge = f64::from_bits(2046_u64 << 52);
+        let tau = core::f64::consts::TAU;
+        let cases = [
+            (
+                positive_power_sum_ratio(
+                    1.0,
+                    [tau, large],
+                    [1.0, huge, 1.0],
+                    [large, normal],
+                    0.5,
+                ),
+                6.990_275_687_580_919e-308_f64,
+            ),
+            (
+                positive_power_sum_ratio(
+                    huge,
+                    [tau, min],
+                    [huge, normal, 1.0],
+                    [min, 1.0],
+                    0.5,
+                ),
+                6.276_647_879_697_477e146_f64,
+            ),
+        ];
+        for (got, expected) in cases {
+            let got = got.expect("representable full expression");
+            assert!(got.to_bits().abs_diff(expected.to_bits()) <= 4);
+        }
+        assert_eq!(
+            positive_power_sum_ratio(1.0, [1.0; 2], [1.0; 3], [2.0, 1.0], 1e300),
+            Some(0.0)
+        );
+        assert_eq!(
+            positive_power_sum_ratio(1.0, [1.0; 2], [1.0; 3], [1.0, 2.0], 1e300),
+            Some(1.0)
+        );
+        assert_eq!(
+            positive_power_sum_ratio(1.0, [1.0; 2], [1.0, 1.0, -1.0], [2.0, 1.0], 1e300),
+            None
+        );
+    }
 
     #[test]
     fn signed_product_ratio_range_and_cancellation() {
