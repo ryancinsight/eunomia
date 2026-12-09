@@ -155,24 +155,18 @@ impl<T: FloatElement + Neg<Output = T>> Complex<T> {
         if exponent == 0.0 {
             return Some(Self::new(T::ONE, zero));
         }
-        // The exponent is integral and finite, so its remainder modulo four is
-        // one of `-3..=3` exactly; the quadrant arithmetic below stays in
-        // `f64` (exact for these small integers) instead of converting back
-        // to a machine integer with a bare `as` cast.
-        let quarter = f64::from(quarter_turn);
-        let turn = exponent % 4.0;
+        let remainder = (exponent % 4.0) as i32;
         // The side of the output axis follows the signed transverse input
         // through the derivative n*z^(n-1). Only its quadrant and sign matter.
-        let rotation = (quarter * (turn - 1.0)).rem_euclid(4.0);
-        let negative_transverse = transverse.to_f64().is_sign_negative()
-            ^ exponent.is_sign_negative()
-            ^ (rotation >= 2.0);
+        let rotation = (quarter_turn * (remainder - 1)).rem_euclid(4);
+        let negative_transverse =
+            transverse.to_f64().is_sign_negative() ^ exponent.is_sign_negative() ^ (rotation >= 2);
         let zero = if negative_transverse { -zero } else { zero };
         let magnitude = component.abs().powf(n);
-        Some(match (quarter * turn).rem_euclid(4.0) {
-            0.0 => Self::new(magnitude, zero),
-            1.0 => Self::new(zero, magnitude),
-            2.0 => Self::new(-magnitude, zero),
+        Some(match (quarter_turn * remainder).rem_euclid(4) {
+            0 => Self::new(magnitude, zero),
+            1 => Self::new(zero, magnitude),
+            2 => Self::new(-magnitude, zero),
             _ => Self::new(zero, -magnitude),
         })
     }

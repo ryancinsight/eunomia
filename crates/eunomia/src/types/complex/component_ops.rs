@@ -14,23 +14,16 @@ use super::{ops::scalar_product, Complex};
 
 /// Safe dispatch for the generic operators. Each type check is a constant
 /// comparison after monomorphization. Unknown components keep scalar arithmetic.
-///
-/// The upcasts to `&dyn Any` use coercion sites rather than `as`: the cast
-/// gate counts every `as`, and an unsized coercion expresses the same
-/// erasable conversion with no rounding or wrapping semantics to audit.
 #[inline(always)]
 fn for_component<T: Any + Clone, C: Any + Copy>(
     left: &Complex<T>,
     right: &Complex<T>,
     op: impl FnOnce(Complex<C>, Complex<C>) -> Complex<C>,
 ) -> Option<Complex<T>> {
-    let left_any: &dyn Any = left;
-    let right_any: &dyn Any = right;
-    let left = *left_any.downcast_ref::<Complex<C>>()?;
-    let right = *right_any.downcast_ref::<Complex<C>>()?;
+    let left = *(left as &dyn Any).downcast_ref::<Complex<C>>()?;
+    let right = *(right as &dyn Any).downcast_ref::<Complex<C>>()?;
     let result = op(left, right);
-    let result_any: &dyn Any = &result;
-    result_any.downcast_ref::<Complex<T>>().cloned()
+    (&result as &dyn Any).downcast_ref::<Complex<T>>().cloned()
 }
 
 #[inline]
@@ -103,37 +96,18 @@ pub(super) fn integer_quotient<T: Any + Clone>(
         .or_else(|| for_component(left, right, complex_integer::unsigned_div::<u128>))
         .or_else(|| for_component(left, right, complex_integer::unsigned_div::<usize>))
         .or_else(|| {
-            // Narrow each `i128` quotient lane with two's-complement wrapping:
-            // `rem_euclid` keeps the same low bits exactly, so the narrowed
-            // value fits by construction. Closures, not suffixed helpers.
             for_component(left, right, |a, b| {
-                complex_integer::wrapping_div(a, b, |q| {
-                    let low = q.rem_euclid(256);
-                    I8(i8::try_from(if low < 128 { low } else { low - 256 })
-                        .expect("invariant: value reduced modulo 256 into i8 range"))
-                })
+                complex_integer::wrapping_div(a, b, |q| I8(q as i8))
             })
         })
         .or_else(|| {
             for_component(left, right, |a, b| {
-                complex_integer::wrapping_div(a, b, |q| {
-                    let low = q.rem_euclid(65_536);
-                    I16(i16::try_from(if low < 32_768 { low } else { low - 65_536 })
-                        .expect("invariant: value reduced modulo 65536 into i16 range"))
-                })
+                complex_integer::wrapping_div(a, b, |q| I16(q as i16))
             })
         })
         .or_else(|| {
             for_component(left, right, |a, b| {
-                complex_integer::wrapping_div(a, b, |q| {
-                    let low = q.rem_euclid(4_294_967_296);
-                    I32(i32::try_from(if low < 2_147_483_648 {
-                        low
-                    } else {
-                        low - 4_294_967_296
-                    })
-                    .expect("invariant: value reduced modulo 2^32 into i32 range"))
-                })
+                complex_integer::wrapping_div(a, b, |q| I32(q as i32))
             })
         })
 }
