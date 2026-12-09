@@ -191,6 +191,9 @@ fn ordinary<T: NumericElement + Neg<Output = T>>(
 #[inline]
 fn quotient32(num: Complex<f32>, den: Complex<f32>) -> Complex<f32> {
     if !ordinary(num, den, 1e-6, 1e6, 1e-3) {
+        if let Some(q) = axis_quotient(num, den) {
+            return q;
+        }
         if let Some([re, im]) =
             finite_complex_quotient::<Ieee, 8, 23, { fused_limbs(8, 23) + 1 }, _>([
                 num.re.to_bits(),
@@ -208,6 +211,9 @@ fn quotient32(num: Complex<f32>, den: Complex<f32>) -> Complex<f32> {
 #[inline]
 fn quotient64(num: Complex<f64>, den: Complex<f64>) -> Complex<f64> {
     if !ordinary(num, den, 1e-30, 1e30, 1e-6) {
+        if let Some(q) = axis_quotient(num, den) {
+            return q;
+        }
         if let Some([re, im]) =
             finite_complex_quotient::<Ieee, 11, 52, { fused_limbs(11, 52) + 1 }, _>([
                 num.re.to_bits(),
@@ -220,6 +226,26 @@ fn quotient64(num: Complex<f64>, den: Complex<f64>) -> Complex<f64> {
         }
     }
     quotient_or_naive(num, den, libm::ilogb, libm::scalbn)
+}
+
+/// A finite nonzero numerator on both axes and an axis-aligned divisor
+/// need only two correctly rounded scalar divisions. Zero components use the
+/// general kernel to retain the cross-product signed-zero contract.
+#[inline]
+fn axis_quotient<T: NumericElement + Neg<Output = T>>(
+    num: Complex<T>,
+    den: Complex<T>,
+) -> Option<Complex<T>> {
+    if num.re == T::ZERO || num.im == T::ZERO || !num.re.is_finite() || !num.im.is_finite() {
+        return None;
+    }
+    if den.im == T::ZERO && den.re != T::ZERO && den.re.is_finite() {
+        Some(Complex::new(num.re / den.re, num.im / den.re))
+    } else if den.re == T::ZERO && den.im != T::ZERO && den.im.is_finite() {
+        Some(Complex::new(num.im / den.im, -(num.re / den.im)))
+    } else {
+        None
+    }
 }
 
 /// Historical widened fallback for reduced-format nonfinite and zero divisors.
