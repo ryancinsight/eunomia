@@ -84,6 +84,16 @@ impl<const LIMBS: usize> Significand<LIMBS> {
         Self(result)
     }
 
+    /// Return the exact compact magnitude if it fits in two limbs.
+    pub(super) fn compact(self) -> Option<u128> {
+        if self.0.iter().skip(2).any(|word| *word != 0) {
+            return None;
+        }
+        let low = self.0.first().copied().unwrap_or(0);
+        let high = self.0.get(1).copied().unwrap_or(0);
+        Some(u128::from(low) | (u128::from(high) << 64))
+    }
+
     pub(super) fn bit_len(self) -> u32 {
         self.0
             .iter()
