@@ -41,10 +41,16 @@ fn ordinary_unit_operands(a: f64, n: f64, d: f64, y: f64) -> bool {
     // The ratio stays within 2^±128, so with |y| <= 7 the power and the
     // scaled result are normal. Check the operands before dividing to
     // keep the range check independent of division latency.
-    let scale_binade = ((a.to_bits() >> 52) & 0x7ff).wrapping_sub(960);
-    let numerator_binade = (n.to_bits() >> 52).wrapping_sub(960);
-    let denominator_binade = (d.to_bits() >> 52).wrapping_sub(960);
-    (scale_binade | denominator_binade) < 128 && y.abs() <= 7.0 && numerator_binade < 128
+    // Work directly with encodings, preserving the fraction bits. The
+    // unsigned interval has width 128 binades (2^59 encodings).
+    // Subtraction wraps rejected encodings above that interval; the sign
+    // bit is cleared only for the signed scale, never for ratio operands.
+    const LOWER: u64 = 960 << 52;
+    const WIDTH: u64 = 1 << 59;
+    let scale = (a.to_bits() & 0x7fff_ffff_ffff_ffff).wrapping_sub(LOWER);
+    let numerator = n.to_bits().wrapping_sub(LOWER);
+    let denominator = d.to_bits().wrapping_sub(LOWER);
+    ((scale | numerator | denominator) < WIDTH) & (y.abs() <= 7.0)
 }
 
 /// Evaluate `a * scale[0] * scale[1] * ((num[0]*num[1])/(den[0]*den[1]))^y`.
@@ -478,6 +484,31 @@ fn carried(a: f64, factors: [f64; 2], num: [f64; 2], den: [f64; 2], y: f64) -> f
 #[cfg(test)]
 mod tests {
     use super::{checked_scaled_power_ratio_unit, scaled_power_ratio, scaled_power_ratio_unit};
+
+    #[test]
+    fn ordinary_guard_matches_exponent_window() {
+        use super::ordinary_unit_operands;
+        for exponent in 0..2048_u64 {
+            for sign in [0, 1_u64 << 63] {
+                for fraction in [0, 1, (1_u64 << 52) - 1] {
+                    let x = f64::from_bits(sign | (exponent << 52) | fraction);
+                    let inside = (960..1088).contains(&exponent);
+                    assert_eq!(ordinary_unit_operands(x, 1.0, 1.0, 7.0), inside);
+                    assert_eq!(
+                        ordinary_unit_operands(1.0, x, 1.0, 7.0),
+                        inside && sign == 0
+                    );
+                    assert_eq!(
+                        ordinary_unit_operands(1.0, 1.0, x, -7.0),
+                        inside && sign == 0
+                    );
+                }
+            }
+        }
+        for y in [f64::NAN, f64::INFINITY, -f64::INFINITY, 7.5, -7.5] {
+            assert!(!ordinary_unit_operands(1.0, 1.0, 1.0, y));
+        }
+    }
 
     #[test]
     fn checked_unit_reports_invalid_inputs_and_overflow() {
