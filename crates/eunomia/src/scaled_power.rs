@@ -47,10 +47,15 @@ fn ordinary_unit_ratio(a: f64, n: f64, q: f64, y: f64) -> bool {
     const LOWER: u64 = 960 << 52;
     const WIDTH: u64 = 1 << 59;
     const SIGN: u64 = 1 << 63;
-    let scale = (a.to_bits() & !SIGN).wrapping_sub(LOWER);
+    // Fold the numerator sign into the scale's interval check. A set
+    // sign bit cannot enter the accepted interval after subtracting LOWER.
+    let scale = ((a.to_bits() & !SIGN) | (n.to_bits() & SIGN)).wrapping_sub(LOWER);
     let ratio = q.to_bits().wrapping_sub(LOWER);
-    let negative_numerator = n.to_bits() & SIGN;
-    ((scale | ratio | negative_numerator) < WIDTH) & (y.abs() <= 7.0)
+    // Positive binary64 encodings are monotone, including infinity and
+    // NaN. The subtraction sets the sign bit exactly when |y| > 7
+    // or y is NaN. Combine all rejection bits in one integer comparison.
+    let exponent_excess = 7.0_f64.to_bits().wrapping_sub(y.to_bits() & !SIGN);
+    (scale | ratio | (exponent_excess & SIGN)) < WIDTH
 }
 
 /// Evaluate `a * scale[0] * scale[1] * ((num[0]*num[1])/(den[0]*den[1]))^y`.
@@ -494,19 +499,23 @@ mod tests {
                     let x = f64::from_bits(sign | (exponent << 52) | fraction);
                     let inside = (960..1088).contains(&exponent);
                     assert_eq!(ordinary_unit_ratio(x, 1.0, 1.0, 7.0), inside);
-                    assert_eq!(
-                        ordinary_unit_ratio(1.0, 1.0, x, 7.0),
-                        inside && sign == 0
-                    );
-                    assert_eq!(
-                        ordinary_unit_ratio(1.0, x, 1.0, -7.0),
-                        sign == 0
-                    );
+                    assert_eq!(ordinary_unit_ratio(1.0, 1.0, x, 7.0), inside && sign == 0);
+                    assert_eq!(ordinary_unit_ratio(1.0, x, 1.0, -7.0), sign == 0);
+                    assert_eq!(ordinary_unit_ratio(1.0, 1.0, 1.0, x), x.abs() <= 7.0);
                 }
             }
         }
         for y in [f64::NAN, f64::INFINITY, -f64::INFINITY, 7.5, -7.5] {
             assert!(!ordinary_unit_ratio(1.0, 1.0, 1.0, y));
+        }
+        let edge = 7.0_f64.to_bits();
+        for y in [f64::from_bits(edge - 1), 7.0, f64::from_bits(edge + 1)] {
+            for sign in [-1.0, 1.0] {
+                assert_eq!(
+                    ordinary_unit_ratio(1.0, 1.0, 1.0, sign * y),
+                    y <= 7.0
+                );
+            }
         }
         // Evaluate the actual public paths with invalid quotient operands.
         for (n, d) in [
