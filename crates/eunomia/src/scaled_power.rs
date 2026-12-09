@@ -37,25 +37,25 @@ fn unit_fallback(a: f64, n: f64, d: f64, y: f64) -> f64 {
     scaled_power_ratio(a, UNIT, [n, 1.0], [d, 1.0], y)
 }
 
-#[inline]
+#[inline(always)]
 fn ordinary_unit_ratio(a: f64, n: f64, q: f64, y: f64) -> bool {
-    // The scale and positive ratio must lie in [2^-63, 2^65).
-    // With |y| <= 7 the power and scaled result stay well inside the
-    // normal range. A finite positive normal quotient also proves that
-    // both original operands are finite, nonzero and of the same sign.
-    // Checking the numerator sign therefore excludes two negatives.
-    const LOWER: u64 = 960 << 52;
-    const WIDTH: u64 = 1 << 59;
-    const SIGN: u64 = 1 << 63;
-    // Fold the numerator sign into the scale's interval check. A set
-    // sign bit cannot enter the accepted interval after subtracting LOWER.
-    let scale = ((a.to_bits() & !SIGN) | (n.to_bits() & SIGN)).wrapping_sub(LOWER);
-    let ratio = q.to_bits().wrapping_sub(LOWER);
-    // Positive binary64 encodings are monotone, including infinity and
-    // NaN. The subtraction sets the sign bit exactly when |y| > 7
-    // or y is NaN. Combine all rejection bits in one integer comparison.
-    let exponent_excess = 7.0_f64.to_bits().wrapping_sub(y.to_bits() & !SIGN);
-    (scale | ratio | (exponent_excess & SIGN)) < WIDTH
+    // The scale and positive ratio lie in [2^-63, 2^65).
+    // For |y| < 8, the power and scaled result are strictly normal.
+    // All boundaries are powers of two, so their comparisons need
+    // only the upper word of each encoding, not the low significand.
+    // A positive finite quotient and positive numerator also establish
+    // that the original denominator is positive and finite.
+    const LOWER: u32 = 960 << 20;
+    const WIDTH: u32 = 1 << 27;
+    const SIGN: u32 = 1 << 31;
+    const MAX_EXPONENT: u32 = 0x401f_ffff;
+    let scale = ((a.to_bits() >> 32) as u32 & !SIGN)
+        | ((n.to_bits() >> 32) as u32 & SIGN);
+    let scale = scale.wrapping_sub(LOWER);
+    let ratio = ((q.to_bits() >> 32) as u32).wrapping_sub(LOWER);
+    let exponent = (y.to_bits() >> 32) as u32 & !SIGN;
+    let excess = MAX_EXPONENT.wrapping_sub(exponent);
+    (scale | ratio | (excess & SIGN)) < WIDTH
 }
 
 /// Evaluate `a * scale[0] * scale[1] * ((num[0]*num[1])/(den[0]*den[1]))^y`.
@@ -501,17 +501,17 @@ mod tests {
                     assert_eq!(ordinary_unit_ratio(x, 1.0, 1.0, 7.0), inside);
                     assert_eq!(ordinary_unit_ratio(1.0, 1.0, x, 7.0), inside && sign == 0);
                     assert_eq!(ordinary_unit_ratio(1.0, x, 1.0, -7.0), sign == 0);
-                    assert_eq!(ordinary_unit_ratio(1.0, 1.0, 1.0, x), x.abs() <= 7.0);
+                    assert_eq!(ordinary_unit_ratio(1.0, 1.0, 1.0, x), x.abs() < 8.0);
                 }
             }
         }
-        for y in [f64::NAN, f64::INFINITY, -f64::INFINITY, 7.5, -7.5] {
+        for y in [f64::NAN, f64::INFINITY, -f64::INFINITY, 8.0, -8.0] {
             assert!(!ordinary_unit_ratio(1.0, 1.0, 1.0, y));
         }
-        let edge = 7.0_f64.to_bits();
-        for y in [f64::from_bits(edge - 1), 7.0, f64::from_bits(edge + 1)] {
+        let edge = 8.0_f64.to_bits();
+        for y in [f64::from_bits(edge - 1), 8.0, f64::from_bits(edge + 1)] {
             for sign in [-1.0, 1.0] {
-                assert_eq!(ordinary_unit_ratio(1.0, 1.0, 1.0, sign * y), y <= 7.0);
+                assert_eq!(ordinary_unit_ratio(1.0, 1.0, 1.0, sign * y), y < 8.0);
             }
         }
         // Evaluate the actual public paths with invalid quotient operands.
