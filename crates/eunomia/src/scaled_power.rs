@@ -815,6 +815,20 @@ pub fn positive_power_sum_ratio_tanpi(
             return Some(a / denominator);
         }
     }
+    power_sum_ratio_tanpi_fallback(a, b, c, power, y)
+}
+
+// Keep exceptional validation and compensated arithmetic out of the
+// ordinary caller's instruction stream. No numerical policy changes.
+#[cold]
+#[inline(never)]
+fn power_sum_ratio_tanpi_fallback(
+    a: f64,
+    b: f64,
+    c: [f64; 2],
+    power: [f64; 2],
+    y: f64,
+) -> Option<f64> {
     if ![a, b, c[0], c[1], power[0], power[1]]
         .into_iter()
         .all(|v| v.is_finite() && v > 0.0)
@@ -942,6 +956,36 @@ fn carried(a: f64, factors: [f64; 2], num: [f64; 2], den: [f64; 2], y: f64) -> f
 #[cfg(test)]
 mod tests {
     use super::{checked_scaled_power_ratio_unit, scaled_power_ratio, scaled_power_ratio_unit};
+
+    #[test]
+    fn tanpi_bounded_path_agrees_with_fallback_at_interval_edges() {
+        use super::{positive_power_sum_ratio_tanpi, power_sum_ratio_tanpi_fallback};
+
+        let lower = f64::from_bits(960_u64 << 52);
+        let upper = f64::from_bits((1088_u64 << 52) - 1);
+        let values = [lower, 1.0, upper];
+        for a in values {
+            for b in values {
+                for loss in values {
+                    for reference in values {
+                        for y in [lower, 0.5, 0.9, 1.1, 1.5, 1.9] {
+                            let c = [a, loss];
+                            let power = [b, reference];
+                            let got = positive_power_sum_ratio_tanpi(a, b, c, power, y);
+                            let reference = power_sum_ratio_tanpi_fallback(a, b, c, power, y);
+                            match (got, reference) {
+                                (Some(x), Some(z)) => {
+                                    assert!((x / z - 1.0).abs() <= 128.0 * f64::EPSILON);
+                                }
+                                (None, None) => {}
+                                other => panic!("classification mismatch: {other:?}"),
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn tanpi_power_sum_ratio_compensates_physical_constants() {
