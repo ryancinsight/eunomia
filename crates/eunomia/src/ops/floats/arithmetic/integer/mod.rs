@@ -5,6 +5,7 @@ mod divide;
 mod format;
 mod fused;
 mod multiply;
+mod product_ratio;
 mod remainder;
 mod unary;
 
@@ -15,3 +16,5 @@ pub(super) use multiply::mul;
 pub(super) use remainder::rem;
 pub(crate) use unary::floor;
 pub(super) use unary::neg;
+
+pub use product_ratio::positive_scaled_product_ratio;
