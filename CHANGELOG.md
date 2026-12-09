@@ -47,6 +47,12 @@ All notable changes to Eunomia are documented here.
   scales, near cancellation, and reduced formats (#320, #255).
 - Append packed four-bit values at the logical end when a copied view has
   extra backing bytes. Preserve bytes beyond the region being appended.
+- Float conversions now quiet signaling NaNs, matching the hardware
+  conversion instructions: narrowing sets the target format's quiet bit
+  (e.g. `f32` sNaN `0x7F800001` narrows to `F16` `0x7E00`, not the signaling
+  `0x7C01`) and widening sets the `f32` quiet bit (e.g. `F16` `0x7C01`
+  widens to `0x7FC02000`). Applies to every reduced format through the
+  generic conversion kernel, including `Bf16`.
 
 ### Performance
 
