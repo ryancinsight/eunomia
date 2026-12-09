@@ -66,6 +66,22 @@ impl<const LIMBS: usize> Significand<LIMBS> {
         Self(words)
     }
 
+    /// Multiply an exact significand by one word. Callers bound the capacity
+    /// so the product fits in the existing limbs.
+    pub(super) fn multiply_word(&mut self, factor: u64) {
+        let mut carry = 0_u128;
+        for word in &mut self.0 {
+            let product = u128::from(*word) * u128::from(factor) + carry;
+            *word = u64::try_from(product & u128::from(u64::MAX))
+                .expect("invariant: masked limb fits u64");
+            carry = product >> u64::BITS;
+        }
+        debug_assert!(
+            carry == 0,
+            "significand multiplication exceeded its limb capacity"
+        );
+    }
+
     /// Shift an exact magnitude left. Callers reserve sufficient headroom.
     pub(super) fn shift_left(self, shift: u32) -> Self {
         let words = usize::try_from(shift / u64::BITS).expect("invariant: limb index fits usize");
