@@ -6,6 +6,7 @@ on:
       - 'crates/eunomia/src/ops/floats/arithmetic/integer/**'
       - 'crates/eunomia/src/types/complex/**'
       - 'crates/eunomia/tests/complex_quotient_exact.rs'
+      - 'crates/eunomia/tests/complex_quotient_exact/**'
       - 'crates/eunomia/benches/complex_quotient.rs'
       - 'scripts/check_complex_quotient_fixtures.py'
       - '.github/workflows/complex-quotient.yml'
