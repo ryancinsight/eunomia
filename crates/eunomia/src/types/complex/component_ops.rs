@@ -6,8 +6,8 @@ use core::{
 };
 
 use crate::{
-    impls::complex_integer, Bf16, Bf4, Bf8, FloatElement, NumericElement, RealElement, F16, F32,
-    F4, F64, F8, I16, I32, I8,
+    impls::complex_integer, Bf16, Bf4, Bf8, FloatElement, NumericElement, F16, F32, F4, F64, F8,
+    I16, I32, I8,
 };
 
 use crate::convert::{Finite, Ieee};
@@ -441,7 +441,7 @@ fn double<T: NumericElement>(x: T, two: T) -> T {
 #[inline]
 pub(crate) fn principal_sqrt<T>(z: Complex<T>) -> Complex<T>
 where
-    T: RealElement + Neg<Output = T>,
+    T: NumericElement + Neg<Output = T>,
 {
     // The mask keeps only the sign bit, so a nonzero population count means
     // a negative sign — a plain `==` comparison cannot do this, since

@@ -17,6 +17,7 @@ mod extrema;
 /// (precision-correct for [`F16`](crate::F16) and [`Bf16`](crate::Bf16)).
 pub trait NumericElement:
     private::Sealed
+    + private::ComplexComponent
     + TryFromCount
     + Copy
     + Default

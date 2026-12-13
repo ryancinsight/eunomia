@@ -4,6 +4,30 @@ All notable changes to Eunomia are documented here.
 
 ## [Unreleased]
 
+## [0.12.3] - 2026-12-13
+
+### Fixed
+
+- [patch] Restore the 0.12.1 bound: `Complex<T>` is a `NumericElement` for
+  `T: NumericElement + Neg<Output = T>` again. 0.12.2 narrowed it to
+  `T: RealElement` in a patch release, so generic code bounded the 0.12.1 way,
+  such as `leto-ops` 0.52.0, stopped compiling. `Complex<Complex<T>>` is
+  accepted again, though its `min_scalar`, `max_scalar` and `sqrt` are not
+  order-correct; the narrower bound ships in 0.13.0
+  ([ADR 0013](docs/adr/0013-real-complex-components.md)). Only the `eunomia`
+  crate moves to 0.12.3; `eunomia-derive` stays at 0.12.2.
+
+### Known
+
+- 0.12.2's `T: 'static` requirement on complex-by-complex multiplication and
+  division stays. It selects the range-safe kernels, every shipped component
+  type satisfies it, and lifting it would remove those kernels.
+
+## [0.12.2] - 2026-12-09
+
+0.12.2 carried the two [major] entries below in a patch release. 0.12.3
+restores the first.
+
 ### Added
 
 - `RealElement`, a sealed marker for every element type that is not `Complex`:
