@@ -4,9 +4,7 @@ on:
   release:
     types: [published]
   push:
-    branches: [main]
-  schedule:
-    - cron: "34 6 * * *"
+    branches: [release/eunomia-0.12.x]
   workflow_dispatch:
     inputs:
       package:
@@ -60,13 +58,15 @@ jobs:
       dispatch-package: ${{ inputs.package }}
       dispatch-version: ${{ inputs.version }}
 
-  # Version-change publishing (Atlas ADR 0068): a merged version bump publishes
-  # and tags itself. This job alone holds the tag-writing permission.
+  # Only this patch is eligible. Update the cohort with each maintenance bump.
   publish-pending:
-    if: github.event_name == 'push' || github.event_name == 'schedule'
-    uses: ryancinsight/atlas/.github/workflows/crates-publish-pending.yml@50802ef4c975bdb1e668b94a700d8310f0348e9c
+    if: github.event_name == 'push'
+    uses: ryancinsight/atlas/.github/workflows/crates-publish-pending.yml@aa2d3ad0a2efe1bce1d7e6e7475064d04c841d15
     permissions:
-      contents: write # creates the release tags
-      id-token: write # OIDC trusted publishing; no stored registry token.
+      contents: write
+      id-token: write
     with:
       rust-toolchain: "1.97.0"
+      maintenance-branch: release/eunomia-0.12.x
+      cohort-json: '{"eunomia":"0.12.3"}'
+      tag-prefix: crate-
