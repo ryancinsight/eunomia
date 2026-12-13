@@ -12,7 +12,8 @@ All notable changes to Eunomia are documented here.
   `T: NumericElement + Neg<Output = T>` again. 0.12.2 narrowed it to
   `T: RealElement` in a patch release, so generic code bounded the 0.12.1 way,
   such as `leto-ops` 0.52.0, stopped compiling. `Complex<Complex<T>>` is
-  accepted again with its 0.12.1 behavior; the narrower bound ships in 0.13.0
+  accepted again, though its `min_scalar`, `max_scalar` and `sqrt` are not
+  order-correct; the narrower bound ships in 0.13.0
   ([ADR 0013](docs/adr/0013-real-complex-components.md)). Only the `eunomia`
   crate moves to 0.12.3; `eunomia-derive` stays at 0.12.2.
 

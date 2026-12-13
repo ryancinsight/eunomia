@@ -412,8 +412,7 @@ where
 impl<T> private::Sealed for Complex<T> where T: private::Sealed {}
 
 /// A nested complex component composes the fused multiply-add from its own
-/// `scalar_fmadd`, as 0.12.1 did; only real components take the single-rounding
-/// fused kernel.
+/// `scalar_fmadd`; only real components take the single-rounding fused kernel.
 impl<T> private::ComplexComponent for Complex<T>
 where
     T: NumericElement + core::ops::Neg<Output = T>,
