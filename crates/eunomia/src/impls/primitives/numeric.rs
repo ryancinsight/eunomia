@@ -1,6 +1,6 @@
 //! `NumericElement` impls for primitive floats and signed/unsigned integers.
 
-use crate::traits::{private, NumericElement, RealElement};
+use crate::traits::{private, NumericElement};
 use crate::types::Complex;
 
 /// Shared `NumericElement` body for the primitive float types. The two widths
@@ -242,9 +242,14 @@ impl_numeric_element_signed!(i32, 4);
 impl_numeric_element_signed!(i64, 8);
 impl_numeric_element_signed!(isize, core::mem::size_of::<isize>());
 
-/// `Complex<T>` is a [`NumericElement`] for a real component `T` that has a
-/// negation; a complex component is rejected because it has no order for
-/// `min_scalar`, `max_scalar` and `sqrt` to use.
+/// `Complex<T>` is a [`NumericElement`] for any component `T` that has a
+/// negation, as in 0.12.1.
+///
+/// A [`RealElement`](crate::RealElement) component is the supported form. A
+/// complex component (`Complex<Complex<T>>`) is still accepted so that 0.12.x
+/// stays compatible, but it has no order: its `min_scalar` and `max_scalar`
+/// return the second argument and its `sqrt` is not a principal root. Eunomia
+/// 0.13.0 rejects it (ADR 0013).
 ///
 /// # Examples
 ///
@@ -257,18 +262,22 @@ impl_numeric_element_signed!(isize, core::mem::size_of::<isize>());
 /// element::<Complex<f32>>();
 /// ```
 ///
-/// A complex component does not satisfy the bound:
+/// Generic code bounded the 0.12.1 way still compiles:
 ///
-/// ```compile_fail,E0277
+/// ```
 /// use eunomia::{Complex, NumericElement};
 ///
 /// fn element<T: NumericElement>() {}
 ///
-/// element::<Complex<Complex<f64>>>();
+/// fn generic<T: NumericElement + core::ops::Neg<Output = T>>() {
+///     element::<Complex<T>>();
+/// }
+///
+/// generic::<f64>();
 /// ```
 impl<T> NumericElement for Complex<T>
 where
-    T: RealElement + core::ops::Neg<Output = T>,
+    T: NumericElement + core::ops::Neg<Output = T>,
 {
     const ZERO: Self = Self::new(<T as NumericElement>::ZERO, <T as NumericElement>::ZERO);
     const ONE: Self = Self::new(<T as NumericElement>::ONE, <T as NumericElement>::ZERO);
@@ -401,3 +410,21 @@ where
 }
 
 impl<T> private::Sealed for Complex<T> where T: private::Sealed {}
+
+/// A nested complex component composes the fused multiply-add from its own
+/// `scalar_fmadd`, as 0.12.1 did; only real components take the single-rounding
+/// fused kernel.
+impl<T> private::ComplexComponent for Complex<T>
+where
+    T: NumericElement + core::ops::Neg<Output = T>,
+{
+    #[inline]
+    fn component_fmadd<const SUBTRACT: bool>(
+        [first, second]: [Self; 2],
+        [first_factor, second_factor]: [Self; 2],
+        addend: Self,
+    ) -> Self {
+        let second = if SUBTRACT { -second } else { second };
+        second.scalar_fmadd(second_factor, first.scalar_fmadd(first_factor, addend))
+    }
+}

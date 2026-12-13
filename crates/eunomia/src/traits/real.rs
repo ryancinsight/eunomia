@@ -4,10 +4,12 @@ use super::{private, NumericElement};
 
 /// A [`NumericElement`] whose values are real numbers, never pairs of them.
 ///
-/// [`Complex<T>`](crate::Complex) is a `NumericElement` only when `T:
-/// RealElement`. Its `min_scalar`, `max_scalar` and `sqrt` order and
-/// sign-test the components. Distinct complex values are unordered, so a nested complex would
-/// return the second argument from every fold and a wrong square root.
+/// [`Complex<T>`](crate::Complex) is meant to be used with a `RealElement`
+/// component. Its `min_scalar`, `max_scalar` and `sqrt` order and sign-test
+/// the components. Distinct complex values are unordered, so a nested complex
+/// returns the second argument from every fold and a wrong square root. The
+/// 0.12.x line still accepts a nested complex for compatibility; 0.13.0
+/// requires `T: RealElement`.
 ///
 /// Every shipped element type except `Complex` carries the marker: the
 /// primitive floats and integers, `F16`, `Bf16`, `F32`, `F64`, `Bf8`, `Bf4`,
