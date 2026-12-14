@@ -123,6 +123,16 @@ fn complex_operator_evaluates_the_ordinary_formula() {
     let huge = Complex::new(x, x) * Complex::new(x, x);
     assert!(huge.re.is_nan());
     assert_eq!(huge.im, f64::INFINITY);
+
+    // Reduced formats take the same formula.
+    let tiny = Complex::new(F16::from_bits(1), F16::from_bits(1))
+        * Complex::new(F16::from_f32(0.5), F16::from_f32(0.5));
+    assert_eq!(tiny, Complex::new(F16::ZERO, F16::ZERO));
+    assert_eq!(
+        Complex::new(F16::from_f32(2.0), F16::from_f32(3.0))
+            * Complex::new(F16::from_f32(4.0), F16::from_f32(-1.0)),
+        Complex::new(F16::from_f32(11.0), F16::from_f32(10.0))
+    );
 }
 
 #[test]

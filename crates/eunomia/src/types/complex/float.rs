@@ -54,6 +54,17 @@ impl<T: FloatElement + Neg<Output = T>> Complex<T> {
     /// It costs several times an ordinary product, more on targets without a
     /// hardware fused multiply-add, so reach for it where cancellation
     /// matters: residuals, determinants, and reference results.
+    ///
+    /// ```
+    /// use eunomia::Complex;
+    ///
+    /// let d = 2.0_f64.powi(-27);
+    /// let (a, b) = (Complex::new(1.0 + d, 1.0), Complex::new(1.0 - d, 1.0));
+    /// // `(1 + d)(1 - d) - 1 = -d²` exactly; the ordinary formula rounds
+    /// // `1 - d²` to 1 first and returns 0.
+    /// assert_eq!(a.mul_correctly_rounded(b).re, -2.0_f64.powi(-54));
+    /// assert_eq!((a * b).re, 0.0);
+    /// ```
     #[inline]
     pub fn mul_correctly_rounded(self, other: Self) -> Self {
         super::component_ops::exact_product(self, other)

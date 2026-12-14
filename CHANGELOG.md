@@ -13,10 +13,10 @@ All notable changes to Eunomia are documented here.
   reduced-precision float components evaluates the ordinary formula
   `(ac − bd) + (ad + bc)i` again, rounding each real product, as 0.12.1,
   `num_complex`, rustfft, FFTW and NumPy do (#351, #353). Since 0.12.2 it
-  rounded each component once from its exact value, which cost several times
-  an ordinary product, about 19 times in release on the baseline x86-64
-  target without a hardware fused multiply-add, and held Apollo's FFT
-  correctness test at the 60-second timeout. Results now differ from 0.13.x
+  rounded each component once from its exact value, which cost 13 to 19
+  times an ordinary product in release on the baseline x86-64 target without
+  a hardware fused multiply-add, and kept Apollo's FFT correctness test near
+  its 60-second timeout. Results now differ from 0.13.x
   in the last place when a component's two products nearly cancel, and a
   component can overflow or flush to zero when an intermediate product does
   even though the exact component is representable.

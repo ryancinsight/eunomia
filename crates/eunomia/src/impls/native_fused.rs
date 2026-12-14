@@ -1,9 +1,9 @@
 //! Certified native fast path for the complex component kernel
 //! `a₀·b₀ ± a₁·b₁ + c`, rounded once to nearest-even (#349).
 //!
-//! Every `Complex<f32>` and `Complex<f64>` product, `mul_add` and `norm_sqr`,
-//! the carried complex power, and their `F32` and `F64` counterparts reach
-//! `ComplexComponent::component_fmadd`. Its exact wide-accumulator kernel is
+//! `Complex::mul_correctly_rounded`, `mul_add` and `norm_sqr` on
+//! `Complex<f32>` and `Complex<f64>`, the carried complex power, and their
+//! `F32` and `F64` counterparts reach `ComplexComponent::component_fmadd`. Its exact wide-accumulator kernel is
 //! correct for every input but pays for the worst case on every call: up to
 //! 66 limbs for binary64 when the two products are far apart in magnitude.
 //! This module evaluates the same exact sum in native arithmetic and returns a
