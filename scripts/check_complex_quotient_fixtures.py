@@ -77,7 +77,10 @@ def check_format(source, name, exp_bits, frac_bits, ieee):
 
 
 if __name__ == "__main__":
-    path = Path(__file__).resolve().parents[1] / "crates/eunomia/tests/complex_quotient_exact.rs"
-    text = path.read_text(encoding="utf-8")
+    tests = Path(__file__).resolve().parents[1] / "crates/eunomia/tests"
+    # The test target's fixture tables live in its submodule tree.
+    paths = [tests / "complex_quotient_exact.rs",
+             *sorted((tests / "complex_quotient_exact").glob("*.rs"))]
+    text = "\n".join(path.read_text(encoding="utf-8") for path in paths)
     total = sum(check_format(text, *fmt) for fmt in FORMATS)
     print(f"{total} exact fixtures verified")
