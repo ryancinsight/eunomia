@@ -4,6 +4,8 @@ All notable changes to Eunomia are documented here.
 
 ## [Unreleased]
 
+## [0.13.2] - 2026-12-14
+
 ### Fixed
 
 - [patch] Unoptimized builds no longer pay a function call per operation in
