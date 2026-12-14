@@ -4,6 +4,8 @@ All notable changes to Eunomia are documented here.
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-14
+
 ### Added
 
 - `I8`, `I16` and `I32` gain `DivAssign`, `Rem` and `RemAssign` with the same
@@ -64,6 +66,16 @@ All notable changes to Eunomia are documented here.
 - For complex multiplication or division with a custom component that carries
   a nonstatic borrow, use an owned component or use its scalar operators
   directly. All shipped component types satisfy the new bound.
+
+- `UnitScalar` conversions no longer round-trip by coincidence when the scaled
+  value is subnormal in the storage type. Before #285 both directions used the
+  same coefficient pre-rounded into the storage format, so `f32` `1.0` scaled
+  by `1e-40` and divided back returned `1.0` exactly. Each direction is now
+  rounded once against the exact coefficient: the stored subnormal keeps only
+  about 16 significant bits, and dividing it back gives `0.99999...`, the
+  correct quotient of the stored value. Tests that pinned an exact round trip
+  through such a coefficient compare against the correctly rounded quotient
+  or a relative bound of the subnormal spacing instead.
 
 ### Fixed
 
