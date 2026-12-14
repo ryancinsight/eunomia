@@ -25,7 +25,19 @@ All notable changes to Eunomia are documented here.
 - [major] Complex-by-complex multiplication and division, including assignment
   and reference forms, now require `T: 'static` for `Complex<T>`.
 
+- [major] `I8`, `I16` and `I32` `/` panics on a zero divisor in every build
+  profile, as `i8`, `i16` and `i32` do. It returned `0`, a fabricated quotient
+  indistinguishable from a real one. `MIN / -1` still wraps to `MIN`, the same
+  modular contract as `+`, `-` and `*` (#283).
+
+- [major] `NumericElement::abs` on signed integers (`I8`, `I16`, `I32`, `i8`
+  through `i64`, `isize`) saturates `abs(MIN)` to `MAX` in every build profile.
+  It panicked in debug builds and returned the negative `MIN` in release (#333).
+
 ### Migration
+
+- Code that relied on `I8`/`I16`/`I32` `x / 0 == 0` uses
+  `NumericElement::checked_div` and handles `None`.
 
 - Use a real component, such as `Complex<f64>`, where `Complex<Complex<f64>>`
   was spelled; a pair of complex values is a `[Complex<f64>; 2]` or a domain
@@ -44,6 +56,9 @@ All notable changes to Eunomia are documented here.
   `Complex::from_real(x).argument()` for every input: NaN gives NaN (it gave
   `π`, a plausible phase that hid the NaN), and `-0.0` gives `π` (it gave `0`,
   disagreeing with the complex path and C99 `carg`) (#284).
+- `I8`, `I16` and `I32` gain `DivAssign`, `Rem` and `RemAssign` with the same
+  wrapping contract as `/` (`MIN % -1` is `0`; a zero divisor panics), aligning
+  their operator set with the float wrappers (#283).
 
 - Append packed four-bit values at the logical end when a copied view has
   extra backing bytes. Preserve bytes beyond the region being appended.

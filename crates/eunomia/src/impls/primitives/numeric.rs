@@ -145,7 +145,10 @@ macro_rules! impl_numeric_element_signed {
 
             #[inline(always)]
             fn abs(self) -> Self {
-                self.abs()
+                // `|MIN|` is not representable; saturate to `MAX` in every
+                // build profile rather than panic (debug) or return `MIN`
+                // (release).
+                self.saturating_abs()
             }
             #[inline(always)]
             fn scalar_fmadd(self, b: Self, c: Self) -> Self {

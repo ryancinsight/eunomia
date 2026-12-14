@@ -389,7 +389,7 @@ impl_numeric_element!(
     I8(i8::MIN), // sign bit = 0x80 as two's complement = i8::MIN
     |x: I8| x.0 as f64,
     |x: I8, b: I8, c: I8| I8(x.0.wrapping_mul(b.0).wrapping_add(c.0)),
-    |x: I8| I8(x.0.abs()),
+    |x: I8| I8(x.0.saturating_abs()),
     // Exact integer floor sqrt; negative inputs return 0 (no NaN to signal
     // domain error). Avoids the f32 round-trip, which lost precision for
     // wider integer types.
@@ -427,7 +427,7 @@ impl_numeric_element!(
     I16(i16::MIN), // sign bit = bit 15
     |x: I16| x.0 as f64,
     |x: I16, b: I16, c: I16| I16(x.0.wrapping_mul(b.0).wrapping_add(c.0)),
-    |x: I16| I16(x.0.abs()),
+    |x: I16| I16(x.0.saturating_abs()),
     // Exact integer floor sqrt; negative inputs return 0 (no NaN to signal
     // domain error). Avoids the f32 round-trip, which lost precision for
     // wider integer types.
@@ -465,7 +465,7 @@ impl_numeric_element!(
     I32(i32::MIN), // sign bit = bit 31
     |x: I32| x.0 as f64,
     |x: I32, b: I32, c: I32| I32(x.0.wrapping_mul(b.0).wrapping_add(c.0)),
-    |x: I32| I32(x.0.abs()),
+    |x: I32| I32(x.0.saturating_abs()),
     // Exact integer floor sqrt via `i32::isqrt()` instead of the previous
     // `(x.0 as f64).sqrt() as i32`, which could lose precision for large
     // operands (above 2^53 the f64 round-trip can change the root). Negative
