@@ -116,15 +116,19 @@ fn truncated_archive_is_rejected() {
     let bytes = rkyv::to_bytes::<Error>(&original).expect("serialize");
     let truncated = &bytes[..bytes.len() / 2];
     match rkyv::access::<super::ArchivedPacked4Vec<Bf4>, Error>(truncated) {
-        // The bounds check is the guard the advisory was about, so the failure
-        // must be that check and not some other validation error. The pointer
-        // values in the message vary per run; the failure kind does not.
+        // Rejection is the property, and it holds in every profile. Where
+        // rancor renders error details (debug assertions on), also pin that
+        // the failure is the bounds check and not some other validation
+        // error; a release build renders only a generic message (#287). The
+        // pointer values in the message vary per run; the failure kind does not.
         Err(error) => {
-            let rendered = error.to_string();
-            assert!(
-                rendered.contains("subtree pointer overran range"),
-                "a truncated archive must fail the bounds check, got {rendered:?}"
-            );
+            if cfg!(debug_assertions) {
+                let rendered = error.to_string();
+                assert!(
+                    rendered.contains("subtree pointer overran range"),
+                    "a truncated archive must fail the bounds check, got {rendered:?}"
+                );
+            }
         }
         Ok(_) => panic!("truncated archive must not validate"),
     }

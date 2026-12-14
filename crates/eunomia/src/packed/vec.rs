@@ -3,12 +3,24 @@ use crate::types::{Bf4, F4};
 use alloc::vec::Vec;
 
 /// A heap-allocated packed vector of 4-bit values, stored 2 per byte.
-#[derive(Clone, Debug, PartialEq, Eq)]
+///
+/// Equality is logical, as for [`Packed4Slice`]: the same length and the same
+/// element encodings, whatever the backing bytes hold past the logical end.
+#[derive(Clone, Debug)]
 pub struct Packed4Vec<T: Packable4> {
     pub(crate) data: Vec<u8>,
     pub(crate) len: usize,
     pub(crate) _marker: core::marker::PhantomData<T>,
 }
+
+impl<T: Packable4> PartialEq for Packed4Vec<T> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        self.as_view() == other.as_view()
+    }
+}
+
+impl<T: Packable4> Eq for Packed4Vec<T> {}
 
 impl<T: Packable4> Packed4Vec<T> {
     /// Create a new empty `Packed4Vec`.
