@@ -48,6 +48,11 @@ All notable changes to Eunomia are documented here.
   `0x7C01`) and widening sets the `f32` quiet bit (e.g. `F16` `0x7C01`
   widens to `0x7FC02000`). Applies to every reduced format through the
   generic conversion kernel, including `Bf16`.
+- The bulk `Bf16::narrow_slice`/`widen_slice` paths (scalar and AVX2) and the
+  aarch64 NEON `F8`/`Bf8` unpack kernels now quiet NaNs the same way, so the
+  slice and SIMD paths are bit-identical to `from_f32`/`to_f32` for every
+  input: `Bf16::narrow_slice` of `f32` sNaN `0x7F800001` gives `0x7FC0`, not
+  `0x7F81` (#331, #332).
 
 ### Performance
 
