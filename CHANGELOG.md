@@ -4,6 +4,25 @@ All notable changes to Eunomia are documented here.
 
 ## [Unreleased]
 
+## [0.13.2] - 2026-12-14
+
+### Fixed
+
+- [patch] Unoptimized builds no longer pay a function call per operation in
+  `Complex<f32>`/`Complex<f64>` (and `F32`/`F64`) products, `mul_add`,
+  `norm_sqr` and carried powers. The certified kernel of 0.13.1 was written
+  over a generic `T`, so in a debug build every `+`, `*`, comparison, `?` and
+  `Option` combinator was a trait-method call, and the complex operator
+  dispatch made one `Option::or_else` call per component type even after a
+  match. A debug-built product cost about 2 500 instructions against about 50
+  for the unrounded formula of 0.12.1, and Apollo's PFA correctness proptest,
+  whose direct-DFT oracle multiplies complex numbers in a loop, went from 13 to
+  61 seconds and hit the 60-second test timeout. The kernel is now written once
+  per concrete format and the product, float-quotient and integer-quotient
+  dispatch returns at its first match. The Apollo test now takes 27 seconds,
+  and the new `f64_direct_dft_row` benchmark drops from 37 to 13 µs in the dev
+  profile and is unchanged in release. Results are unchanged bit for bit.
+
 ## [0.13.1] - 2026-12-14
 
 ### Fixed

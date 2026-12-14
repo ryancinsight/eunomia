@@ -24,3 +24,22 @@ pub(super) fn for_component<T: Any + Clone, C: Any + Copy>(
     let result_any: &dyn Any = &result;
     result_any.downcast_ref::<Complex<T>>().cloned()
 }
+
+/// The result of the first kernel whose component type matches, or `None`.
+/// Use it as the whole body of a dispatch function: each arm is an early
+/// `return`, so the arms after the match cost nothing. An `Option::or_else`
+/// chain is one call per remaining arm in an unoptimized build even after a
+/// match, which was a quarter of a debug-built `Complex<f64>` product.
+macro_rules! first_component {
+    ($left:expr, $right:expr, $($kernel:expr),+ $(,)?) => {{
+        let (left, right) = ($left, $right);
+        $(
+            if let Some(result) = super::dispatch::for_component(left, right, $kernel) {
+                return Some(result);
+            }
+        )+
+        None
+    }};
+}
+
+pub(super) use first_component;

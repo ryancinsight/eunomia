@@ -3,6 +3,15 @@
 //! The ordinary, mixed-scale and real-axis inputs take the first certified
 //! error-free path, the cancellation input the second, and the tie input
 //! falls back to the exact wide-accumulator kernel.
+//!
+//! `f64_direct_dft_row` is the product-and-sum loop of a direct DFT, the
+//! reference transform of FFT test suites. Those suites run unoptimized, where
+//! the cost of a product is the kernel's call structure rather than its
+//! arithmetic, so also run this group in the test profile:
+//!
+//! ```text
+//! cargo bench -p eunomia --bench complex_product --profile dev -- f64_direct_dft_row
+//! ```
 
 use criterion::{black_box, criterion_group, criterion_main, Criterion};
 use eunomia::{Complex, F64};
@@ -60,6 +69,30 @@ fn product_benchmarks(c: &mut Criterion) {
                 z *= black_box(rotation);
             }
             z
+        });
+    });
+
+    // One output bin of a 150-point direct DFT: 150 products against the
+    // roots of unity and their running sum.
+    let signal: Vec<Complex<f64>> = (0..150_u16)
+        .map(|k| {
+            let k = f64::from(k);
+            Complex::new((0.19 * k).sin(), (0.31 * k).cos())
+        })
+        .collect();
+    let roots: Vec<Complex<f64>> = (0..150_u16)
+        .map(|k| {
+            let turn = -core::f64::consts::TAU * f64::from(k) / 150.0;
+            Complex::new(turn.cos(), turn.sin())
+        })
+        .collect();
+    group.bench_function("f64_direct_dft_row", |b| {
+        b.iter(|| {
+            let mut sum = Complex::new(0.0_f64, 0.0);
+            for (&x, &w) in black_box(&signal).iter().zip(black_box(&roots)) {
+                sum += x * w;
+            }
+            sum
         });
     });
     group.finish();
