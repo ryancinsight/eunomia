@@ -40,6 +40,11 @@ All notable changes to Eunomia are documented here.
 
 ### Fixed
 
+- The real `ComplexField::argument` (for `f32`, `f64`, `F32`, `F64`) equals
+  `Complex::from_real(x).argument()` for every input: NaN gives NaN (it gave
+  `π`, a plausible phase that hid the NaN), and `-0.0` gives `π` (it gave `0`,
+  disagreeing with the complex path and C99 `carg`) (#284).
+
 - Append packed four-bit values at the logical end when a copied view has
   extra backing bytes. Preserve bytes beyond the region being appended.
 - Float conversions now quiet signaling NaNs, matching the hardware

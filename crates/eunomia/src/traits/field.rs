@@ -250,7 +250,11 @@ pub trait ComplexField:
     fn modulus(self) -> Self::RealPart;
     /// Squared magnitude `|z|²` (no `sqrt`).
     fn modulus_squared(self) -> Self::RealPart;
-    /// Argument (phase) in radians (`0`/`π` for non-negative/negative reals).
+    /// Argument (phase) in radians, `atan2(im, re)` on the principal branch.
+    ///
+    /// For a real field this is `atan2(+0, x)`, equal to
+    /// `Complex::from_real(x).argument()`: `0` when the sign bit is clear,
+    /// `π` when it is set (so `-0.0` and `-∞` give `π`), and NaN for NaN.
     fn argument(self) -> Self::RealPart;
     /// Complex conjugate (identity for a real field).
     fn conjugate(self) -> Self;

@@ -163,10 +163,15 @@ impl<T: RealField> ComplexField for T {
     }
     #[inline]
     fn argument(self) -> T {
-        if self >= <T as NumericElement>::ZERO {
-            <T as NumericElement>::ZERO
-        } else {
+        // Exactly `atan2(+0, self)`, i.e. `Complex::from_real(self).argument()`,
+        // without the call: NaN propagates, and the sign bit (not `< 0`)
+        // selects `π`, so `-0` and `-∞` give `π` as C99 `carg` specifies.
+        if self.is_nan() {
+            self
+        } else if self.is_sign_negative() {
             <T as RealField>::PI
+        } else {
+            <T as NumericElement>::ZERO
         }
     }
     #[inline]
