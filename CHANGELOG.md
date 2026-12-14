@@ -40,10 +40,19 @@ All notable changes to Eunomia are documented here.
   through `i64`, `isize`) saturates `abs(MIN)` to `MAX` in every build profile.
   It panicked in debug builds and returned the negative `MIN` in release (#333).
 
+- [major] `AbsoluteTolerance::ZERO` is renamed `ZERO_TOLERANCE`. The old name
+  collided with `NumericElement::ZERO`, so under `use eunomia::*` the
+  expressions `F32::ZERO`, `f64::ZERO`, `I8::ZERO` and the like failed with
+  E0034 (#334).
+
 ### Migration
 
 - Code that relied on `I8`/`I16`/`I32` `x / 0 == 0` uses
   `NumericElement::checked_div` and handles `None`.
+
+- Implementations of `AbsoluteTolerance` for a custom epsilon type rename
+  `const ZERO` to `const ZERO_TOLERANCE`; code that named
+  `<T as AbsoluteTolerance>::ZERO` names `ZERO_TOLERANCE`.
 
 - Use a real component, such as `Complex<f64>`, where `Complex<Complex<f64>>`
   was spelled; a pair of complex values is a `[Complex<f64>; 2]` or a domain
