@@ -13,7 +13,7 @@ Basis `31f90b4808c0`, representative manifest `eunomia 0.12.1`. Target 1.0.0. [B
 - [ ] [minor] **0.13.0.** Qualify special functions and layout derives as separate exits. Check representation in a Hephaestus consumer and scalar behavior in Aequitas with one resolved provider.
 - [ ] [major] **1.0.0-beta.1 → 1.0.0-rc.1 → 1.0.0.** Freeze the supported surface at beta. The number-format and layout guarantees survive a packaged downstream build, with rounding and exceptional values covered. Repeat the applicable exits on the exact RC before stable promotion. Run the [release scope](docs/adr/0012-release-scope-1-0.md) exits and attach reviewed, exact-revision evidence for this member’s [Atlas qualification criteria](https://github.com/ryancinsight/atlas/blob/17b0124a7548ad81e817284afc5cb115c1d1bc78/docs/parity/repositories.json).
 
-Target version: 0.12.1
+Target version: 0.13.0
 
 Sprint phase: Execution
 

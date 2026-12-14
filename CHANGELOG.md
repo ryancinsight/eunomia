@@ -4,30 +4,23 @@ All notable changes to Eunomia are documented here.
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-14
+
 ### Added
 
 - `I8`, `I16` and `I32` gain `DivAssign`, `Rem` and `RemAssign` with the same
   wrapping contract as `/` (`MIN % -1` is `0`; a zero divisor panics), aligning
   their operator set with the float wrappers (#283).
 
-- `RealElement`, a sealed marker for every element type that is not `Complex`:
-  the primitive floats and integers, `F16`, `Bf16`, `F32`, `F64`, `Bf8`, `Bf4`,
-  `F8`, `F4`, `I8`, `I16` and `I32`. `FloatElement` has it as a supertrait.
-
-- `AbsoluteTolerance` lets custom epsilon types supply the typed zero used by
-  the absolute-difference macros.
-
 ### Breaking
 
 - [major] `Complex<T>` is a `NumericElement` only for
-  `T: RealElement + Neg<Output = T>`. `Complex<Complex<T>>` is no longer a
+  `T: RealElement + Neg<Output = T>`, the bound 0.12.2 shipped and 0.12.3
+  withdrew from the patch line. `Complex<Complex<T>>` is no longer a
   `NumericElement`: its `min_scalar` and `max_scalar` returned the second
   argument for every pair, so a fold seeded from `MIN_VALUE` or `MAX_VALUE`
   dropped the element, and its `sqrt` was wrong. Every admitted component is
   unchanged. See [ADR 0013](docs/adr/0013-real-complex-components.md).
-
-- [major] Complex-by-complex multiplication and division, including assignment
-  and reference forms, now require `T: 'static` for `Complex<T>`.
 
 - [major] `I8`, `I16` and `I32` `/` panics on a zero divisor in every build
   profile, as `i8`, `i16` and `i32` do. It returned `0`, a fabricated quotient
@@ -61,9 +54,15 @@ All notable changes to Eunomia are documented here.
   `T: NumericElement + Neg<Output = T>` adds `T: RealElement`. Code bounded by
   `FloatElement` needs no change.
 
-- For complex multiplication or division with a custom component that carries
-  a nonstatic borrow, use an owned component or use its scalar operators
-  directly. All shipped component types satisfy the new bound.
+- `UnitScalar` conversions no longer round-trip by coincidence when the scaled
+  value is subnormal in the storage type. Before #285 both directions used the
+  same coefficient pre-rounded into the storage format, so `f32` `1.0` scaled
+  by `1e-40` and divided back returned `1.0` exactly. Each direction is now
+  rounded once against the exact coefficient: the stored subnormal keeps 17
+  significant bits, and dividing it back gives `0.99999...`, the
+  correct quotient of the stored value. Tests that pinned an exact round trip
+  through such a coefficient compare against the correctly rounded quotient
+  or a relative bound of the subnormal spacing instead.
 
 ### Fixed
 
@@ -102,6 +101,73 @@ All notable changes to Eunomia are documented here.
   takes the `f64` estimate and rounds it once. `nth_root(x, 3)` is `cbrt(x)`
   for every type (#282).
 
+- The bulk `Bf16::narrow_slice`/`widen_slice` paths (scalar and AVX2) and the
+  aarch64 NEON `F8`/`Bf8` unpack kernels now quiet NaNs as the 0.12.2 scalar
+  conversions do, so the
+  slice and SIMD paths are bit-identical to `from_f32`/`to_f32` for every
+  input: `Bf16::narrow_slice` of `f32` sNaN `0x7F800001` gives `0x7FC0`, not
+  `0x7F81` (#331, #332).
+
+## [0.12.3] - 2026-12-13
+
+### Fixed
+
+- [patch] Restore the 0.12.1 bound: `Complex<T>` is a `NumericElement` for
+  `T: NumericElement + Neg<Output = T>` again. 0.12.2 narrowed it to
+  `T: RealElement` in a patch release, so generic code bounded the 0.12.1 way,
+  such as `leto-ops` 0.52.0, stopped compiling. `Complex<Complex<T>>` is
+  accepted again, though its `min_scalar`, `max_scalar` and `sqrt` are not
+  order-correct; the narrower bound ships in 0.13.0
+  ([ADR 0013](docs/adr/0013-real-complex-components.md)). Only the `eunomia`
+  crate moves to 0.12.3; `eunomia-derive` stays at 0.12.2.
+
+### Known
+
+- 0.12.2's `T: 'static` requirement on complex-by-complex multiplication and
+  division stays. It selects the range-safe kernels, every shipped component
+  type satisfies it, and lifting it would remove those kernels.
+
+## [0.12.2] - 2026-12-09
+
+0.12.2 carried the two [major] entries below in a patch release. 0.12.3
+restores the first.
+
+### Added
+
+- `RealElement`, a sealed marker for every element type that is not `Complex`:
+  the primitive floats and integers, `F16`, `Bf16`, `F32`, `F64`, `Bf8`, `Bf4`,
+  `F8`, `F4`, `I8`, `I16` and `I32`. `FloatElement` has it as a supertrait.
+
+- `AbsoluteTolerance` lets custom epsilon types supply the typed zero used by
+  the absolute-difference macros.
+
+### Breaking
+
+- [major] `Complex<T>` is a `NumericElement` only for
+  `T: RealElement + Neg<Output = T>`. `Complex<Complex<T>>` is no longer a
+  `NumericElement`: its `min_scalar` and `max_scalar` returned the second
+  argument for every pair, so a fold seeded from `MIN_VALUE` or `MAX_VALUE`
+  dropped the element, and its `sqrt` was wrong. Every admitted component is
+  unchanged. See [ADR 0013](docs/adr/0013-real-complex-components.md).
+
+- [major] Complex-by-complex multiplication and division, including assignment
+  and reference forms, now require `T: 'static` for `Complex<T>`.
+
+### Migration
+
+- Use a real component, such as `Complex<f64>`, where `Complex<Complex<f64>>`
+  was spelled; a pair of complex values is a `[Complex<f64>; 2]` or a domain
+  type.
+- Generic code that relies on `Complex<T>: NumericElement` under
+  `T: NumericElement + Neg<Output = T>` adds `T: RealElement`. Code bounded by
+  `FloatElement` needs no change.
+
+- For complex multiplication or division with a custom component that carries
+  a nonstatic borrow, use an owned component or use its scalar operators
+  directly. All shipped component types satisfy the new bound.
+
+### Fixed
+
 - Append packed four-bit values at the logical end when a copied view has
   extra backing bytes. Preserve bytes beyond the region being appended.
 - Float conversions now quiet signaling NaNs, matching the hardware
@@ -110,11 +176,6 @@ All notable changes to Eunomia are documented here.
   `0x7C01`) and widening sets the `f32` quiet bit (e.g. `F16` `0x7C01`
   widens to `0x7FC02000`). Applies to every reduced format through the
   generic conversion kernel, including `Bf16`.
-- The bulk `Bf16::narrow_slice`/`widen_slice` paths (scalar and AVX2) and the
-  aarch64 NEON `F8`/`Bf8` unpack kernels now quiet NaNs the same way, so the
-  slice and SIMD paths are bit-identical to `from_f32`/`to_f32` for every
-  input: `Bf16::narrow_slice` of `f32` sNaN `0x7F800001` gives `0x7FC0`, not
-  `0x7F81` (#331, #332).
 
 ### Performance
 
