@@ -1,6 +1,6 @@
 [package]
 name = "eunomia"
-version.workspace = true
+version = "0.13.1"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -57,6 +57,10 @@ harness = false
 
 [[bench]]
 name = "complex_quotient"
+harness = false
+
+[[bench]]
+name = "complex_product"
 harness = false
 
 [lints]

@@ -1,0 +1,69 @@
+//! Public complex product throughput for the native components (#349).
+//!
+//! The ordinary, mixed-scale and real-axis inputs take the first certified
+//! error-free path, the cancellation input the second, and the tie input
+//! falls back to the exact wide-accumulator kernel.
+
+use criterion::{black_box, criterion_group, criterion_main, Criterion};
+use eunomia::{Complex, F64};
+use std::time::Duration;
+
+fn product_benchmarks(c: &mut Criterion) {
+    let mut group = c.benchmark_group("complex_product");
+    group.sample_size(20);
+    group.warm_up_time(Duration::from_millis(200));
+    group.measurement_time(Duration::from_secs(1));
+
+    let ordinary64 = (Complex::new(3.25_f64, -0.75), Complex::new(1.5, 2.25));
+    let ordinary32 = (Complex::new(3.25_f32, -0.75), Complex::new(1.5, 2.25));
+    let wrapped64 = (
+        Complex::new(F64(3.25), F64(-0.75)),
+        Complex::new(F64(1.5), F64(2.25)),
+    );
+    // Products eleven decades apart: before #349 their exact sum took the
+    // format-wide accumulator, the case Leto's Hermitian QR hit.
+    let mixed64 = (Complex::new(3.25_f64, -0.75e-11), Complex::new(1.5, 2.25));
+    let real_axis64 = (Complex::new(0.1_f64, 0.0), Complex::new(0.7, -0.3));
+    // `(1 + ε)(1 - ε) - 1·1 = -ε²`: the products cancel to their residuals,
+    // which the second certificate places.
+    let cancel64 = (
+        Complex::new(1.0 + f64::EPSILON, 1.0),
+        Complex::new(1.0 - f64::EPSILON, 1.0),
+    );
+    // `1 + 2^-53` in the imaginary part is an exact tie: the exact kernel.
+    let tie64 = (
+        Complex::new(1.0_f64, f64::EPSILON / 2.0),
+        Complex::new(1.0, 1.0),
+    );
+
+    macro_rules! measure {
+        ($name:literal, $pair:ident) => {
+            group.bench_function($name, |b| {
+                b.iter(|| black_box(black_box($pair.0) * black_box($pair.1)));
+            });
+        };
+    }
+    measure!("f64_ordinary", ordinary64);
+    measure!("f32_ordinary", ordinary32);
+    measure!("F64_ordinary", wrapped64);
+    measure!("f64_mixed_scale", mixed64);
+    measure!("f64_real_axis", real_axis64);
+    measure!("f64_cancellation", cancel64);
+    measure!("f64_tie", tie64);
+
+    // A dependent chain of products, as in a Givens or Householder update.
+    let rotation = Complex::new(0.6_f64, 0.8);
+    group.bench_function("f64_chain_64", |b| {
+        b.iter(|| {
+            let mut z = black_box(Complex::new(1.0_f64, 0.5));
+            for _ in 0..64 {
+                z *= black_box(rotation);
+            }
+            z
+        });
+    });
+    group.finish();
+}
+
+criterion_group!(benches, product_benchmarks);
+criterion_main!(benches);

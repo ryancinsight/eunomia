@@ -1,5 +1,6 @@
 //! `RealElement` impls for every shipped element type except `Complex`.
 
+use super::native_fused::certified_fmadd;
 use crate::convert::{Finite, Ieee};
 use crate::ops::{fused_limbs, fused_sum};
 use crate::traits::{private::ComplexComponent, NumericElement, RealElement};
@@ -42,34 +43,77 @@ macro_rules! impl_float_component {
                 right: [Self; 2],
                 addend: Self,
             ) -> Self {
-                $decode(fused_sum::<
-                    $policy,
-                    $exponent,
-                    $fraction,
-                    { fused_limbs($exponent, $fraction) },
-                    SUBTRACT,
-                    _,
-                >(
-                    left.map($encode), right.map($encode), $encode(addend)
+                impl_float_component!(@exact $ty, $policy, $exponent, $fraction, $encode, $decode)(
+                    left, right, addend,
+                )
+            }
+        }
+    };
+    // The native formats try the certified error-free path first and take the
+    // exact accumulator only when it cannot certify the rounding (#349).
+    (@native $ty:ty, $exponent:literal, $fraction:literal) => {
+        impl RealElement for $ty {}
+
+        impl ComplexComponent for $ty {
+            #[inline]
+            fn component_fmadd<const SUBTRACT: bool>(
+                left: [Self; 2],
+                right: [Self; 2],
+                addend: Self,
+            ) -> Self {
+                /// The exact kernel, kept out of line so the certified path
+                /// stays small at every call site.
+                #[cold]
+                #[inline(never)]
+                fn exact<const SUBTRACT: bool>(left: [$ty; 2], right: [$ty; 2], addend: $ty) -> $ty {
+                    impl_float_component!(
+                        @exact $ty, Ieee, $exponent, $fraction, <$ty>::to_bits, <$ty>::from_bits
+                    )(left, right, addend)
+                }
+                certified_fmadd::<Self, SUBTRACT>(left, right, addend)
+                    .unwrap_or_else(|| exact::<SUBTRACT>(left, right, addend))
+            }
+        }
+    };
+    (@exact $ty:ty, $policy:ty, $exponent:literal, $fraction:literal, $encode:expr, $decode:expr) => {
+        |left: [$ty; 2], right: [$ty; 2], addend: $ty| -> $ty {
+            $decode(fused_sum::<
+                $policy,
+                $exponent,
+                $fraction,
+                { fused_limbs($exponent, $fraction) },
+                SUBTRACT,
+                _,
+            >(
+                left.map($encode), right.map($encode), $encode(addend)
+            ))
+        }
+    };
+    // A storage wrapper shares its native format's body bit for bit.
+    (@wrapper $ty:ident, $native:ty) => {
+        impl RealElement for $ty {}
+
+        impl ComplexComponent for $ty {
+            #[inline]
+            fn component_fmadd<const SUBTRACT: bool>(
+                left: [Self; 2],
+                right: [Self; 2],
+                addend: Self,
+            ) -> Self {
+                $ty(<$native>::component_fmadd::<SUBTRACT>(
+                    left.map(|value| value.0),
+                    right.map(|value| value.0),
+                    addend.0,
                 ))
             }
         }
     };
 }
 
-impl_float_component!(f32, Ieee, 8, 23, f32::to_bits, f32::from_bits);
-impl_float_component!(f64, Ieee, 11, 52, f64::to_bits, f64::from_bits);
-impl_float_component!(
-    F32,
-    Ieee,
-    8,
-    23,
-    |value: F32| value.0.to_bits(),
-    |bits| F32(f32::from_bits(bits))
-);
-impl_float_component!(F64, Ieee, 11, 52, |value: F64| value.0.to_bits(), |bits| {
-    F64(f64::from_bits(bits))
-});
+impl_float_component!(@native f32, 8, 23);
+impl_float_component!(@native f64, 11, 52);
+impl_float_component!(@wrapper F32, f32);
+impl_float_component!(@wrapper F64, f64);
 impl_float_component!(F16, Ieee, 5, 10, |value: F16| value.0, F16);
 impl_float_component!(Bf16, Ieee, 8, 7, |value: Bf16| value.0, Bf16);
 impl_float_component!(Bf8, Ieee, 5, 2, |value: Bf8| value.0, Bf8);

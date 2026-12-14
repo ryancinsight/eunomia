@@ -4,6 +4,27 @@ All notable changes to Eunomia are documented here.
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-14
+
+### Fixed
+
+- [patch] `Complex<f32>`, `Complex<f64>`, `Complex<F32>` and `Complex<F64>`
+  products, `mul_add` and `norm_sqr` no longer pay for the exact
+  wide-accumulator kernel on every call (#349). Since 0.12.2 each component
+  summed its two products in a format-wide integer accumulator, up to 66 limbs
+  for binary64 when the products lie far apart in magnitude, and Leto's
+  Hermitian QR fixture ran 19 times slower than on 0.12.1. Each component now
+  forms its products exactly with Dekker's product, combines them with
+  error-free sums, and returns the native result when a proven bound places
+  the exact value strictly inside that result's rounding interval. Ties,
+  near-ties, subnormal and near-overflow magnitudes and non-finite operands
+  still take the exact kernel. Results are unchanged bit for bit, signed zeros
+  included, and an ignored release sweep checks them against the exact kernel
+  on 134 million generated cases. In the new `complex_product` benchmark a
+  `Complex<f64>` product drops from 50 to 27 ns, and from 750 to 27 ns when
+  its products are eleven decades apart.
+  Only the `eunomia` crate moves to 0.13.1; `eunomia-derive` stays at 0.13.0.
+
 ## [0.13.0] - 2026-12-14
 
 ### Added
