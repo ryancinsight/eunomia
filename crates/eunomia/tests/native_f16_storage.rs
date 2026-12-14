@@ -128,7 +128,11 @@ fn f16_bulk_slice_conversion_matches_ieee_reference_and_scalar() {
     for (bits, &out) in widened.iter().enumerate() {
         let reference = f32::from_bits(reference_widen::<5, 10>(bits as u32));
         if reference.is_nan() {
-            assert!(out.is_nan(), "widen_slice[{bits:#06x}]");
+            assert_eq!(
+                out.to_bits(),
+                F16(bits as u16).to_f32().to_bits(),
+                "widen_slice[{bits:#06x}] vs scalar"
+            );
         } else {
             assert_eq!(
                 out.to_bits(),
@@ -156,8 +160,7 @@ fn f16_bulk_slice_conversion_matches_ieee_reference_and_scalar() {
     F16::narrow_slice(&sweep, &mut narrowed);
     for (&x, out) in sweep.iter().zip(&narrowed) {
         if x.is_nan() {
-            assert_eq!(out.0 & 0x7C00, 0x7C00);
-            assert_ne!(out.0 & 0x03FF, 0);
+            assert_eq!(out.0, F16::from_f32(x).0, "narrow_slice vs scalar ({x:?})");
         } else {
             assert_eq!(
                 out.0,
@@ -178,7 +181,11 @@ fn bf16_bulk_slice_conversion_matches_ieee_reference_and_kernel() {
     for (bits, &out) in widened.iter().enumerate() {
         let reference = f32::from_bits(reference_widen::<8, 7>(bits as u32));
         if reference.is_nan() {
-            assert!(out.is_nan(), "widen_slice[{bits:#06x}]");
+            assert_eq!(
+                out.to_bits(),
+                Bf16(bits as u16).to_f32().to_bits(),
+                "widen_slice[{bits:#06x}] vs kernel"
+            );
         } else {
             assert_eq!(
                 out.to_bits(),
@@ -206,8 +213,7 @@ fn bf16_bulk_slice_conversion_matches_ieee_reference_and_kernel() {
     Bf16::narrow_slice(&sweep, &mut narrowed);
     for (&x, out) in sweep.iter().zip(&narrowed) {
         if x.is_nan() {
-            assert_eq!(out.0 & 0x7F80, 0x7F80);
-            assert_ne!(out.0 & 0x007F, 0);
+            assert_eq!(out.0, Bf16::from_f32(x).0, "narrow_slice vs kernel ({x:?})");
         } else {
             assert_eq!(
                 out.0,
@@ -282,5 +288,77 @@ fn bf16_bulk_narrow_matches_scalar_path_on_adversarial_patterns() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn bulk_slices_quiet_signaling_nans_like_the_scalar_kernel() {
+    // Signaling and quiet NaNs whose payload sits only in the bits narrowing
+    // drops, only in the bits it keeps, or in both. Eleven lanes so the AVX2
+    // body (eight lanes) and the scalar remainder both run.
+    let nans: [u32; 11] = [
+        0x7F80_0001, // sNaN, payload only in dropped bits
+        0xFF80_0001,
+        0x7F81_0000, // sNaN, payload only in retained bits
+        0xFF81_0000,
+        0x7F80_2000, // sNaN, payload at the F16 boundary
+        0x7FBF_FFFF, // largest sNaN payload
+        0x7FC0_0000, // canonical qNaN
+        0xFFC0_0001,
+        0x7FFF_FFFF,
+        0x7F80_FFFF,
+        0x7FA0_0000,
+    ];
+    let src: Vec<f32> = nans.iter().map(|&b| f32::from_bits(b)).collect();
+
+    let mut bf = vec![Bf16::default(); src.len()];
+    Bf16::narrow_slice(&src, &mut bf);
+    let mut half = vec![F16::default(); src.len()];
+    F16::narrow_slice(&src, &mut half);
+    for ((&x, b), h) in src.iter().zip(&bf).zip(&half) {
+        assert_eq!(
+            b.0,
+            Bf16::from_f32(x).0,
+            "Bf16 narrow {:#010x}",
+            x.to_bits()
+        );
+        assert_eq!(h.0, F16::from_f32(x).0, "F16 narrow {:#010x}", x.to_bits());
+    }
+
+    // Every Bf16 and F16 NaN encoding, signaling ones included, widens
+    // bit-identically through the slice and the scalar paths.
+    let bf_nans: Vec<Bf16> = (0u16..=u16::MAX)
+        .filter(|b| b & 0x7F80 == 0x7F80 && b & 0x007F != 0)
+        .map(Bf16)
+        .collect();
+    let mut wide = vec![0.0f32; bf_nans.len()];
+    Bf16::widen_slice(&bf_nans, &mut wide);
+    for (v, out) in bf_nans.iter().zip(&wide) {
+        assert_eq!(
+            out.to_bits(),
+            v.to_f32().to_bits(),
+            "Bf16 widen {:#06x}",
+            v.0
+        );
+        assert_eq!(
+            out.to_bits() & 0x0040_0000,
+            0x0040_0000,
+            "quiet bit {:#06x}",
+            v.0
+        );
+    }
+    let half_nans: Vec<F16> = (0u16..=u16::MAX)
+        .filter(|b| b & 0x7C00 == 0x7C00 && b & 0x03FF != 0)
+        .map(F16)
+        .collect();
+    let mut wide = vec![0.0f32; half_nans.len()];
+    F16::widen_slice(&half_nans, &mut wide);
+    for (v, out) in half_nans.iter().zip(&wide) {
+        assert_eq!(
+            out.to_bits(),
+            v.to_f32().to_bits(),
+            "F16 widen {:#06x}",
+            v.0
+        );
     }
 }

@@ -157,6 +157,34 @@ jobs:
           RUSTDOCFLAGS: -D warnings
         run: cargo doc --locked --workspace --no-deps --features rkyv,serde
 
+  # The NEON unpack kernels compile only on aarch64, so the x86 jobs never
+  # execute them: #332 shipped a NaN-quieting divergence nobody could see.
+  # This job runs the crate's tests natively on an Arm runner.
+  aarch64:
+    name: aarch64 NEON tests
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - name: Check out the tested revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.8.1
+        with:
+          workspaces: .
+          shared-key: eunomia-aarch64
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Run the tests on aarch64
+        run: cargo test --locked -p eunomia --features rkyv,serde
+
   numpy:
     name: NumPy feature contract
     runs-on: ubuntu-latest

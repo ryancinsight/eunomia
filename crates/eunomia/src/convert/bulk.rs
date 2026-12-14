@@ -66,9 +66,11 @@ pub(crate) fn narrow_f16(src: &[f32], dst: &mut [u16]) {
 }
 
 /// Widen a slice of `bfloat16` bit patterns into `f32`. `bfloat16` is the high
-/// 16 bits of the `f32`, so widening is a left shift — exact for every value
-/// (normals, subnormals, infinity, NaN) and the loop autovectorizes to a plain
-/// unpack/shift, no F16C needed.
+/// 16 bits of the `f32`, so widening is a left shift — exact for every
+/// non-NaN value (normals, subnormals, infinity) — and a NaN additionally gets
+/// the `f32` quiet bit, bit-identical to the scalar `to_f32` (the hardware
+/// conversion rule). The loop autovectorizes to an unpack/shift/compare/or, no
+/// F16C needed.
 /// The dispatch is `#[inline]` on purpose: it is a feature probe and a call,
 /// and a consumer that already runs inside a matching `#[target_feature]`
 /// scope can then inline the accelerated body itself, keeping the converted
@@ -78,7 +80,10 @@ pub(crate) fn narrow_f16(src: &[f32], dst: &mut [u16]) {
 pub(crate) fn widen_bf16(src: &[u16], dst: &mut [f32]) {
     let n = src.len().min(dst.len());
     for i in 0..n {
-        dst[i] = f32::from_bits(u32::from(src[i]) << 16);
+        let wide = u32::from(src[i]) << 16;
+        // Branchless quieting: a NaN is a magnitude above infinity's.
+        let is_nan = wide & 0x7FFF_FFFF > 0x7F80_0000;
+        dst[i] = f32::from_bits(wide | (u32::from(is_nan) << 22));
     }
 }
 
@@ -118,14 +123,10 @@ fn round_f32_to_bf16(bits: u32) -> u16 {
     // truncate. `wrapping_add` avoids a debug overflow panic on the (discarded)
     // NaN path; no wrap occurs for finite/infinite inputs.
     let rounded = bits.wrapping_add(0x7FFF).wrapping_add((bits >> 16) & 1) >> 16;
-    // A NaN must keep a nonzero mantissa (else it collapses to infinity), forcing
-    // the low mantissa bit when the retained payload is empty — the kernel's rule.
-    let high = bits >> 16;
-    #[expect(
-        clippy::verbose_bit_mask,
-        reason = "the mask names the retained NaN payload bits; trailing_zeros() obscures it"
-    )]
-    let nan = high | u32::from(high & 0x7F == 0);
+    // A NaN keeps its retained payload and is quieted (the bfloat16 quiet bit,
+    // `0x40`, is set) — the kernel's rule, which also guarantees a nonzero
+    // mantissa so the NaN never collapses to infinity.
+    let nan = (bits >> 16) | 0x40;
     let is_nan = (bits & 0x7F80_0000 == 0x7F80_0000) && (bits & 0x007F_FFFF != 0);
     (if is_nan { nan } else { rounded }) as u16
 }
@@ -210,9 +211,9 @@ unsafe fn narrow_f16_x86(src: &[f32], dst: &mut [u16]) {
 /// The running CPU must support AVX2. Handles eight lanes per iteration with a
 /// scalar remainder; reads/writes stay within the shorter of the two slices.
 /// Bit-identical to [`round_f32_to_bf16`] per lane: the same `0x7FFF`-plus-LSB
-/// round-to-nearest-even add and truncation, and the same NaN rule (force the
-/// low mantissa bit when the retained payload is empty), replicated
-/// branchlessly with compare masks.
+/// round-to-nearest-even add and truncation, and the same NaN rule (keep the
+/// retained payload and set the bfloat16 quiet bit), replicated branchlessly
+/// with compare masks.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
 unsafe fn narrow_bf16_x86(src: &[f32], dst: &mut [u16]) {
@@ -228,7 +229,7 @@ unsafe fn narrow_bf16_x86(src: &[f32], dst: &mut [u16]) {
     let ones = _mm256_cmpeq_epi32(zero, zero);
     let round_bias = _mm256_set1_epi32(0x7FFF);
     let one = _mm256_set1_epi32(1);
-    let payload_mask = _mm256_set1_epi32(0x7F);
+    let quiet_bit = _mm256_set1_epi32(0x40);
     let exp_mask = _mm256_set1_epi32(0x7F80_0000);
     let mant_mask = _mm256_set1_epi32(0x007F_FFFF);
     let mut i = 0;
@@ -241,10 +242,9 @@ unsafe fn narrow_bf16_x86(src: &[f32], dst: &mut [u16]) {
             _mm256_add_epi32(_mm256_add_epi32(bits, round_bias), lsb),
             16,
         );
-        // NaN substitute: `high`, with the low mantissa bit forced when the
-        // retained payload (`high & 0x7F`) is empty.
-        let payload_empty = _mm256_cmpeq_epi32(_mm256_and_si256(high, payload_mask), zero);
-        let nan = _mm256_or_si256(high, _mm256_srli_epi32(payload_empty, 31));
+        // NaN substitute: `high` with the bfloat16 quiet bit set, as in
+        // `round_f32_to_bf16`.
+        let nan = _mm256_or_si256(high, quiet_bit);
         let exp_full = _mm256_cmpeq_epi32(_mm256_and_si256(bits, exp_mask), exp_mask);
         let mant_zero = _mm256_cmpeq_epi32(_mm256_and_si256(bits, mant_mask), zero);
         let is_nan = _mm256_and_si256(exp_full, _mm256_xor_si256(mant_zero, ones));

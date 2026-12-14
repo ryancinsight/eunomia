@@ -45,9 +45,16 @@ pub unsafe fn unpack_bf8_to_bf16(packed: &[Bf8], unpacked: &mut [Bf16]) {
             ),
         );
         let subnormal = vorrq_u16(sign, subnormal_magnitude);
+        // Top exponent: infinity for a zero mantissa, otherwise a NaN that
+        // keeps its payload and gets the bfloat16 quiet bit (`0x40`), matching
+        // the scalar kernel's quieting.
+        let quiet = vbslq_u16(vceqq_u16(mantissa, zero), zero, vdupq_n_u16(0x40));
         let special = vorrq_u16(
             sign,
-            vorrq_u16(vdupq_n_u16(0x7F80), vshlq_n_u16(mantissa, 5)),
+            vorrq_u16(
+                vdupq_n_u16(0x7F80),
+                vorrq_u16(vshlq_n_u16(mantissa, 5), quiet),
+            ),
         );
         let finite = vbslq_u16(vceqq_u16(exponent, zero), subnormal, normal);
         let result = vbslq_u16(vceqq_u16(exponent, mask_1f), special, finite);
@@ -343,7 +350,7 @@ pub unsafe fn unpack_f4_to_f32_packed(packed: &[u8], unpacked: &mut [F32]) {
 /// `(exp + 120) << 23`; subnormals evaluate `mant * 2^-9`, which is exact in
 /// `f32` (integral mantissa <= 7, power-of-two scale) and reproduces the
 /// scalar normalizer's pattern, signed zero included; the top exponent is NaN
-/// with the canonical quiet bit forced when the payload field is zero.
+/// with the payload kept and the `f32` quiet bit set, as the scalar kernel does.
 /// Constant splats are re-materialized per call so the helper stays a leaf;
 /// the compiler hoists them out of the kernel loop.
 #[inline(always)]
@@ -364,12 +371,9 @@ unsafe fn f8_decode_block(b: uint32x4_t) -> uint32x4_t {
     let sub_f = vmulq_n_f32(vcvtq_f32_u32(mant), f32::from_bits(0x3B00_0000));
     let sub = vorrq_u32(vreinterpretq_u32_f32(sub_f), sign);
 
-    let payload = vshlq_n_u32(mant, 20);
-    let payload = vbslq_u32(
-        vceqq_u32(payload, vdupq_n_u32(0)),
-        vdupq_n_u32(0x0040_0000),
-        payload,
-    );
+    // The scalar kernel quiets every NaN (the `f32` quiet bit, as hardware
+    // widening does), which also keeps a zero payload from reading as infinity.
+    let payload = vorrq_u32(vshlq_n_u32(mant, 20), vdupq_n_u32(0x0040_0000));
     let nan = vorrq_u32(sign, vorrq_u32(vdupq_n_u32(0x7F80_0000), payload));
 
     let finite = vbslq_u32(vceqq_u32(exp, vdupq_n_u32(0)), sub, normal);
