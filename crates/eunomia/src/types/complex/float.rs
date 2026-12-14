@@ -40,6 +40,25 @@ impl<T: FloatElement + Neg<Output = T>> Complex<T> {
         }
     }
 
+    /// The complex product with each component rounded once from its exact
+    /// value: `re = ⟦ac − bd⟧` and `im = ⟦ad + bc⟧`.
+    ///
+    /// The `*` operator evaluates the ordinary formula, rounding each of the
+    /// four real products and then their sum or difference, like
+    /// `num_complex`, `rustfft`, FFTW and `NumPy`. When the two products of a
+    /// component nearly cancel, that formula can lose every significant digit
+    /// of the result; this method cannot. Signed zeros follow the exact sum
+    /// (`(-0) - (-0) = +0`, `(-0) + (-0) = -0`), and a component overflows
+    /// only when its exact value is outside the format's range.
+    ///
+    /// It costs several times an ordinary product, more on targets without a
+    /// hardware fused multiply-add, so reach for it where cancellation
+    /// matters: residuals, determinants, and reference results.
+    #[inline]
+    pub fn mul_correctly_rounded(self, other: Self) -> Self {
+        super::component_ops::exact_product(self, other)
+    }
+
     /// Squared magnitude `re² + im²`, rounded once to the component format.
     #[inline]
     pub fn norm_sqr(self) -> T {

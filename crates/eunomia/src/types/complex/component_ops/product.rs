@@ -1,20 +1,23 @@
-//! Complex products: exact fused products for floating components and
-//! widened checked products for primitive integers.
+//! Complex products: the ordinary formula for floating components, widened
+//! checked products for primitive integers, and the correctly rounded kernel
+//! behind [`Complex::mul_correctly_rounded`].
 
 use core::{
     any::Any,
     ops::{Add, Mul, Neg, Sub},
 };
 
-use crate::{
-    impls::complex_integer, Bf16, Bf4, Bf8, FloatElement, NumericElement, F16, F32, F4, F64, F8,
-};
+use crate::{impls::complex_integer, FloatElement, NumericElement, F32, F64};
 
 use super::super::{ops::scalar_product, Complex};
 use super::dispatch::first_component;
 
+/// Each component of `a · b` rounded once from its exact value.
 #[inline]
-fn exact_product<T: FloatElement + Neg<Output = T>>(a: Complex<T>, b: Complex<T>) -> Complex<T> {
+pub(in crate::types::complex) fn exact_product<T: FloatElement + Neg<Output = T>>(
+    a: Complex<T>,
+    b: Complex<T>,
+) -> Complex<T> {
     // Adding negative zero preserves the sign of an exact sum of two
     // negative-zero products without changing any nonzero result.
     let negative_zero = T::from_f32(-0.0);
@@ -40,20 +43,17 @@ pub(in crate::types::complex) fn product<T: Any + Clone>(
     left: &Complex<T>,
     right: &Complex<T>,
 ) -> Option<Complex<T>> {
-    // `f64` first: the most common component pays a single type check.
+    // Floating components take the ordinary formula, as `num_complex`,
+    // rustfft, FFTW and NumPy do; their arms come first so an `f64` product
+    // pays a single type check before it. The integer arms widen so that an
+    // intermediate product cannot overflow when the result fits.
     first_component!(
         left,
         right,
-        exact_product::<f64>,
-        exact_product::<f32>,
-        exact_product::<F64>,
-        exact_product::<F32>,
-        exact_product::<F16>,
-        exact_product::<Bf16>,
-        exact_product::<Bf8>,
-        exact_product::<F8>,
-        exact_product::<Bf4>,
-        exact_product::<F4>,
+        scalar_product::<f64>,
+        scalar_product::<f32>,
+        scalar_product::<F64>,
+        scalar_product::<F32>,
         signed_product::<i8>,
         signed_product::<i16>,
         signed_product::<i32>,

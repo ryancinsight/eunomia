@@ -103,11 +103,14 @@ fn complex_trig_keeps_zero_and_tiny_components_when_other_components_overflow() 
     clippy::op_ref,
     reason = "exercise the public reference operator implementations"
 )]
-fn complex_products_keep_representable_components() {
+fn complex_operator_evaluates_the_ordinary_formula() {
+    // `*` rounds each real product, as `num_complex` and the FFT libraries
+    // do: half the smallest subnormal rounds to zero in both components, and
+    // the overflowing real products leave `inf - inf`.
     let s = f64::from_bits(1);
     let a = Complex::new(s, s);
     let b = Complex::new(0.5, 0.5);
-    let expected = Complex::new(0.0, s);
+    let expected = Complex::new(0.0, 0.0);
     assert_eq!(a * b, expected);
     assert_eq!(&a * &b, expected);
     assert_eq!(a * &b, expected);
@@ -117,17 +120,33 @@ fn complex_products_keep_representable_components() {
     assert_eq!(assigned, expected);
 
     let x = 2.0_f64.powi(600);
+    let huge = Complex::new(x, x) * Complex::new(x, x);
+    assert!(huge.re.is_nan());
+    assert_eq!(huge.im, f64::INFINITY);
+}
+
+#[test]
+fn correctly_rounded_products_keep_representable_components() {
+    let s = f64::from_bits(1);
+    let a = Complex::new(s, s);
+    let b = Complex::new(0.5, 0.5);
+    assert_eq!(a.mul_correctly_rounded(b), Complex::new(0.0, s));
+
+    let x = 2.0_f64.powi(600);
     let huge = Complex::new(x, x);
-    assert_eq!(huge * huge, Complex::new(0.0, f64::INFINITY));
+    assert_eq!(
+        huge.mul_correctly_rounded(huge),
+        Complex::new(0.0, f64::INFINITY)
+    );
 
     let s = f32::from_bits(1);
     assert_eq!(
-        Complex::new(s, s) * Complex::new(0.5, 0.5),
+        Complex::new(s, s).mul_correctly_rounded(Complex::new(0.5, 0.5)),
         Complex::new(0.0, s)
     );
     assert_eq!(
         Complex::new(F16::from_bits(1), F16::from_bits(1))
-            * Complex::new(F16::from_f32(0.5), F16::from_f32(0.5)),
+            .mul_correctly_rounded(Complex::new(F16::from_f32(0.5), F16::from_f32(0.5))),
         Complex::new(F16::ZERO, F16::from_bits(1))
     );
 
@@ -140,8 +159,10 @@ fn complex_products_keep_representable_components() {
     assert_eq!(nonfinite.im, f64::INFINITY);
 
     let d = 2.0_f64.powi(-27);
-    let rounded_products_cancel = Complex::new(1.0 + d, 1.0) * Complex::new(1.0 - d, 1.0);
-    assert_eq!(rounded_products_cancel.re, -2.0_f64.powi(-54));
+    let (left, right) = (Complex::new(1.0 + d, 1.0), Complex::new(1.0 - d, 1.0));
+    assert_eq!(left.mul_correctly_rounded(right).re, -2.0_f64.powi(-54));
+    // The ordinary formula rounds `1 - 2⁻⁵⁴` to 1 and loses the whole result.
+    assert_eq!((left * right).re, 0.0);
 
     let zero_products = Complex::new(-0.0_f64, 0.0) * Complex::new(1.0, 1.0);
     assert_eq!(zero_products.re.to_bits(), (-0.0_f64).to_bits());
