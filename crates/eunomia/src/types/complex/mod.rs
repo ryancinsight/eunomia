@@ -32,8 +32,8 @@ mod reduce;
 /// overflow-checking policy if a final component is out of range.
 /// Primitive integer quotients truncate toward zero. They panic on zero divisors
 /// and out-of-range components, including negative unsigned results.
-/// The signed wrapping components yield zero on a zero divisor and wrap each
-/// out-of-range quotient component.
+/// The signed wrapping components (`I8`, `I16`, `I32`) wrap each out-of-range
+/// quotient component and panic on a zero divisor, as their scalar `/` does.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[repr(C)]

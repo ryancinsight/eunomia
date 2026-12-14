@@ -97,7 +97,22 @@ fn integer_quotient_uses_widened_components_for_ordinary_operators() {
     assert_eq!(large / large, Complex::new(1, 0));
     let wrapped_overflow = Complex::new(I8(i8::MIN), I8(0)) / Complex::new(I8(-1), I8(0));
     assert_eq!(wrapped_overflow, Complex::new(I8(i8::MIN), I8(0)));
-    assert_eq!(Complex::new(I8(8), I8(3)) / Complex::ZERO, Complex::ZERO);
+}
+
+#[test]
+#[should_panic(expected = "complex integer division by zero or quotient out of range")]
+fn wrapping_integer_complex_division_rejects_zero() {
+    // #283: the wrapping components panic on a zero divisor like their scalar
+    // `/`, instead of fabricating a zero quotient.
+    let _ = Complex::new(I8(8), I8(3)) / Complex::ZERO;
+}
+
+#[test]
+fn wrapping_integer_complex_checked_division_by_zero_is_none() {
+    assert_eq!(
+        Complex::new(I32(5), I32(1)).checked_div(Complex::ZERO),
+        None
+    );
 }
 
 #[test]

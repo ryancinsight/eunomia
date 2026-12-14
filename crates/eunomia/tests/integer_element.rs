@@ -4,7 +4,7 @@
 //! `u64`) implementations, cross-checking every trait operation against `std`
 //! semantics rather than asserting mere existence.
 
-use eunomia::{NumericElement, TryFromCount};
+use eunomia::{NumericElement, TryFromCount, I16, I32, I8};
 
 /// Assert the full integer `NumericElement` contract for one type.
 ///
@@ -406,4 +406,66 @@ mod wrapper_integer_overflow {
     wrapper_wrapping_checked_div_contract!(i8_wrapper_wrapping_checked_div, I8, i8);
     wrapper_wrapping_checked_div_contract!(i16_wrapper_wrapping_checked_div, I16, i16);
     wrapper_wrapping_checked_div_contract!(i32_wrapper_wrapping_checked_div, I32, i32);
+}
+
+// #283: the wrapper `/` and `%` are modular like `+`, `-` and `*`, and a zero
+// divisor panics in every profile, exactly as for the primitives.
+macro_rules! wrapper_div_rem_contract {
+    ($name:ident, $t:ident, $p:ty) => {
+        #[test]
+        fn $name() {
+            use std::panic::catch_unwind;
+            let min = $t(<$p>::MIN);
+            assert_eq!(min / $t(-1), min, "MIN / -1 wraps");
+            assert_eq!(min % $t(-1), $t(0), "MIN % -1 is 0");
+            for a in [<$p>::MIN, -7, -1, 0, 1, 7, <$p>::MAX] {
+                for b in [<$p>::MIN, -3, -1, 1, 3, <$p>::MAX] {
+                    assert_eq!(($t(a) / $t(b)).0, a.wrapping_div(b), "{a} / {b}");
+                    assert_eq!(($t(a) % $t(b)).0, a.wrapping_rem(b), "{a} % {b}");
+                    let mut q = $t(a);
+                    q /= $t(b);
+                    assert_eq!(q, $t(a) / $t(b));
+                    let mut r = $t(a);
+                    r %= $t(b);
+                    assert_eq!(r, $t(a) % $t(b));
+                }
+            }
+            let zero = std::hint::black_box($t(0));
+            assert!(catch_unwind(|| $t(5) / zero).is_err(), "x / 0 panics");
+            assert!(catch_unwind(|| $t(5) % zero).is_err(), "x % 0 panics");
+            assert!(catch_unwind(|| {
+                let mut x = $t(5);
+                x /= zero;
+                x
+            })
+            .is_err());
+            // The total form stays available.
+            assert_eq!(NumericElement::checked_div($t(5), $t(0)), None);
+        }
+    };
+}
+wrapper_div_rem_contract!(i8_wrapper_div_rem_contract, I8, i8);
+wrapper_div_rem_contract!(i16_wrapper_div_rem_contract, I16, i16);
+wrapper_div_rem_contract!(i32_wrapper_div_rem_contract, I32, i32);
+
+// #333: `abs(MIN)` saturates to `MAX` for wrappers and primitives alike, in
+// every profile, matching the integer complex `abs`.
+#[test]
+fn signed_abs_saturates_at_min() {
+    assert_eq!(NumericElement::abs(I8(i8::MIN)), I8(i8::MAX));
+    assert_eq!(NumericElement::abs(I16(i16::MIN)), I16(i16::MAX));
+    assert_eq!(NumericElement::abs(I32(i32::MIN)), I32(i32::MAX));
+    assert_eq!(NumericElement::abs(i8::MIN), i8::MAX);
+    assert_eq!(NumericElement::abs(i16::MIN), i16::MAX);
+    assert_eq!(NumericElement::abs(i32::MIN), i32::MAX);
+    assert_eq!(NumericElement::abs(i64::MIN), i64::MAX);
+    assert_eq!(NumericElement::abs(isize::MIN), isize::MAX);
+    assert_eq!(
+        NumericElement::abs(eunomia::Complex::new(I8(i8::MIN), I8(0))).re,
+        NumericElement::abs(I8(i8::MIN))
+    );
+    for x in -5i32..=5 {
+        assert_eq!(NumericElement::abs(I32(x)).0, x.abs());
+        assert_eq!(NumericElement::abs(x), x.abs());
+    }
 }

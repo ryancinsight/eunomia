@@ -55,8 +55,13 @@ pub trait NumericElement:
     /// avoid subtraction, which is not universally available across SIMD backends.
     const SIGN_MASK: Self;
 
-    /// Absolute value. For a signed integer complex value, the real component
-    /// is the floor of its magnitude, saturated to the component range.
+    /// Absolute value.
+    ///
+    /// For a signed integer, `abs(MIN)` saturates to `MAX`, because `|MIN|` is
+    /// not representable; the result is never negative and never panics, in
+    /// every build profile. For a signed integer complex value, the real
+    /// component is the floor of its magnitude, saturated to the component
+    /// range.
     fn abs(self) -> Self;
     /// Scalar fused multiply-add: `(self * b) + c`.
     ///

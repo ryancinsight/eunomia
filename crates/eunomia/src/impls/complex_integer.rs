@@ -195,9 +195,12 @@ pub(crate) fn wrapping_div<T: NumericElement>(
     b: Complex<T>,
     wrap: impl Fn(i128) -> T,
 ) -> Complex<T> {
+    // A zero divisor panics like the scalar wrapper `/` (#283): a fabricated
+    // zero quotient would be indistinguishable from a real one. Every
+    // wrapping component widens to `i128`, so `None` is a zero denominator.
     match widened(a, b).and_then(quotient) {
         Some([re, im]) => Complex::new(wrap(re), wrap(im)),
-        None => Complex::ZERO,
+        None => panic!("complex integer division by zero or quotient out of range"),
     }
 }
 
