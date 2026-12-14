@@ -39,6 +39,7 @@
 //! the correction.
 
 use super::power::square_and_multiply;
+use crate::impls::native_fused::dekker_product;
 
 /// Real `n`th root of `x` in binary64, with the contract of
 /// [`FloatElement::nth_root`](super::FloatElement::nth_root).
@@ -135,7 +136,8 @@ impl DoubleWord {
     /// The product within `8u²` relative, renormalized by an exact halving.
     #[inline(always)]
     fn multiply(self, other: Self) -> Self {
-        let (product, error) = two_product(self.hi, other.hi);
+        // Dekker's product of the high words: exact, as both lie in `[1, 2]`.
+        let (product, error) = dekker_product(self.hi, other.hi);
         let error = error + (self.hi * other.lo + self.lo * other.hi);
         // Fast two-sum: `|error| ≤ 3u·|product|`.
         let hi = product + error;
@@ -151,23 +153,4 @@ impl DoubleWord {
             Self { hi, lo, exponent }
         }
     }
-}
-
-/// Dekker's product: `a·b = product + error` exactly, for `a` and `b` far inside the range.
-#[inline(always)]
-fn two_product(a: f64, b: f64) -> (f64, f64) {
-    let product = a * b;
-    let (a_hi, a_lo) = split(a);
-    let (b_hi, b_lo) = split(b);
-    let error = (((a_hi * b_hi - product) + a_hi * b_lo) + a_lo * b_hi) + a_lo * b_lo;
-    (product, error)
-}
-
-/// Veltkamp's split of `a` into two halves of at most 26 significant bits each.
-#[inline(always)]
-fn split(a: f64) -> (f64, f64) {
-    const SPLITTER: f64 = 134_217_729.0; // 2^27 + 1
-    let scaled = SPLITTER * a;
-    let hi = scaled - (scaled - a);
-    (hi, a - hi)
 }
