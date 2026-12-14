@@ -1,5 +1,11 @@
 //! Round-to-odd narrowing of `f64` to `f32`: the intermediate that lets a
 //! reduced format round a 53-bit significand once instead of twice.
+//!
+//! [`odd_product`] and [`odd_quotient`] supply the step before it: an exact
+//! `f64` product or quotient rounded to odd at 53 bits, so a storage format
+//! can narrow it with one rounding.
+
+use crate::traits::NumericElement;
 
 /// `f64` fraction field width.
 const F64_FRAC_BITS: i32 = 52;
@@ -109,6 +115,72 @@ pub(crate) fn odd_rounded(value: f64) -> f32 {
     } else {
         f32::from_bits(sign | odd)
     }
+}
+
+/// The exact product `a * b`, rounded to odd at the 53 bits of `f64`.
+///
+/// Narrowing the result with [`FloatElement::from_f64`](crate::FloatElement::from_f64)
+/// into a format of precision at most 51 bits rounds the exact product once:
+/// see [`odd_adjusted`].
+#[inline]
+pub(crate) fn odd_product(a: f64, b: f64) -> f64 {
+    let nearest = a * b;
+    // `a * b - nearest`, exact whenever the product is at least
+    // `2^(-1022 + 53)`; below that every format eunomia narrows to rounds the
+    // result to zero whatever its last bit is.
+    let error = a.scalar_fmadd(b, -nearest);
+    odd_adjusted(nearest, error)
+}
+
+/// The exact quotient `a / b`, rounded to odd at the 53 bits of `f64`.
+///
+/// The quotient is formed directly, never as `a * (1 / b)`, so a divisor
+/// whose reciprocal overflows is still applied exactly. Narrowing follows the
+/// same single-rounding argument as [`odd_product`].
+#[inline]
+pub(crate) fn odd_quotient(a: f64, b: f64) -> f64 {
+    let nearest = a / b;
+    // The remainder `a - nearest * b` is exact for every `a` of at least
+    // `2^(-1022 + 53)` (every nonzero value of a format no wider than `f32`),
+    // and `a / b - nearest = remainder / b`, so the error's sign is the
+    // remainder's sign times the divisor's.
+    let remainder = (-nearest).scalar_fmadd(b, a);
+    let error = if b.is_sign_negative() {
+        -remainder
+    } else {
+        remainder
+    };
+    odd_adjusted(nearest, error)
+}
+
+/// Turns the round-to-nearest `nearest` of an exact real `x` into the
+/// round-to-odd of `x`, given the sign of `error = x - nearest`.
+///
+/// An exact result (`error == 0`) is returned unchanged. Otherwise `x` lies
+/// strictly between `nearest` and one neighbour; the neighbour nearer zero is
+/// the truncation of `x`, and setting its last bit gives the round-to-odd
+/// value. As at [`odd_rounded`], every point and midpoint of a format of
+/// precision `p <= 51` is an even multiple of the `f64` quantum, so an odd
+/// result rounds onto the same neighbour as `x` itself: one correct rounding.
+///
+/// Zero, infinite and NaN `nearest` pass through: zero only arises below the
+/// range every narrower format can represent, and an infinite `nearest` means
+/// the exact result already exceeds every format's range.
+#[inline]
+fn odd_adjusted(nearest: f64, error: f64) -> f64 {
+    if error == 0.0 || error.is_nan() || nearest == 0.0 || !nearest.is_finite() {
+        return nearest;
+    }
+    let bits = nearest.to_bits();
+    // `|x| < |nearest|` exactly when the error points toward zero; the
+    // magnitude bits then step down by one ulp (crossing a binade boundary
+    // correctly, since the encoding is monotonic in magnitude).
+    let truncated = if (error < 0.0) == (nearest > 0.0) {
+        bits - 1
+    } else {
+        bits
+    };
+    f64::from_bits(truncated | 1)
 }
 
 #[cfg(test)]
