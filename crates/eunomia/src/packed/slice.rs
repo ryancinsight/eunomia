@@ -61,12 +61,37 @@ impl Packable4 for F4 {
 }
 
 /// A read-only view over a packed slice of 4-bit values, stored 2 per byte.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+///
+/// Equality is logical, like `[T]`: two views are equal when they have the same
+/// length and the same 4-bit element encodings at `0..len`. Backing bytes past
+/// the logical end and the unused high nibble of an odd-length tail are not
+/// part of the value. Elements compare by encoding (bit identity), which is
+/// what makes the relation an [`Eq`].
+#[derive(Copy, Clone, Debug)]
 pub struct Packed4Slice<'a, T: Packable4> {
     pub(crate) data: &'a [u8],
     pub(crate) len: usize,
     pub(crate) _marker: core::marker::PhantomData<T>,
 }
+
+impl<'b, T: Packable4> PartialEq<Packed4Slice<'b, T>> for Packed4Slice<'_, T> {
+    /// `O(len / 2)`: a byte-slice compare (`memcmp`) over the full pairs, then
+    /// the low nibble of the tail byte when `len` is odd.
+    #[inline]
+    fn eq(&self, other: &Packed4Slice<'b, T>) -> bool {
+        if self.len != other.len {
+            return false;
+        }
+        let pairs = self.len / 2;
+        if self.data[..pairs] != other.data[..pairs] {
+            return false;
+        }
+        // Element `2k` is the low nibble of byte `k` (see `get`).
+        self.len.is_multiple_of(2) || self.data[pairs] & 0x0F == other.data[pairs] & 0x0F
+    }
+}
+
+impl<T: Packable4> Eq for Packed4Slice<'_, T> {}
 
 impl<'a, T: Packable4> Packed4Slice<'a, T> {
     /// Create a new `Packed4Slice` from packed bytes and logical length.

@@ -44,6 +44,13 @@ All notable changes to Eunomia are documented here.
   `Complex::from_real(x).argument()` for every input: NaN gives NaN (it gave
   `π`, a plausible phase that hid the NaN), and `-0.0` gives `π` (it gave `0`,
   disagreeing with the complex path and C99 `carg`) (#284).
+- `Packed4Slice`, `Packed4Vec` and `Packed4Cow` equality is logical: two
+  containers are equal when they hold the same length and element encodings,
+  like `[T]`. Backing bytes past the logical end, the unused high nibble of an
+  odd tail and the `Cow` variant no longer make identical contents compare
+  unequal (`cow.into_owned() == cow` now holds) (#286).
+- The rkyv `truncated_archive_is_rejected` test passes under `--release`; it
+  checks rancor's error wording only where rancor renders it (#287).
 
 - Append packed four-bit values at the logical end when a copied view has
   extra backing bytes. Preserve bytes beyond the region being appended.

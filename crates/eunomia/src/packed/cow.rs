@@ -6,13 +6,26 @@ use crate::types::{Bf4, F4};
 ///
 /// Promotes zero-copy operations by borrowing packed byte buffers as read-only
 /// `Packed4Slice`s, only upgrading to an owned `Packed4Vec` when mutation is requested.
-#[derive(Clone, Debug, PartialEq, Eq)]
+///
+/// Equality compares contents, like [`alloc::borrow::Cow`]: a borrowed and an
+/// owned container holding the same elements are equal (see [`Packed4Slice`]
+/// for the logical element equality).
+#[derive(Clone, Debug)]
 pub enum Packed4Cow<'a, T: Packable4> {
     /// Borrowed read-only packed slice view.
     Borrowed(Packed4Slice<'a, T>),
     /// Owned packed vector.
     Owned(Packed4Vec<T>),
 }
+
+impl<'b, T: Packable4> PartialEq<Packed4Cow<'b, T>> for Packed4Cow<'_, T> {
+    #[inline]
+    fn eq(&self, other: &Packed4Cow<'b, T>) -> bool {
+        self.as_view() == other.as_view()
+    }
+}
+
+impl<T: Packable4> Eq for Packed4Cow<'_, T> {}
 
 impl<'a, T: Packable4> Packed4Cow<'a, T> {
     /// Creates a borrowed `Packed4Cow` wrapping a `Packed4Slice`.
