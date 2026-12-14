@@ -138,6 +138,17 @@ unsafe fn fused_pair_x86(a0: f64, a1: f64, b0: f64, b1: f64) -> (f64, f64) {
 
 /// Both components with fused residuals `a·b - h`.
 #[cfg(feature = "std")]
+#[cfg_attr(
+    not(any(
+        target_feature = "fma",
+        target_arch = "aarch64",
+        target_arch = "x86_64"
+    )),
+    allow(
+        dead_code,
+        reason = "only these targets select it; the tests still run it everywhere"
+    )
+)]
 #[inline(always)]
 pub(super) fn fused_pair([a0, a1]: [f64; 2], [b0, b1]: [f64; 2]) -> [f64; 2] {
     // Negating the factor carries the subtraction into the sign of a zero

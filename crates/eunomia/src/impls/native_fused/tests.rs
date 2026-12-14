@@ -23,11 +23,11 @@ trait Exact: NativeBinary + ComplexComponent + crate::FloatElement {
     fn exact<const SUBTRACT: bool>(left: [Self; 2], right: [Self; 2], addend: Self) -> Self;
     fn to_raw(self) -> u64;
     fn from_raw(bits: u64) -> Self;
-    /// Every residual strategy's whole product, where the format has more
-    /// than one.
     /// Whether the product kernel certifies every finite product with a
     /// finite result (`f32`, exact in `f64`).
     const CERTIFIES_FINITE: bool = false;
+    /// Every residual strategy's whole product, where the format has more
+    /// than one.
     fn residual_strategies(_left: [Self; 2], _right: [Self; 2]) -> Option<[[Option<Self>; 2]; 2]> {
         None
     }
