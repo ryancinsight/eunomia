@@ -4,6 +4,8 @@ All notable changes to Eunomia are documented here.
 
 ## [Unreleased]
 
+## [0.13.3] - 2026-12-14
+
 ### Changed
 
 - [patch] Debug-built complex products and quotients cost a third to four
@@ -21,7 +23,8 @@ All notable changes to Eunomia are documented here.
   `Complex<f64>` quotient 2 500 to 550, `Complex<i32>` product 2 340 to
   1 390. Release builds are unchanged. Results are unchanged bit for bit, and
   the differential sweeps now check the product kernel against the exact
-  kernel too.
+  kernel too. Only the `eunomia` crate moves to 0.13.3; `eunomia-derive`
+  stays at 0.13.0.
 
 ## [0.13.2] - 2026-12-14
 
