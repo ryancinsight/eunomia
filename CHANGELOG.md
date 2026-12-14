@@ -4,6 +4,25 @@ All notable changes to Eunomia are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- [patch] Debug-built complex products and quotients cost a third to four
+  fifths fewer instructions, the main cost of Apollo's debug FFT tests, whose
+  direct-DFT oracles multiply complex numbers in a loop. A `Complex<f64>`
+  product took about 1 410 instructions in 0.13.2: two separate component
+  kernels, 26 `f64::abs` calls and three `Any` downcasts to reach the `f64`
+  kernel. Both components are now certified together, splitting each factor
+  once for its two products; magnitudes are a comparison rather than a call;
+  and the operator dispatch downcasts the operand pair once, skipping
+  component types of another size without one. The native `f32`/`f64`
+  quotient fast paths are written per format instead of over a generic
+  component. Debug instructions per operation: `Complex<f64>` product 1 410 to
+  940, `Complex<f32>` 1 520 to 960, `Complex<F64>` 3 150 to 1 020,
+  `Complex<f64>` quotient 2 500 to 550, `Complex<i32>` product 2 340 to
+  1 390. Release builds are unchanged. Results are unchanged bit for bit, and
+  the differential sweeps now check the product kernel against the exact
+  kernel too.
+
 ## [0.13.2] - 2026-12-14
 
 ### Fixed
