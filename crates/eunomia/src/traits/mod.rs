@@ -34,6 +34,7 @@ mod unit;
 
 pub use count::{CountRangeError, TryFromCount};
 pub use field::{ComplexField, RealField};
+pub(crate) use float::root;
 pub use float::FloatElement;
 pub use numeric::NumericElement;
 pub use real::RealElement;

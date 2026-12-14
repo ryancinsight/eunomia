@@ -69,6 +69,14 @@ All notable changes to Eunomia are documented here.
   unequal (`cow.into_owned() == cow` now holds) (#286).
 - The rkyv `truncated_archive_is_rejected` test passes under `--release`; it
   checks rancor's error wording only where rancor renders it (#287).
+- `FloatElement::nth_root` is faithfully rounded for every finite input and
+  every degree, and exact when the root is representable. It computed
+  `pow(|x|, 1/n)` with the rounded exponent `1/n`, which erred by about
+  `|ln root|·2^-p`: 118 ulp for `f64` `nth_root(2^1020, 3)` and 15 ulp on the
+  `f32` path, and perfect cubes such as `3^39` disagreed with `cbrt`. `f64` and
+  `F64` now apply one Newton step on a double-word residual; the default path
+  takes the `f64` estimate and rounds it once. `nth_root(x, 3)` is `cbrt(x)`
+  for every type (#282).
 
 - Append packed four-bit values at the logical end when a copied view has
   extra backing bytes. Preserve bytes beyond the region being appended.

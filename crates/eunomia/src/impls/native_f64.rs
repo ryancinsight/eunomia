@@ -149,22 +149,9 @@ macro_rules! impl_float_element_native_f64 {
             }
             #[inline]
             fn nth_root(self, n: u32) -> Self {
-                if n == 0 {
-                    return $wrap(f64::NAN);
-                }
-                let value = $unwrap(self);
-                if n.is_multiple_of(2) && value < 0.0 {
-                    return $wrap(f64::NAN);
-                }
-                // `f64::from(u32)` is exact, so this division is the
-                // correctly rounded `1/n`.
-                let exp = 1.0 / f64::from(n);
-                let root = if n % 2 == 1 {
-                    libm::copysign(libm::pow(libm::fabs(value), exp), value)
-                } else {
-                    libm::pow(value, exp)
-                };
-                $wrap(root)
+                // Faithfully rounded: the `pow` estimate plus one Newton step on
+                // a double-word residual (the module docs of `traits::root`).
+                $wrap(crate::traits::root::nth_root::<true>($unwrap(self), n))
             }
             #[inline]
             fn floor(self) -> Self {

@@ -4,6 +4,7 @@
 use super::{private, NumericElement, RealElement};
 
 mod power;
+pub(crate) mod root;
 
 /// Float-specific capabilities.
 pub trait FloatElement: private::Sealed + NumericElement + RealElement {
@@ -310,30 +311,31 @@ pub trait FloatElement: private::Sealed + NumericElement + RealElement {
         self.sqrt().recip()
     }
     /// Real `n`th root, sign-preserving for odd `n` (`nth_root(-8, 3) == -2`),
-    /// `NaN` for negative operands with even `n`. `n == 0` is undefined and
-    /// returns `NaN`.
+    /// `NaN` for negative operands with even `n` (`-∞` included). `n == 0` is
+    /// undefined and returns `NaN`; `n == 1` returns `self`. The even root of
+    /// `-0` is `+0`; an odd root keeps the sign of zero and of an infinity.
     ///
-    /// libm has no general-root primitive, so the default composes
-    /// `powf(|x|, 1/n)` with `copysign` for the odd case. `f64` (and the `F64`
-    /// wrapper) override with the native double-precision path.
+    /// Faithfully rounded: the result is one of the two representable values
+    /// on either side of the exact root, so within one ulp of it, and is the
+    /// root itself whenever that is representable (`nth_root(2^1020, 3)` is
+    /// `2^340`). `nth_root(x, 3)` is [`cbrt(x)`](Self::cbrt) and
+    /// `nth_root(x, 2)` the correctly rounded square root.
+    ///
+    /// The default evaluates `pow(|x|, 1/n)` in `f64` and rounds it once into
+    /// `Self`: for an operand within the `f32` range the `f64` estimate is
+    /// within `2^-48` of the root, far inside half an ulp of any format of at
+    /// most 24 significand bits. `f64` (and the `F64` wrapper) override with a
+    /// Newton step on a double-word residual, which removes the `|ln root|·2^-53`
+    /// error the rounded exponent `1/n` leaves in `pow` (#282).
     #[inline]
     fn nth_root(self, n: u32) -> Self {
-        if n == 0 {
-            return <Self as NumericElement>::NAN;
+        if n == 3 {
+            return self.cbrt();
         }
-        let x = self.to_f32();
-        if n.is_multiple_of(2) && x < 0.0 {
-            return <Self as NumericElement>::NAN;
-        }
-        // Correctly rounded `1/n`: count conversion, never `n as f32` (rounds past 2^24).
-        let count = usize::try_from(n).expect("invariant: u32 fits usize");
-        let exp = <f32 as FloatElement>::from_count_reciprocal(count);
-        let root = if n % 2 == 1 {
-            libm::copysignf(libm::powf(libm::fabsf(x), exp), x)
-        } else {
-            libm::powf(x, exp)
-        };
-        Self::from_f32(root)
+        Self::from_f64(root::nth_root::<false>(
+            <Self as NumericElement>::to_f64(self),
+            n,
+        ))
     }
 
     // ── Rounding / sign ──
