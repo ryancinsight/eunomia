@@ -19,19 +19,23 @@ mod finite;
 /// [`assert_abs_diff_eq!`](macro@crate::assert_abs_diff_eq).
 pub trait AbsoluteTolerance: Copy {
     /// The tolerance that disables relative comparison.
-    const ZERO: Self;
+    ///
+    /// Named apart from [`NumericElement::ZERO`](crate::NumericElement::ZERO)
+    /// so that importing both traits, as `use eunomia::*` does, leaves
+    /// `F32::ZERO` and `f64::ZERO` unambiguous (#334).
+    const ZERO_TOLERANCE: Self;
 }
 
 impl<T: crate::RealElement> AbsoluteTolerance for T {
-    const ZERO: Self = <T as crate::NumericElement>::ZERO;
+    const ZERO_TOLERANCE: Self = <T as crate::NumericElement>::ZERO;
 }
 
 impl AbsoluteTolerance for i128 {
-    const ZERO: Self = 0;
+    const ZERO_TOLERANCE: Self = 0;
 }
 
 impl AbsoluteTolerance for u128 {
-    const ZERO: Self = 0;
+    const ZERO_TOLERANCE: Self = 0;
 }
 
 /// Types that can be compared with a blended absolute/relative tolerance.
@@ -246,7 +250,7 @@ pub fn __zero_relative<T: RelativeEq + ?Sized>(_: &T) -> T::Epsilon
 where
     T::Epsilon: AbsoluteTolerance,
 {
-    T::Epsilon::ZERO
+    T::Epsilon::ZERO_TOLERANCE
 }
 
 /// Asserts that two numeric values are approximately equal.

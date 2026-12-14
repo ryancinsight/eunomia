@@ -85,7 +85,7 @@ fn absolute_comparisons_accept_eunomia_tolerance_types() {
     }
 
     let (left, right) = (Reading(10.0), Reading(11.0));
-    assert_eq!(<F16 as AbsoluteTolerance>::ZERO.to_bits(), 0);
+    assert_eq!(<F16 as AbsoluteTolerance>::ZERO_TOLERANCE.to_bits(), 0);
     eunomia::assert_abs_diff_eq!(left, right);
     assert!(eunomia::abs_diff_eq!(left, right, epsilon = F16::ONE));
     assert!(!eunomia::abs_diff_eq!(left, right, epsilon = F16::ZERO));
