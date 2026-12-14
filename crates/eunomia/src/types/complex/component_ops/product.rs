@@ -11,7 +11,7 @@ use crate::{
 };
 
 use super::super::{ops::scalar_product, Complex};
-use super::dispatch::for_component;
+use super::dispatch::first_component;
 
 #[inline]
 fn exact_product<T: FloatElement + Neg<Output = T>>(a: Complex<T>, b: Complex<T>) -> Complex<T> {
@@ -40,30 +40,31 @@ pub(in crate::types::complex) fn product<T: Any + Clone>(
     left: &Complex<T>,
     right: &Complex<T>,
 ) -> Option<Complex<T>> {
-    for_component(left, right, exact_product::<f32>)
-        .or_else(|| for_component(left, right, exact_product::<f64>))
-        .or_else(|| for_component(left, right, exact_product::<F32>))
-        .or_else(|| for_component(left, right, exact_product::<F64>))
-        .or_else(|| for_component(left, right, exact_product::<F16>))
-        .or_else(|| for_component(left, right, exact_product::<Bf16>))
-        .or_else(|| for_component(left, right, exact_product::<Bf8>))
-        .or_else(|| for_component(left, right, exact_product::<F8>))
-        .or_else(|| for_component(left, right, exact_product::<Bf4>))
-        .or_else(|| for_component(left, right, exact_product::<F4>))
-        .or_else(|| for_component(left, right, signed_product::<i8>))
-        .or_else(|| for_component(left, right, signed_product::<i16>))
-        .or_else(|| for_component(left, right, signed_product::<i32>))
-        .or_else(|| for_component(left, right, signed_product::<i64>))
-        .or_else(|| for_component(left, right, signed_product::<isize>))
-        .or_else(|| {
-            for_component(left, right, |a, b| {
-                complex_integer::checked_mul_i128(a, b).unwrap_or_else(|| scalar_product(a, b))
-            })
-        })
-        .or_else(|| for_component(left, right, unsigned_product::<u8>))
-        .or_else(|| for_component(left, right, unsigned_product::<u16>))
-        .or_else(|| for_component(left, right, unsigned_product::<u32>))
-        .or_else(|| for_component(left, right, unsigned_product::<u64>))
-        .or_else(|| for_component(left, right, unsigned_product::<u128>))
-        .or_else(|| for_component(left, right, unsigned_product::<usize>))
+    // `f64` first: the most common component pays a single type check.
+    first_component!(
+        left,
+        right,
+        exact_product::<f64>,
+        exact_product::<f32>,
+        exact_product::<F64>,
+        exact_product::<F32>,
+        exact_product::<F16>,
+        exact_product::<Bf16>,
+        exact_product::<Bf8>,
+        exact_product::<F8>,
+        exact_product::<Bf4>,
+        exact_product::<F4>,
+        signed_product::<i8>,
+        signed_product::<i16>,
+        signed_product::<i32>,
+        signed_product::<i64>,
+        signed_product::<isize>,
+        |a, b| complex_integer::checked_mul_i128(a, b).unwrap_or_else(|| scalar_product(a, b)),
+        unsigned_product::<u8>,
+        unsigned_product::<u16>,
+        unsigned_product::<u32>,
+        unsigned_product::<u64>,
+        unsigned_product::<u128>,
+        unsigned_product::<usize>,
+    )
 }

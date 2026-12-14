@@ -81,6 +81,18 @@
 //! zeros. An exact cancellation of nonzero terms is `+0` in both. A nonzero
 //! `r` carries the sign of `x`. The subtraction negates the factor `b₁`, so it
 //! reaches the sign of a zero product exactly as the exact kernel's does.
+//!
+//! # Unoptimized builds
+//!
+//! The kernel is written once per concrete format, by a macro over `f64` and
+//! `f32`, not over a generic `T`. On a generic `T` every `+`, `*`, `abs` and
+//! comparison is a trait-method call, and every `?` and `Option` combinator
+//! another, that an unoptimized build does not inline: a debug-built
+//! `Complex<f64>` product took about twice the instructions it takes here,
+//! enough to time out debug test suites whose reference transforms multiply
+//! complex numbers in a loop. On the concrete type each arithmetic operator
+//! and comparison is a primitive instruction in every build; optimized builds
+//! see no material change.
 
 use core::ops::{Add, Mul, Neg, Sub};
 
@@ -110,15 +122,22 @@ pub(crate) trait NativeBinary:
     /// `2^6`: the largest tail spread, in gaps, of the first certificate.
     const SPREAD: Self;
 
-    /// Distance from a positive normal value down to its predecessor.
-    fn gap_below(self) -> Self;
+    /// Dekker's product `a·b = h + l`, exact when no step overflows and
+    /// `eₐ + e_b ≥ emin + p - 1` (see the module documentation).
+    fn dekker_product(a: Self, b: Self) -> (Self, Self);
 
-    /// Veltkamp's split into two halves of at most `⌊p/2⌋` bits each.
-    fn split(self) -> (Self, Self);
+    /// `left[0]·right[0] ± left[1]·right[1] + addend` rounded once to nearest
+    /// even, or `None` when the module's certificate does not hold.
+    fn certified_fmadd<const SUBTRACT: bool>(
+        left: [Self; 2],
+        right: [Self; 2],
+        addend: Self,
+    ) -> Option<Self>;
 }
 
 macro_rules! native_binary {
     (
+        $module:ident,
         $float:ty,
         $bits:ty,
         $fraction:literal,
@@ -136,18 +155,185 @@ macro_rules! native_binary {
             const SPREAD: Self = 64.0;
 
             #[inline(always)]
-            fn gap_below(self) -> Self {
-                // `self` is normal and positive: the predecessor is one
-                // encoding below, and the difference is exact (Sterbenz).
-                self - <$float>::from_bits(self.to_bits() - 1)
+            fn dekker_product(a: Self, b: Self) -> (Self, Self) {
+                let h = a * b;
+                (h, $module::dekker_residual(a, b, h))
             }
 
             #[inline(always)]
-            fn split(self) -> (Self, Self) {
+            fn certified_fmadd<const SUBTRACT: bool>(
+                left: [Self; 2],
+                right: [Self; 2],
+                addend: Self,
+            ) -> Option<Self> {
+                $module::certified_fmadd::<SUBTRACT>(left, right, addend)
+            }
+        }
+
+        /// The kernel on the concrete format: every arithmetic operator and
+        /// comparison below is a primitive float instruction in every build
+        /// (see "Unoptimized builds" in the module documentation).
+        mod $module {
+            use super::NativeBinary;
+
+            type T = $float;
+
+            /// Distance from a positive normal value down to its predecessor.
+            #[inline(always)]
+            fn gap_below(value: T) -> T {
+                // `value` is normal and positive: the predecessor is one
+                // encoding below, and the difference is exact (Sterbenz).
+                value - <T>::from_bits(value.to_bits() - 1)
+            }
+
+            /// Veltkamp's split into two halves of at most `⌊p/2⌋` bits each.
+            #[inline(always)]
+            fn split(value: T) -> (T, T) {
                 // `2^⌈p/2⌉ + 1`.
-                let scaled = $splitter * self;
-                let hi = scaled - (scaled - self);
-                (hi, self - hi)
+                let scaled = $splitter * value;
+                let hi = scaled - (scaled - value);
+                (hi, value - hi)
+            }
+
+            /// Knuth's two-sum: `a + b = s + e` exactly, for finite `a`, `b`
+            /// whose sum does not overflow.
+            #[inline(always)]
+            fn two_sum(a: T, b: T) -> (T, T) {
+                let s = a + b;
+                let b_virtual = s - a;
+                let a_virtual = s - b_virtual;
+                (s, (a - a_virtual) + (b - b_virtual))
+            }
+
+            /// `a·b = h + l` exactly, or `None` when the residual may be
+            /// inexact or a later sum may overflow. Rejects NaN and infinite
+            /// products.
+            #[inline(always)]
+            fn two_product(a: T, b: T) -> Option<(T, T)> {
+                let h = a * b;
+                if h == 0.0 {
+                    // Exact only when a factor is zero; otherwise the product
+                    // underflowed.
+                    return if a == 0.0 || b == 0.0 {
+                        Some((h, 0.0))
+                    } else {
+                        None
+                    };
+                }
+                let product = h.abs();
+                // Written so that a NaN fails every comparison, and not as
+                // `RangeInclusive::contains`, which is calls when unoptimized.
+                let above_low = product >= T::LOW;
+                if above_low
+                    && product <= T::HIGH
+                    && a.abs() <= T::SPLIT_MAX
+                    && b.abs() <= T::SPLIT_MAX
+                {
+                    Some((h, dekker_residual(a, b, h)))
+                } else {
+                    None
+                }
+            }
+
+            /// The residual `a·b - h` from Veltkamp halves of at most `⌊p/2⌋`
+            /// bits each, whose four partial products are exact. A fused
+            /// multiply-add would be a library call on targets compiled
+            /// without one.
+            #[inline(always)]
+            pub(super) fn dekker_residual(a: T, b: T, h: T) -> T {
+                let (a_hi, a_lo) = split(a);
+                let (b_hi, b_lo) = split(b);
+                (((a_hi * b_hi - h) + a_hi * b_lo) + a_lo * b_hi) + a_lo * b_lo
+            }
+
+            /// Both certificates for the exact value `s + e₀ + e₁ + l₁ + l₂`.
+            #[inline(always)]
+            fn certify(s: T, e0: T, e1: T, l1: T, l2: T) -> Option<T> {
+                // First certificate: `x = s + τ` exactly, with
+                // `τ = e₀ + e₁ + l₁ + l₂`.
+                let tail = (e0 + e1) + (l1 + l2);
+                let r = s + tail;
+                let result = r.abs();
+                if result >= T::LOW {
+                    let gap = gap_below(result);
+                    let remainder = (s - r) + tail;
+                    let spread = (e0.abs() + e1.abs()) + (l1.abs() + l2.abs());
+                    if remainder.abs() <= gap * T::NEAR && spread <= gap * T::SPREAD {
+                        return Some(r);
+                    }
+                }
+                expansion(s, [e0, e1], [l1, l2])
+            }
+
+            /// The second certificate, for results the first cannot place:
+            /// the exact expansion `x = r + d + g + f + f₂` of the module
+            /// documentation. Out of line, so the first certificate stays
+            /// small at every call site.
+            #[inline(never)]
+            fn expansion(s: T, [e0, e1]: [T; 2], [l1, l2]: [T; 2]) -> Option<T> {
+                let (m, f) = two_sum(l1, l2);
+                let (n, f2) = two_sum(e0, e1);
+                let (t, g) = two_sum(m, n);
+                let (r, d) = two_sum(s, t);
+
+                let result = r.abs();
+                if result == 0.0 {
+                    // `s + t` cancelled exactly, so `d` is zero and
+                    // `x = g + f + f₂`.
+                    return if g == 0.0 && f == 0.0 && f2 == 0.0 {
+                        Some(0.0)
+                    } else {
+                        None
+                    };
+                }
+                if result < T::LOW {
+                    return None;
+                }
+                let gap = gap_below(result);
+                let remainder = d + ((g + f) + f2);
+                let spread = (g.abs() + f.abs()) + f2.abs();
+                if remainder.abs() <= gap * T::MARGIN && spread <= gap {
+                    Some(r)
+                } else {
+                    None
+                }
+            }
+
+            #[allow(
+                clippy::question_mark,
+                reason = "`?` is a `Try::branch` call in an unoptimized build"
+            )]
+            #[inline(always)]
+            pub(super) fn certified_fmadd<const SUBTRACT: bool>(
+                [a0, a1]: [T; 2],
+                [b0, b1]: [T; 2],
+                addend: T,
+            ) -> Option<T> {
+                // Negating the factor carries the subtraction into the sign of
+                // a zero product as well, as the exact kernel does.
+                let b1 = if SUBTRACT { -b1 } else { b1 };
+                let Some((h1, l1)) = two_product(a0, b0) else {
+                    return None;
+                };
+                let Some((h2, l2)) = two_product(a1, b1) else {
+                    return None;
+                };
+                // A NaN addend fails the comparison too.
+                let addend_fits = addend.abs() <= T::HIGH;
+                if !addend_fits {
+                    return None;
+                }
+                if h1 == 0.0 && h2 == 0.0 && addend == 0.0 {
+                    return Some((h1 + h2) + addend);
+                }
+                let (s0, e0) = two_sum(h1, h2);
+                // A zero addend (every product, `norm_sqr`) leaves `s0` exact.
+                let (s, e1) = if addend == 0.0 {
+                    (s0, 0.0)
+                } else {
+                    two_sum(s0, addend)
+                };
+                certify(s, e0, e1, l1, l2)
             }
         }
     };
@@ -162,121 +348,26 @@ macro_rules! power_of_two {
 }
 
 // binary64: p = 53, emin = -1022, emax = 1023.
-native_binary!(f64, u64, 52, -968, 1020, 995, 134_217_729.0);
+native_binary!(binary64, f64, u64, 52, -968, 1020, 995, 134_217_729.0);
 // binary32: p = 24, emin = -126, emax = 127.
-native_binary!(f32, u32, 23, -101, 124, 114, 4097.0);
+native_binary!(binary32, f32, u32, 23, -101, 124, 114, 4097.0);
 
-/// Knuth's two-sum: `a + b = s + e` exactly, for finite `a`, `b` whose sum
-/// does not overflow.
-#[inline(always)]
-fn two_sum<T: NativeBinary>(a: T, b: T) -> (T, T) {
-    let s = a + b;
-    let b_virtual = s - a;
-    let a_virtual = s - b_virtual;
-    (s, (a - a_virtual) + (b - b_virtual))
-}
-
-/// `a·b = h + l` exactly, or `None` when the residual may be inexact or a
-/// later sum may overflow. Rejects NaN and infinite products.
-#[inline(always)]
-fn two_product<T: NativeBinary>(a: T, b: T) -> Option<(T, T)> {
-    let h = a * b;
-    if h == T::ZERO {
-        // Exact only when a factor is zero; otherwise the product underflowed.
-        return (a == T::ZERO || b == T::ZERO).then_some((h, T::ZERO));
-    }
-    let magnitude = h.abs();
-    // Written so that a NaN fails every comparison.
-    let in_range = magnitude >= T::LOW
-        && magnitude <= T::HIGH
-        && a.abs() <= T::SPLIT_MAX
-        && b.abs() <= T::SPLIT_MAX;
-    in_range.then(|| (h, dekker_residual(a, b, h)))
-}
-
-/// Dekker's product `a·b = h + l`, exact when no step overflows and
+/// `a·b = h + l` by Dekker's product, exact when no step overflows and
 /// `eₐ + e_b ≥ emin + p - 1` (see the module documentation).
 #[inline(always)]
 pub(crate) fn dekker_product<T: NativeBinary>(a: T, b: T) -> (T, T) {
-    let h = a * b;
-    (h, dekker_residual(a, b, h))
-}
-
-/// The residual `a·b - h` from Veltkamp halves of at most `⌊p/2⌋` bits each,
-/// whose four partial products are exact. A fused multiply-add would be a
-/// library call on targets compiled without one.
-#[inline(always)]
-fn dekker_residual<T: NativeBinary>(a: T, b: T, h: T) -> T {
-    let (a_hi, a_lo) = a.split();
-    let (b_hi, b_lo) = b.split();
-    (((a_hi * b_hi - h) + a_hi * b_lo) + a_lo * b_hi) + a_lo * b_lo
+    T::dekker_product(a, b)
 }
 
 /// `left[0]·right[0] ± left[1]·right[1] + addend` rounded once to nearest
 /// even, or `None` when the module's certificate does not hold.
 #[inline(always)]
 pub(crate) fn certified_fmadd<T: NativeBinary, const SUBTRACT: bool>(
-    [a0, a1]: [T; 2],
-    [b0, b1]: [T; 2],
+    left: [T; 2],
+    right: [T; 2],
     addend: T,
 ) -> Option<T> {
-    // Negating the factor carries the subtraction into the sign of a zero
-    // product as well, as the exact kernel does.
-    let b1 = if SUBTRACT { -b1 } else { b1 };
-    let (h1, l1) = two_product(a0, b0)?;
-    let (h2, l2) = two_product(a1, b1)?;
-    // A NaN addend fails the comparison too.
-    if addend.abs().partial_cmp(&T::HIGH)?.is_gt() {
-        return None;
-    }
-    if h1 == T::ZERO && h2 == T::ZERO && addend == T::ZERO {
-        return Some((h1 + h2) + addend);
-    }
-    let (s0, e0) = two_sum(h1, h2);
-    // A zero addend (every product, `norm_sqr`) leaves `s0` exact.
-    let (s, e1) = if addend == T::ZERO {
-        (s0, T::ZERO)
-    } else {
-        two_sum(s0, addend)
-    };
-
-    // First certificate: `x = s + τ` exactly, with `τ = e₀ + e₁ + l₁ + l₂`.
-    let tail = (e0 + e1) + (l1 + l2);
-    let r = s + tail;
-    let magnitude = r.abs();
-    if magnitude >= T::LOW {
-        let gap = magnitude.gap_below();
-        let remainder = (s - r) + tail;
-        let spread = (e0.abs() + e1.abs()) + (l1.abs() + l2.abs());
-        if remainder.abs() <= gap * T::NEAR && spread <= gap * T::SPREAD {
-            return Some(r);
-        }
-    }
-    expansion(s, [e0, e1], [l1, l2])
-}
-
-/// The second certificate, for results the first cannot place: the exact
-/// expansion `x = r + d + g + f + f₂` of the module documentation. Out of
-/// line, so the first certificate stays small at every call site.
-#[inline(never)]
-fn expansion<T: NativeBinary>(s: T, [e0, e1]: [T; 2], [l1, l2]: [T; 2]) -> Option<T> {
-    let (m, f) = two_sum(l1, l2);
-    let (n, f2) = two_sum(e0, e1);
-    let (t, g) = two_sum(m, n);
-    let (r, d) = two_sum(s, t);
-
-    let magnitude = r.abs();
-    if magnitude == T::ZERO {
-        // `s + t` cancelled exactly, so `d` is zero and `x = g + f + f₂`.
-        return (g == T::ZERO && f == T::ZERO && f2 == T::ZERO).then_some(T::ZERO);
-    }
-    if magnitude < T::LOW {
-        return None;
-    }
-    let gap = magnitude.gap_below();
-    let remainder = d + ((g + f) + f2);
-    let spread = (g.abs() + f.abs()) + f2.abs();
-    (remainder.abs() <= gap * T::MARGIN && spread <= gap).then_some(r)
+    T::certified_fmadd::<SUBTRACT>(left, right, addend)
 }
 
 #[cfg(test)]
