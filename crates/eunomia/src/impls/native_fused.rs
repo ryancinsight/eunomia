@@ -134,6 +134,12 @@ pub(crate) trait NativeBinary:
         right: [Self; 2],
         addend: Self,
     ) -> Option<Self>;
+
+    /// The whole complex product `left·right`: each component rounded once
+    /// to nearest even and bit for bit the exact kernel's, or NaN where the
+    /// format's product kernel cannot certify it (see [`product`]). A certified
+    /// component is never NaN.
+    fn certified_product(left: [Self; 2], right: [Self; 2]) -> [Self; 2];
 }
 
 macro_rules! native_binary {
@@ -145,7 +151,8 @@ macro_rules! native_binary {
         $low:literal,
         $high:literal,
         $split_max:literal,
-        $splitter:literal
+        $splitter:literal,
+        $product:path
     ) => {
         impl NativeBinary for $float {
             const LOW: Self = power_of_two!($float, $bits, $fraction, $low);
@@ -169,19 +176,24 @@ macro_rules! native_binary {
             ) -> Option<Self> {
                 $module::certified_fmadd::<SUBTRACT>(left, right, addend)
             }
+
+            #[inline(always)]
+            fn certified_product(left: [Self; 2], right: [Self; 2]) -> [Self; 2] {
+                $product(left, right)
+            }
         }
 
         /// The kernel on the concrete format: every arithmetic operator and
         /// comparison below is a primitive float instruction in every build
         /// (see "Unoptimized builds" in the module documentation).
-        mod $module {
+        pub(super) mod $module {
             use super::NativeBinary;
 
             type T = $float;
 
             /// Distance from a positive normal value down to its predecessor.
             #[inline(always)]
-            fn gap_below(value: T) -> T {
+            pub(in crate::impls::native_fused) fn gap_below(value: T) -> T {
                 // `value` is normal and positive: the predecessor is one
                 // encoding below, and the difference is exact (Sterbenz).
                 value - <T>::from_bits(value.to_bits() - 1)
@@ -189,7 +201,7 @@ macro_rules! native_binary {
 
             /// Veltkamp's split into two halves of at most `⌊p/2⌋` bits each.
             #[inline(always)]
-            fn split(value: T) -> (T, T) {
+            pub(in crate::impls::native_fused) fn split(value: T) -> (T, T) {
                 // `2^⌈p/2⌉ + 1`.
                 let scaled = $splitter * value;
                 let hi = scaled - (scaled - value);
@@ -199,7 +211,7 @@ macro_rules! native_binary {
             /// Knuth's two-sum: `a + b = s + e` exactly, for finite `a`, `b`
             /// whose sum does not overflow.
             #[inline(always)]
-            fn two_sum(a: T, b: T) -> (T, T) {
+            pub(in crate::impls::native_fused) fn two_sum(a: T, b: T) -> (T, T) {
                 let s = a + b;
                 let b_virtual = s - a;
                 let a_virtual = s - b_virtual;
@@ -349,9 +361,29 @@ macro_rules! power_of_two {
 }
 
 // binary64: p = 53, emin = -1022, emax = 1023.
-native_binary!(binary64, f64, u64, 52, -968, 1020, 995, 134_217_729.0);
+native_binary!(
+    binary64,
+    f64,
+    u64,
+    52,
+    -968,
+    1020,
+    995,
+    134_217_729.0,
+    product::binary64
+);
 // binary32: p = 24, emin = -126, emax = 127.
-native_binary!(binary32, f32, u32, 23, -101, 124, 114, 4097.0);
+native_binary!(
+    binary32,
+    f32,
+    u32,
+    23,
+    -101,
+    124,
+    114,
+    4097.0,
+    product::binary32
+);
 
 /// `a·b = h + l` by Dekker's product, exact when no step overflows and
 /// `eₐ + e_b ≥ emin + p - 1` (see the module documentation).
@@ -370,6 +402,30 @@ pub(crate) fn certified_fmadd<T: NativeBinary, const SUBTRACT: bool>(
 ) -> Option<T> {
     T::certified_fmadd::<SUBTRACT>(left, right, addend)
 }
+
+/// The whole complex product `left·right`: each component rounded once to
+/// nearest even, or `None` where the format's product kernel cannot certify
+/// it and the caller must take the per-component path for that component.
+#[inline(always)]
+pub(crate) fn certified_product<T: NativeBinary>(left: [T; 2], right: [T; 2]) -> [Option<T>; 2] {
+    // Unrolled rather than `map`ped: a closure is a call per component in an
+    // unoptimized build.
+    let [re, im] = T::certified_product(left, right);
+    [certified(re), certified(im)]
+}
+
+/// A kernel component, or `None` for the NaN that marks it uncertified.
+#[inline(always)]
+#[expect(clippy::eq_op, reason = "NaN is the one value unequal to itself")]
+fn certified<T: NativeBinary>(component: T) -> Option<T> {
+    if component == component {
+        Some(component)
+    } else {
+        None
+    }
+}
+
+mod product;
 
 #[cfg(test)]
 mod tests;

@@ -10,18 +10,27 @@
 
 extern crate std;
 
-use super::{certified_fmadd, NativeBinary};
+use super::{certified_fmadd, certified_product, product, NativeBinary};
 use crate::convert::Ieee;
 use crate::ops::{fused_limbs, fused_sum};
 use crate::traits::private::ComplexComponent;
+use crate::Complex;
 
 /// The exact kernel, called directly with no fast path in front of it.
-trait Exact: NativeBinary + ComplexComponent {
+trait Exact: NativeBinary + ComplexComponent + crate::FloatElement {
     const BITS: u32;
     const FRACTION: u32;
     fn exact<const SUBTRACT: bool>(left: [Self; 2], right: [Self; 2], addend: Self) -> Self;
     fn to_raw(self) -> u64;
     fn from_raw(bits: u64) -> Self;
+    /// Every residual strategy's whole product, where the format has more
+    /// than one.
+    /// Whether the product kernel certifies every finite product with a
+    /// finite result (`f32`, exact in `f64`).
+    const CERTIFIES_FINITE: bool = false;
+    fn residual_strategies(_left: [Self; 2], _right: [Self; 2]) -> Option<[[Option<Self>; 2]; 2]> {
+        None
+    }
 }
 
 impl Exact for f64 {
@@ -47,10 +56,21 @@ impl Exact for f64 {
     fn from_raw(bits: u64) -> Self {
         f64::from_bits(bits)
     }
+    fn residual_strategies(left: [Self; 2], right: [Self; 2]) -> Option<[[Option<Self>; 2]; 2]> {
+        let marked = |pair: [f64; 2]| pair.map(|value| (!value.is_nan()).then_some(value));
+        Some([
+            marked(product::split_pair(left, right)),
+            #[cfg(feature = "std")]
+            marked(product::fused_pair(left, right)),
+            #[cfg(not(feature = "std"))]
+            [None, None],
+        ])
+    }
 }
 
 impl Exact for f32 {
     const BITS: u32 = 32;
+    const CERTIFIES_FINITE: bool = true;
     const FRACTION: u32 = 23;
     fn exact<const SUBTRACT: bool>(left: [Self; 2], right: [Self; 2], addend: Self) -> Self {
         f32::from_bits(fused_sum::<
@@ -134,6 +154,8 @@ type Case<T> = ([T; 2], [T; 2], T);
 struct Tally {
     cases: u64,
     certified: u64,
+    products: u64,
+    products_certified: u64,
 }
 
 fn check<T: Exact, const SUBTRACT: bool>(tally: &mut Tally, (left, right, addend): Case<T>) {
@@ -158,6 +180,62 @@ fn check<T: Exact, const SUBTRACT: bool>(tally: &mut Tally, (left, right, addend
 fn check_both<T: Exact>(tally: &mut Tally, case: Case<T>) {
     check::<T, true>(tally, case);
     check::<T, false>(tally, case);
+    check_product(tally, case);
+}
+
+/// The whole-product kernels against the exact kernel's two components:
+/// `Complex::mul_correctly_rounded`, the format's kernel, and for `f64` both residual
+/// strategies whatever the target selects (`mul_add` is correctly rounded
+/// with or without hardware fused multiply-add, so the fused kernel is exact
+/// everywhere, only slower without it).
+fn check_product<T: Exact>(tally: &mut Tally, (left, right, _): Case<T>) {
+    let minus_zero = -T::ZERO;
+    let expected = [
+        T::exact::<true>(left, right, minus_zero).to_raw(),
+        T::exact::<false>(left, [right[1], right[0]], minus_zero).to_raw(),
+    ];
+    let raw = |pair: [T; 2]| pair.map(T::to_raw);
+    let operator =
+        Complex::new(left[0], left[1]).mul_correctly_rounded(Complex::new(right[0], right[1]));
+    assert_eq!(
+        [operator.re.to_raw(), operator.im.to_raw()],
+        expected,
+        "product left={:x?} right={:x?}",
+        raw(left),
+        raw(right)
+    );
+    tally.products += 1;
+    let certified = certified_product(left, right);
+    for (fast, expected) in certified.into_iter().zip(expected) {
+        if let Some(fast) = fast {
+            assert_eq!(fast.to_raw(), expected, "product kernel diverged");
+        }
+    }
+    if certified.iter().all(Option::is_some) {
+        tally.products_certified += 1;
+    }
+    let finite = left.iter().chain(&right).all(|value| value.is_finite())
+        && operator.re.is_finite()
+        && operator.im.is_finite();
+    if T::CERTIFIES_FINITE && finite {
+        assert!(
+            certified.iter().all(Option::is_some),
+            "finite product not certified"
+        );
+    }
+    if let Some(strategies) = T::residual_strategies(left, right) {
+        for strategy in strategies {
+            for (fast, expected) in strategy.into_iter().zip(expected) {
+                if let Some(fast) = fast {
+                    assert_eq!(
+                        fast.to_raw(),
+                        expected,
+                        "product residual strategy diverged"
+                    );
+                }
+            }
+        }
+    }
 }
 
 /// The addend of a product is `-0`; of `norm_sqr`, `+0`; of `mul_add`, any.
@@ -433,6 +511,11 @@ fn assert_coverage(tallies: &[(&'static str, Tally)]) {
         let share = tally.certified as f64 / tally.cases as f64;
         if matches!(*name, "ordinary" | "zero factors") {
             assert!(share > 0.999, "{name}: certified share {share}");
+            let products = tally.products_certified as f64 / tally.products as f64;
+            assert!(
+                products > 0.999,
+                "{name}: product certified share {products}"
+            );
         }
         // Every family must exercise both paths except the ordinary ones.
         if matches!(*name, "cancellation" | "ties" | "range edges") {
@@ -458,7 +541,8 @@ fn binary32_matches_the_exact_kernel() {
 
 #[test]
 fn special_values_match_the_exact_kernel_exhaustively() {
-    // 14^5 operand tuples, each for both signs of the second product.
+    // 14^5 operand tuples, each for both signs of the second product, and
+    // each also as a whole product (the addend unused).
     assert_eq!(exhaustive_specials::<f64>().cases, 2 * 14_u64.pow(5));
     assert_eq!(exhaustive_specials::<f32>().cases, 2 * 14_u64.pow(5));
 }
@@ -475,9 +559,11 @@ fn heavy_sweep_matches_the_exact_kernel() {
         assert_coverage(&tallies);
         for (name, tally) in &tallies {
             std::println!(
-                "{format} {name}: {} cases, {} certified",
+                "{format} {name}: {} cases, {} certified; {} products, {} by the product kernel",
                 tally.cases,
-                tally.certified
+                tally.certified,
+                tally.products,
+                tally.products_certified
             );
         }
     }

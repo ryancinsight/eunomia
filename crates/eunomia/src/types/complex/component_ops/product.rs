@@ -12,16 +12,18 @@ use crate::{impls::complex_integer, FloatElement, NumericElement, F32, F64};
 use super::super::{ops::scalar_product, Complex};
 use super::dispatch::first_component;
 
-/// Each component of `a · b` rounded once from its exact value.
+/// Each component of `a · b` rounded once from its exact value. The native
+/// formats take their whole-product kernel through `component_product`,
+/// monomorphized with no type dispatch.
 #[inline]
 pub(in crate::types::complex) fn exact_product<T: FloatElement + Neg<Output = T>>(
     a: Complex<T>,
     b: Complex<T>,
 ) -> Complex<T> {
-    // Adding negative zero preserves the sign of an exact sum of two
-    // negative-zero products without changing any nonzero result.
-    let negative_zero = T::from_f32(-0.0);
-    a.scalar_fmadd(b, Complex::new(negative_zero, negative_zero))
+    // The `-0` addend preserves the sign of an exact sum of two negative-zero
+    // products without changing any nonzero result.
+    let [re, im] = T::component_product([a.re, a.im], [b.re, b.im], T::from_f32(-0.0));
+    Complex::new(re, im)
 }
 
 #[inline]

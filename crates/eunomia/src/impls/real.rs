@@ -1,6 +1,6 @@
 //! `RealElement` impls for every shipped element type except `Complex`.
 
-use super::native_fused::certified_fmadd;
+use super::native_fused::{certified_fmadd, certified_product};
 use crate::convert::{Finite, Ieee};
 use crate::ops::{fused_limbs, fused_sum};
 use crate::traits::{private::ComplexComponent, NumericElement, RealElement};
@@ -73,6 +73,30 @@ macro_rules! impl_float_component {
                 certified_fmadd::<Self, SUBTRACT>(left, right, addend)
                     .unwrap_or_else(|| exact::<SUBTRACT>(left, right, addend))
             }
+
+            /// The whole-product kernel, and the per-component path for a
+            /// component it cannot certify (#353). Matches rather than
+            /// closures, which are calls in an unoptimized build. Always
+            /// inlined: called out of line, the `[f64; 2]` operands go
+            /// through memory and their 16-byte loads miss store forwarding
+            /// of the caller's 8-byte stores, which tripled an `f64` product.
+            #[inline(always)]
+            fn component_product(
+                left: [Self; 2],
+                right: [Self; 2],
+                negative_zero: Self,
+            ) -> [Self; 2] {
+                let [re, im] = certified_product(left, right);
+                let re = match re {
+                    Some(re) => re,
+                    None => Self::component_fmadd::<true>(left, right, negative_zero),
+                };
+                let im = match im {
+                    Some(im) => im,
+                    None => Self::component_fmadd::<false>(left, [right[1], right[0]], negative_zero),
+                };
+                [re, im]
+            }
         }
     };
     (@exact $ty:ty, $policy:ty, $exponent:literal, $fraction:literal, $encode:expr, $decode:expr) => {
@@ -105,6 +129,17 @@ macro_rules! impl_float_component {
                     right.map(|value| value.0),
                     addend.0,
                 ))
+            }
+
+            #[inline(always)]
+            fn component_product(
+                [a0, a1]: [Self; 2],
+                [b0, b1]: [Self; 2],
+                negative_zero: Self,
+            ) -> [Self; 2] {
+                let [re, im] =
+                    <$native>::component_product([a0.0, a1.0], [b0.0, b1.0], negative_zero.0);
+                [$ty(re), $ty(im)]
             }
         }
     };
