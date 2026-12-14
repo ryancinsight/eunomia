@@ -100,7 +100,7 @@ fn absolute_macros_accept_custom_typed_tolerances() {
     struct Ticks(u32);
 
     impl AbsoluteTolerance for Ticks {
-        const ZERO: Self = Self(0);
+        const ZERO_TOLERANCE: Self = Self(0);
     }
 
     impl RelativeEq for Tick {

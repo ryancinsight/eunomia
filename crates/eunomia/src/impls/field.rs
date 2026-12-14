@@ -136,6 +136,60 @@ impl RealField for F64 {
     }
 }
 
+/// Inherent forwarders for the method names that [`ComplexField`] shares with
+/// [`NumericElement`] and [`FloatElement`].
+///
+/// A real wrapper implements both [`ComplexField`] (through the blanket impl
+/// below) and the element traits, so with every trait in scope (for example
+/// under `use eunomia::*`) a bare `x.sqrt()` would be ambiguous (E0034).
+/// Inherent methods win method resolution before trait lookup, which keeps the
+/// call unambiguous. Each forwards to the element-trait implementation, which
+/// is also what the [`ComplexField`] impl calls, so there is one kernel.
+macro_rules! real_wrapper_method_forwarders {
+    ($($wrapper:ident),+ $(,)?) => {$(
+        impl $wrapper {
+            /// Square root; see [`NumericElement::sqrt`].
+            #[inline]
+            #[must_use]
+            pub fn sqrt(self) -> Self {
+                <Self as NumericElement>::sqrt(self)
+            }
+            /// Natural exponential; see [`FloatElement::exp`].
+            #[inline]
+            #[must_use]
+            pub fn exp(self) -> Self {
+                <Self as FloatElement>::exp(self)
+            }
+            /// Natural logarithm; see [`FloatElement::ln`].
+            #[inline]
+            #[must_use]
+            pub fn ln(self) -> Self {
+                <Self as FloatElement>::ln(self)
+            }
+            /// Real power; see [`FloatElement::powf`].
+            #[inline]
+            #[must_use]
+            pub fn powf(self, n: Self) -> Self {
+                <Self as FloatElement>::powf(self, n)
+            }
+            /// Sine; see [`FloatElement::sin`].
+            #[inline]
+            #[must_use]
+            pub fn sin(self) -> Self {
+                <Self as FloatElement>::sin(self)
+            }
+            /// Cosine; see [`FloatElement::cos`].
+            #[inline]
+            #[must_use]
+            pub fn cos(self) -> Self {
+                <Self as FloatElement>::cos(self)
+            }
+        }
+    )+};
+}
+
+real_wrapper_method_forwarders!(F32, F64);
+
 /// Real case: every [`RealField`] is a (degenerate) [`ComplexField`] with zero
 /// imaginary part; the transcendentals are the real ones.
 impl<T: RealField> ComplexField for T {

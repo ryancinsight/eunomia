@@ -40,10 +40,19 @@ All notable changes to Eunomia are documented here.
   through `i64`, `isize`) saturates `abs(MIN)` to `MAX` in every build profile.
   It panicked in debug builds and returned the negative `MIN` in release (#333).
 
+- [major] `AbsoluteTolerance::ZERO` is renamed `ZERO_TOLERANCE`. The old name
+  collided with `NumericElement::ZERO`, so under `use eunomia::*` the
+  expressions `F32::ZERO`, `f64::ZERO`, `I8::ZERO` and the like failed with
+  E0034 (#334).
+
 ### Migration
 
 - Code that relied on `I8`/`I16`/`I32` `x / 0 == 0` uses
   `NumericElement::checked_div` and handles `None`.
+
+- Implementations of `AbsoluteTolerance` for a custom epsilon type rename
+  `const ZERO` to `const ZERO_TOLERANCE`; code that named
+  `<T as AbsoluteTolerance>::ZERO` names `ZERO_TOLERANCE`.
 
 - Use a real component, such as `Complex<f64>`, where `Complex<Complex<f64>>`
   was spelled; a pair of complex values is a `[Complex<f64>; 2]` or a domain
@@ -57,6 +66,11 @@ All notable changes to Eunomia are documented here.
   directly. All shipped component types satisfy the new bound.
 
 ### Fixed
+
+- `F32` and `F64` method calls `sqrt`, `exp`, `ln`, `powf`, `sin` and `cos`
+  compile under `use eunomia::*`. They were ambiguous (E0034) because the
+  wrappers implement both `ComplexField` and `NumericElement`/`FloatElement`;
+  inherent forwarders now resolve them to the same implementation (#340).
 
 - The real `ComplexField::argument` (for `f32`, `f64`, `F32`, `F64`) equals
   `Complex::from_real(x).argument()` for every input: NaN gives NaN (it gave
@@ -78,6 +92,15 @@ All notable changes to Eunomia are documented here.
   `1e5` gave `0`, `F8(0.125)` scaled by `1000` gave `30` instead of `128`),
   and `f32` rounded twice. Overflow and saturation now happen only when the
   exact result is out of range (#285).
+
+- `FloatElement::nth_root` is faithfully rounded for every finite input and
+  every degree, and exact when the root is representable. It computed
+  `pow(|x|, 1/n)` with the rounded exponent `1/n`, which erred by about
+  `|ln root|·2^-p`: 118 ulp for `f64` `nth_root(2^1020, 3)` and 15 ulp on the
+  `f32` path, and perfect cubes such as `3^39` disagreed with `cbrt`. `f64` and
+  `F64` now apply one Newton step on a double-word residual; the default path
+  takes the `f64` estimate and rounds it once. `nth_root(x, 3)` is `cbrt(x)`
+  for every type (#282).
 
 - Append packed four-bit values at the logical end when a copied view has
   extra backing bytes. Preserve bytes beyond the region being appended.
