@@ -58,6 +58,11 @@ All notable changes to Eunomia are documented here.
 
 ### Fixed
 
+- `F32` and `F64` method calls `sqrt`, `exp`, `ln`, `powf`, `sin` and `cos`
+  compile under `use eunomia::*`. They were ambiguous (E0034) because the
+  wrappers implement both `ComplexField` and `NumericElement`/`FloatElement`;
+  inherent forwarders now resolve them to the same implementation (#340).
+
 - The real `ComplexField::argument` (for `f32`, `f64`, `F32`, `F64`) equals
   `Complex::from_real(x).argument()` for every input: NaN gives NaN (it gave
   `π`, a plausible phase that hid the NaN), and `-0.0` gives `π` (it gave `0`,
