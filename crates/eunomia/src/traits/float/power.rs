@@ -31,9 +31,10 @@ pub(super) fn nth_power<T: NumericElement>(base: T, exp: u32) -> T {
 }
 
 /// The squaring schedule of [`nth_power`] over any associative product, so that the exponent-carrying
-/// power of [`powi`] forms the same products.
+/// power of [`powi`] and the double-word power behind
+/// [`nth_root`](super::FloatElement::nth_root) form the same products.
 #[inline(always)]
-fn square_and_multiply<M: Copy>(
+pub(super) fn square_and_multiply<M: Copy>(
     mut base: M,
     mut exp: u32,
     one: M,

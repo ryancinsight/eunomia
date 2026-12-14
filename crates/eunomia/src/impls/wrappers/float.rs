@@ -185,11 +185,12 @@ mod tests {
         assert!((F64(2.0).powf(F64(10.0)).0 - 1024.0).abs() < 1e-12);
         assert!((F64(-8.0).cbrt().0 + 2.0).abs() < 1e-15);
         assert!((F64(27.0).cbrt().0 - 3.0).abs() < 1e-15);
-        // nth_root composes pow(|x|, 1/n) + copysign, so it is ~1 ulp rather
-        // than the exact-perfect-cube cbrt; bounds are looser accordingly.
-        assert!((F64(27.0).nth_root(3).0 - 3.0).abs() < 1e-12);
-        assert!((F64(-27.0).nth_root(3).0 + 3.0).abs() < 1e-12);
-        assert!((F64(64.0).nth_root(6).0 - 2.0).abs() < 1e-12);
+        // nth_root is faithfully rounded and exact on representable roots, so
+        // perfect powers come back exactly (the full sweep is in
+        // tests/nth_root_accuracy.rs).
+        assert_eq!(F64(27.0).nth_root(3).0, 3.0);
+        assert_eq!(F64(-27.0).nth_root(3).0, -3.0);
+        assert_eq!(F64(64.0).nth_root(6).0, 2.0);
     }
 
     #[test]
