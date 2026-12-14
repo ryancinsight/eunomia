@@ -22,10 +22,12 @@ coefficient — for real storage types *and* for complex phasors.
 
 ```rust,ignore
 pub trait UnitScalar: Copy {
-    /// Scale this value by a real coefficient in the scalar's native precision.
+    /// Scale this value by a real coefficient, rounding the exact product once
+    /// into the storage format.
     fn scale_by_factor(self, factor: f64) -> Self;
 
-    /// Divide this value by a real coefficient in the scalar's native precision.
+    /// Divide this value by a real coefficient, rounding the exact quotient
+    /// once into the storage format.
     fn divide_by_factor(self, factor: f64) -> Self;
 }
 ```
@@ -36,11 +38,17 @@ pub trait UnitScalar: Copy {
 - **Componentwise complex scaling.** A complex value is scaled
   componentwise; its imaginary component is quadrature, *not* a second
   physical unit — the Eunomia real/complex rule that keeps SI units real.
-- **Native precision.** The coefficient is applied in the scalar's native
-  precision, so `F16`/`Bf16` scale through their own arithmetic rather than
-  being widened first.
+- **One rounding.** The result is the stored value times (or divided by) the
+  exact `f64` coefficient, rounded once into the storage format. The
+  coefficient is never converted into the storage format first, so an SI
+  prefix outside its range (`1e5` in `F16`, `1e3` in `F8`) is still applied
+  exactly, and overflow or saturation occurs only when the exact result is out
+  of range. Formats no wider than `f32` widen the stored value to `f64`
+  (exact), round the exact product or quotient to odd at 53 bits with an FMA
+  residual, and narrow once; `f64` storage rounds the native operation once
+  (ADR 0004, revision 2026-12-14).
 - **Direct inverse conversion.** `divide_by_factor` divides each real or complex
-  component by the converted coefficient. It does not multiply by a computed
+  component by the coefficient. It does not multiply by a computed
   reciprocal: for example, an `f32` value and coefficient near `1e-40` divide
   to one even though the coefficient's reciprocal overflows to infinity.
 
@@ -48,7 +56,7 @@ pub trait UnitScalar: Copy {
 
 - Quantities as `unit × scalar` and why the conversion belongs in the
   datatype law
-- The `scale_by_factor` and `divide_by_factor` contracts and native-precision
+- The `scale_by_factor` and `divide_by_factor` contracts and single-rounding
   application
 - The quadrature rule: complex imaginary parts are quadrature, never a
   second physical unit

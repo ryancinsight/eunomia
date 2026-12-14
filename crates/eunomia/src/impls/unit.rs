@@ -1,9 +1,52 @@
 //! [`UnitScalar`] implementations for Eunomia's shipped storage types.
 
+use crate::convert::{odd_product, odd_quotient};
 use crate::traits::{FloatElement, UnitScalar};
 use crate::types::{Bf16, Bf4, Bf8, Complex32, Complex64, F16, F32, F4, F64, F8};
 
-macro_rules! impl_real_unit_scalar {
+/// `value * factor`, rounded once into `T`.
+///
+/// The stored value widens to `f64` exactly (every format here is at most
+/// `f32`), the exact product is rounded to odd at 53 bits and then narrowed
+/// once with `T`'s correctly rounded `from_f64`. The coefficient is never
+/// converted into `T`, so an SI prefix outside `T`'s range is still applied
+/// exactly.
+#[inline]
+fn scaled_once<T: FloatElement>(value: T, factor: f64) -> T {
+    T::from_f64(odd_product(value.to_f64(), factor))
+}
+
+/// `value / factor`, rounded once into `T`, by direct division (never the
+/// reciprocal); see [`scaled_once`].
+#[inline]
+fn divided_once<T: FloatElement>(value: T, factor: f64) -> T {
+    T::from_f64(odd_quotient(value.to_f64(), factor))
+}
+
+/// Storage at most as wide as `f32`: widen once, round once.
+macro_rules! impl_narrow_unit_scalar {
+    ($($scalar:ty),+ $(,)?) => {
+        $(
+            impl UnitScalar for $scalar {
+                #[inline]
+                fn scale_by_factor(self, factor: f64) -> Self {
+                    scaled_once(self, factor)
+                }
+
+                #[inline]
+                fn divide_by_factor(self, factor: f64) -> Self {
+                    divided_once(self, factor)
+                }
+            }
+        )+
+    };
+}
+
+impl_narrow_unit_scalar!(f32, F16, F32, F4, F8, Bf4, Bf8, Bf16);
+
+/// `f64` storage: the coefficient converts exactly, so the native operation
+/// already rounds once.
+macro_rules! impl_binary64_unit_scalar {
     ($($scalar:ty),+ $(,)?) => {
         $(
             impl UnitScalar for $scalar {
@@ -21,18 +64,23 @@ macro_rules! impl_real_unit_scalar {
     };
 }
 
-impl_real_unit_scalar!(f32, f64, F16, F32, F64, F4, F8, Bf4, Bf8, Bf16);
+impl_binary64_unit_scalar!(f64, F64);
 
 impl UnitScalar for Complex32 {
     #[inline]
     fn scale_by_factor(self, factor: f64) -> Self {
-        self.scale(<f32 as FloatElement>::from_f64(factor))
+        Self::new(
+            self.re.scale_by_factor(factor),
+            self.im.scale_by_factor(factor),
+        )
     }
 
     #[inline]
     fn divide_by_factor(self, factor: f64) -> Self {
-        let factor = <f32 as FloatElement>::from_f64(factor);
-        Self::new(self.re / factor, self.im / factor)
+        Self::new(
+            self.re.divide_by_factor(factor),
+            self.im.divide_by_factor(factor),
+        )
     }
 }
 

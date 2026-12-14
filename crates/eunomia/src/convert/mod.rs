@@ -34,5 +34,5 @@ pub use integer::{IntegerConversionError, IntegerTarget};
 pub use kernel::{narrow, widen};
 pub(crate) use kernel::{narrow_finite, widen_finite, widen_finite_high_word, widen_high_word};
 pub(crate) use kernel::{Finite, Ieee, SpecialValues};
-pub(crate) use odd::{odd_rounded, odd_truncated};
+pub(crate) use odd::{odd_product, odd_quotient, odd_rounded, odd_truncated};
 pub(crate) use ordering::{compare_encoded, is_nan_encoded};

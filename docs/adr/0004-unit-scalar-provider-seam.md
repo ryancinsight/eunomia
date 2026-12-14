@@ -23,6 +23,21 @@ neither name had shipped in a release, this is documentation and identifier
 churn only — no version or migration-note change beyond this ADR and the
 "# Migration" doc comment.
 
+Revision 2026-12-14 ([patch]): apply the coefficient with one rounding
+(#285). The "never a widen/narrow" wording above guarded against the
+reciprocal: `scale_by_factor(1 / f)` overflows before it reaches a small
+value. Its implementation instead converted the coefficient into the storage
+format, so an SI prefix outside that range (`1e5` in `F16`, `1e3` in `F8`)
+overflowed, saturated or underflowed before it was applied, and `f32`
+rounded twice. The rule is now widen once, narrow once: a format no wider
+than `f32` widens the stored value to `f64` (exact), forms the product or the
+direct quotient with the exact `f64` coefficient, rounds it to odd at 53 bits
+using the FMA residual, and narrows once with its correctly rounded
+`from_f64`. The division is still direct, so no reciprocal is formed and the
+overflow this ADR was written against cannot recur; `f64` covers every
+stored value and coefficient, so the only range limits left are the storage
+format's own. `f64` storage keeps its native single-rounding operation.
+
 ## Context
 
 Aequitas linear-unit conversion must support Eunomia's reduced-precision real
@@ -35,6 +50,8 @@ scaled together, while the imaginary component remains quadrature data.
 
 Eunomia owns `UnitScalar`, with native `scale_by_factor` and `divide_by_factor` operations. Implementations
 cover every shipped real `FloatElement` storage type and `Complex32`/`Complex64`.
+Each result is the stored value times or divided by the exact `f64`
+coefficient, rounded once into the storage format (revision 2026-12-14).
 Aequitas binds one generic quantity-conversion path to this provider seam. No
 imaginary-unit type or separate physical dimension is introduced.
 
@@ -50,6 +67,10 @@ imaginary-unit type or separate physical dimension is introduced.
 ## Verification
 
 - Eunomia tests scale a complex value componentwise and verify real embedding.
+- `tests/unit_scalar_rounding.rs` checks every byte format and every `F16`
+  and `Bf16` value against an exact integer oracle for the SI prefixes
+  `1e-24` to `1e24` and random coefficients, and samples `f32`, `F32` and
+  `Complex32` the same way.
 - Aequitas tests round-trip a complex length through a kilometer unit and
   derive complex electrical impedance from potential/current quantities.
 - Kwavers consumer contracts use typed pressure phasors and electrical

@@ -69,6 +69,15 @@ All notable changes to Eunomia are documented here.
   unequal (`cow.into_owned() == cow` now holds) (#286).
 - The rkyv `truncated_archive_is_rejected` test passes under `--release`; it
   checks rancor's error wording only where rancor renders it (#287).
+- `UnitScalar::scale_by_factor` and `divide_by_factor` round once for every
+  real storage type narrower than `f64` and for `Complex32` components: the
+  result is the stored value times or divided by the exact `f64` coefficient,
+  rounded once into the storage format. The coefficient was converted into
+  the storage format first, so an SI prefix outside its range overflowed,
+  saturated or underflowed before it was applied (`F16(1000)` divided by
+  `1e5` gave `0`, `F8(0.125)` scaled by `1000` gave `30` instead of `128`),
+  and `f32` rounded twice. Overflow and saturation now happen only when the
+  exact result is out of range (#285).
 
 - Append packed four-bit values at the logical end when a copied view has
   extra backing bytes. Preserve bytes beyond the region being appended.
