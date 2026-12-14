@@ -6,6 +6,10 @@ All notable changes to Eunomia are documented here.
 
 ### Added
 
+- `I8`, `I16` and `I32` gain `DivAssign`, `Rem` and `RemAssign` with the same
+  wrapping contract as `/` (`MIN % -1` is `0`; a zero divisor panics), aligning
+  their operator set with the float wrappers (#283).
+
 - `RealElement`, a sealed marker for every element type that is not `Complex`:
   the primitive floats and integers, `F16`, `Bf16`, `F32`, `F64`, `Bf8`, `Bf4`,
   `F8`, `F4`, `I8`, `I16` and `I32`. `FloatElement` has it as a supertrait.
@@ -28,7 +32,9 @@ All notable changes to Eunomia are documented here.
 - [major] `I8`, `I16` and `I32` `/` panics on a zero divisor in every build
   profile, as `i8`, `i16` and `i32` do. It returned `0`, a fabricated quotient
   indistinguishable from a real one. `MIN / -1` still wraps to `MIN`, the same
-  modular contract as `+`, `-` and `*` (#283).
+  modular contract as `+`, `-` and `*` (#283). `Complex<I8>`, `Complex<I16>`
+  and `Complex<I32>` division by a zero complex divisor panics the same way;
+  it returned `Complex::ZERO`.
 
 - [major] `NumericElement::abs` on signed integers (`I8`, `I16`, `I32`, `i8`
   through `i64`, `isize`) saturates `abs(MIN)` to `MAX` in every build profile.
@@ -56,9 +62,6 @@ All notable changes to Eunomia are documented here.
   `Complex::from_real(x).argument()` for every input: NaN gives NaN (it gave
   `π`, a plausible phase that hid the NaN), and `-0.0` gives `π` (it gave `0`,
   disagreeing with the complex path and C99 `carg`) (#284).
-- `I8`, `I16` and `I32` gain `DivAssign`, `Rem` and `RemAssign` with the same
-  wrapping contract as `/` (`MIN % -1` is `0`; a zero divisor panics), aligning
-  their operator set with the float wrappers (#283).
 
 - Append packed four-bit values at the logical end when a copied view has
   extra backing bytes. Preserve bytes beyond the region being appended.
