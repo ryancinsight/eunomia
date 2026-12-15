@@ -1,8 +1,10 @@
 //! Public complex product throughput for the native components (#349).
 //!
-//! The ordinary, mixed-scale and real-axis inputs take the first certified
-//! error-free path, the cancellation input the second, and the tie input
-//! falls back to the exact wide-accumulator kernel.
+//! The `*` operator evaluates the ordinary formula; the `exact_*` entries
+//! measure [`Complex::mul_correctly_rounded`]. For the correctly rounded
+//! product the ordinary, mixed-scale and real-axis inputs take the first
+//! certified error-free path, the cancellation input the second, and the tie
+//! input falls back to the exact wide-accumulator kernel.
 //!
 //! `f64_direct_dft_row` is the product-and-sum loop of a direct DFT, the
 //! reference transform of FFT test suites. Those suites run unoptimized, where
@@ -46,19 +48,22 @@ fn product_benchmarks(c: &mut Criterion) {
     );
 
     macro_rules! measure {
-        ($name:literal, $pair:ident) => {
+        ($name:literal, $exact:literal, $pair:ident) => {
             group.bench_function($name, |b| {
                 b.iter(|| black_box(black_box($pair.0) * black_box($pair.1)));
             });
+            group.bench_function($exact, |b| {
+                b.iter(|| black_box(black_box($pair.0).mul_correctly_rounded(black_box($pair.1))));
+            });
         };
     }
-    measure!("f64_ordinary", ordinary64);
-    measure!("f32_ordinary", ordinary32);
-    measure!("F64_ordinary", wrapped64);
-    measure!("f64_mixed_scale", mixed64);
-    measure!("f64_real_axis", real_axis64);
-    measure!("f64_cancellation", cancel64);
-    measure!("f64_tie", tie64);
+    measure!("f64_ordinary", "exact_f64_ordinary", ordinary64);
+    measure!("f32_ordinary", "exact_f32_ordinary", ordinary32);
+    measure!("F64_ordinary", "exact_F64_ordinary", wrapped64);
+    measure!("f64_mixed_scale", "exact_f64_mixed_scale", mixed64);
+    measure!("f64_real_axis", "exact_f64_real_axis", real_axis64);
+    measure!("f64_cancellation", "exact_f64_cancellation", cancel64);
+    measure!("f64_tie", "exact_f64_tie", tie64);
 
     // A dependent chain of products, as in a Givens or Householder update.
     let rotation = Complex::new(0.6_f64, 0.8);
@@ -91,6 +96,15 @@ fn product_benchmarks(c: &mut Criterion) {
             let mut sum = Complex::new(0.0_f64, 0.0);
             for (&x, &w) in black_box(&signal).iter().zip(black_box(&roots)) {
                 sum += x * w;
+            }
+            sum
+        });
+    });
+    group.bench_function("exact_f64_direct_dft_row", |b| {
+        b.iter(|| {
+            let mut sum = Complex::new(0.0_f64, 0.0);
+            for (&x, &w) in black_box(&signal).iter().zip(black_box(&roots)) {
+                sum += x.mul_correctly_rounded(w);
             }
             sum
         });

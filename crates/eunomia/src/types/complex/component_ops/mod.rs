@@ -16,5 +16,5 @@ mod sqrt;
 
 pub(super) use float_quotient::float_quotient;
 pub(super) use integer_quotient::integer_quotient;
-pub(super) use product::product;
+pub(super) use product::{exact_product, product};
 pub(crate) use sqrt::principal_sqrt;

@@ -136,9 +136,9 @@ fn complex_fmadd_preserves_a_small_factor_through_overflow_cancellation() {
     assert_eq!(q.re, 2.0_f64.powi(969));
 }
 
-/// #349: the native product takes a certified error-free path and falls back
-/// to the exact kernel near a midpoint. Each expected value is derived by
-/// hand from the exact products.
+/// #349: the correctly rounded product takes a certified error-free path and
+/// falls back to the exact kernel near a midpoint. Each expected value is
+/// derived by hand from the exact products.
 #[test]
 fn native_product_fast_path_keeps_single_rounding_and_zero_signs() {
     let epsilon = f64::EPSILON;
@@ -148,23 +148,26 @@ fn native_product_fast_path_keeps_single_rounding_and_zero_signs() {
     // Rounding the first product first lands on the tie and returns 1.
     let a = Complex::new(1.0 + epsilon, 1.5 * epsilon);
     let b = Complex::new(1.0 + epsilon, 1.0);
-    assert_eq!((a * b).re, 1.0 + epsilon);
+    assert_eq!(a.mul_correctly_rounded(b).re, 1.0 + epsilon);
+    // The ordinary formula rounds the first product to the tie and returns 1.
+    assert_eq!((a * b).re, 1.0);
 
     // Products sixty binades apart: re = 1 - 2⁻¹²⁰ rounds to 1, im = 2⁻⁵⁹.
     let tiny = 2.0_f64.powi(-60);
-    let q = Complex::new(1.0, tiny) * Complex::new(1.0, tiny);
+    let q = Complex::new(1.0, tiny).mul_correctly_rounded(Complex::new(1.0, tiny));
     assert_eq!([q.re, q.im], [1.0, 2.0 * tiny]);
 
     // z·conj(z): the imaginary products cancel exactly to +0.
-    let q = Complex::new(3.0_f64, 4.0) * Complex::new(3.0, -4.0);
+    let q = Complex::new(3.0_f64, 4.0).mul_correctly_rounded(Complex::new(3.0, -4.0));
     assert_eq!([q.re.to_bits(), q.im.to_bits()], [25.0_f64.to_bits(), 0]);
-    let q = Complex::new(3.0_f32, -4.0) * Complex::new(3.0, 4.0);
+    let q = Complex::new(3.0_f32, -4.0).mul_correctly_rounded(Complex::new(3.0, 4.0));
     assert_eq!([q.re.to_bits(), q.im.to_bits()], [25.0_f32.to_bits(), 0]);
 
     // Signed-zero products: re = (-0) - (-0) = +0, im = (-0) + (-0) = -0.
-    let q = Complex::new(-0.0_f64, -0.0) * Complex::new(1.0, 0.0);
+    let q = Complex::new(-0.0_f64, -0.0).mul_correctly_rounded(Complex::new(1.0, 0.0));
     assert_eq!([q.re.to_bits(), q.im.to_bits()], [0, (-0.0_f64).to_bits()]);
-    let q = Complex::new(F64(-0.0), F64(-0.0)) * Complex::new(F64(1.0), F64(0.0));
+    let q =
+        Complex::new(F64(-0.0), F64(-0.0)).mul_correctly_rounded(Complex::new(F64(1.0), F64(0.0)));
     assert_eq!(
         [q.re.0.to_bits(), q.im.0.to_bits()],
         [0, (-0.0_f64).to_bits()]

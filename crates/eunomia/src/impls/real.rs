@@ -71,8 +71,9 @@ macro_rules! impl_float_component {
                     }
                 }
 
-                // Always inlined: its one caller per format is the product
-                // kernel the operator dispatch calls, and a call here would
+                // Always inlined: its one caller per format is the correctly
+                // rounded product kernel behind `mul_correctly_rounded`, and a
+                // call here would
                 // copy the operands again in an unoptimized build and reload
                 // the kernel's constants on every product in an optimized one.
                 #[inline(always)]

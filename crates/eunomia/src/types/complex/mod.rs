@@ -25,9 +25,12 @@ mod reduce;
 /// arithmetic and trait surface the numeric stack relies on. Arithmetic is
 /// defined field-wise (`Add`/`Sub`/`Neg`) and by the complex product/quotient
 /// (`Mul`/`Div`), generic over the component scalar `T`. The complex-by-complex
-/// operators accept `'static` components and select range-safe kernels for the
-/// supported primitives and Eunomia storage types. Other component types use
-/// their own scalar operators.
+/// operators accept `'static` components. Floating-point products use the
+/// ordinary formula `(ac − bd) + (ad + bc)i`, rounding each real product, as
+/// `num_complex` and the FFT libraries do; [`Complex::mul_correctly_rounded`]
+/// rounds each component once from its exact value instead. Quotients select
+/// range-safe kernels for the supported primitives and Eunomia storage types.
+/// Other component types use their own scalar operators.
 /// Primitive integer products widen intermediates and apply the primitive
 /// overflow-checking policy if a final component is out of range.
 /// Primitive integer quotients truncate toward zero. They panic on zero divisors

@@ -1,55 +1,27 @@
-//! Complex products: exact fused products for floating components and
-//! widened checked products for primitive integers.
+//! Complex products: the ordinary formula for floating components, widened
+//! checked products for primitive integers, and the correctly rounded kernel
+//! behind [`Complex::mul_correctly_rounded`].
 
 use core::{
     any::Any,
     ops::{Add, Mul, Sub},
 };
 
-use crate::traits::private::ComplexComponent;
-use crate::{
-    impls::complex_integer, Bf16, Bf4, Bf8, FloatElement, NumericElement, F16, F32, F4, F64, F8,
-};
+use crate::{impls::complex_integer, FloatElement, NumericElement, F32, F64};
 
 use super::super::{ops::scalar_product, Complex};
 use super::dispatch::first_component;
 
-/// The correctly rounded product through the component kernel. Adding a
-/// negative zero preserves the sign of an exact sum of two negative-zero
-/// products without changing any nonzero result.
-#[inline(always)]
-fn rounded_product<T: ComplexComponent + Copy>(
+/// Each component of `a · b` rounded once from its exact value, through the
+/// component kernel. Adding a negative zero preserves the sign of an exact sum
+/// of two negative-zero products without changing any nonzero result.
+#[inline]
+pub(in crate::types::complex) fn exact_product<T: FloatElement>(
     a: Complex<T>,
     b: Complex<T>,
-    negative_zero: T,
 ) -> Complex<T> {
-    let [re, im] = T::component_product([a.re, a.im], [b.re, b.im], negative_zero);
+    let [re, im] = T::component_product([a.re, a.im], [b.re, b.im], T::from_f32(-0.0));
     Complex::new(re, im)
-}
-
-#[inline]
-fn exact_product<T: FloatElement>(a: Complex<T>, b: Complex<T>) -> Complex<T> {
-    rounded_product(a, b, T::from_f32(-0.0))
-}
-
-// The native formats name their signed zero as a literal, a constant in every
-// build where `from_f32` is a call in an unoptimized one. Named functions, not
-// closures: a closure coerced to a `fn` pointer is called through a shim.
-
-fn product_f64(a: Complex<f64>, b: Complex<f64>) -> Complex<f64> {
-    rounded_product(a, b, -0.0)
-}
-
-fn product_f32(a: Complex<f32>, b: Complex<f32>) -> Complex<f32> {
-    rounded_product(a, b, -0.0)
-}
-
-fn product_wrapped_f64(a: Complex<F64>, b: Complex<F64>) -> Complex<F64> {
-    rounded_product(a, b, F64(-0.0))
-}
-
-fn product_wrapped_f32(a: Complex<F32>, b: Complex<F32>) -> Complex<F32> {
-    rounded_product(a, b, F32(-0.0))
 }
 
 fn product_i128(a: Complex<i128>, b: Complex<i128>) -> Complex<i128> {
@@ -74,19 +46,17 @@ where
 /// a kernel here; `false` otherwise.
 #[inline]
 pub(in crate::types::complex) fn product<T: Any>(operands: &mut [Complex<T>; 2]) -> bool {
-    // `f64` first: the most common component pays a single type check.
+    // Floating components take the ordinary formula, as `num_complex`,
+    // `rustfft`, FFTW and `NumPy` do; their arms come first so an `f64`
+    // product pays a single type check. The reduced formats match no arm and
+    // take the same formula in the operator. The integer arms widen so that
+    // an intermediate product cannot overflow when the result fits.
     first_component!(
         operands,
-        product_f64,
-        product_f32,
-        product_wrapped_f64,
-        product_wrapped_f32,
-        exact_product::<F16>,
-        exact_product::<Bf16>,
-        exact_product::<Bf8>,
-        exact_product::<F8>,
-        exact_product::<Bf4>,
-        exact_product::<F4>,
+        scalar_product::<f64>,
+        scalar_product::<f32>,
+        scalar_product::<F64>,
+        scalar_product::<F32>,
         signed_product::<i8>,
         signed_product::<i16>,
         signed_product::<i32>,
