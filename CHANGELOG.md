@@ -4,11 +4,11 @@ All notable changes to Eunomia are documented here.
 
 ## [Unreleased]
 
-## [0.14.0] - 2026-12-14
+## [0.13.4] - 2026-12-15
 
-### Breaking
+### Changed
 
-- [major] The `*` operator (and `*=` and the reference forms) on
+- [patch] The `*` operator (and `*=` and the reference forms) on
   `Complex<f32>`, `Complex<f64>`, `Complex<F32>`, `Complex<F64>` and the
   reduced-precision float components evaluates the ordinary formula
   `(ac − bd) + (ad + bc)i` again, rounding each real product, as 0.12.1,
@@ -16,7 +16,7 @@ All notable changes to Eunomia are documented here.
   rounded each component once from its exact value, which cost 12 to 19
   times an ordinary product in release on the baseline x86-64 target without
   a hardware fused multiply-add, and kept Apollo's FFT correctness test near
-  its 60-second timeout. Results now differ from 0.13.x
+  its 60-second timeout. Results now differ from 0.12.2 through 0.13.3
   in the last place when a component's two products nearly cancel, and a
   component can overflow or flush to zero when an intermediate product does
   even though the exact component is representable.
@@ -28,7 +28,10 @@ All notable changes to Eunomia are documented here.
   intermediate overflow or underflow. Use it for residuals, determinants and
   reference results. `mul_add` (`scalar_fmadd`) and `norm_sqr` keep their
   single-rounding contracts, and integer components keep their widened
-  products. `eunomia-derive` stays at 0.13.0.
+  products. The public API only grows, so this ships as a patch, as 0.12.2
+  shipped the opposite change; crates on 0.13 pick it up with a lockfile
+  update. Only the `eunomia` crate moves to 0.13.4; `eunomia-derive` stays at
+  0.13.0.
 
 ## [0.13.3] - 2026-12-14
 
