@@ -3,7 +3,7 @@
 Status: Accepted  \
 Date: 2026-10-19  \
 Change class: [major] (pre-1.0 minor boundary)  \
-Delivery: EUNOMIA-NUMPY-030-UNRELEASED-BUNDLE
+Delivery: eunomia 0.12.0 (tag `crate-eunomia-v0.12.0`, `b2477bd8fde1`)
 Revision 2026-10-29: the bundle ships in the 0.12.0 cohort because Eunomia
 0.11.0 was published on 2026-10-26 before this merge; the accepted decision
 (NumPy/PyO3 0.30 optional boundary, bridge-first consumer order) is

@@ -4,7 +4,7 @@
 
 use core::{
     any::Any,
-    ops::{Add, Mul, Neg, Sub},
+    ops::{Add, Mul, Sub},
 };
 
 use crate::{impls::complex_integer, FloatElement, NumericElement, F32, F64};
@@ -12,16 +12,20 @@ use crate::{impls::complex_integer, FloatElement, NumericElement, F32, F64};
 use super::super::{ops::scalar_product, Complex};
 use super::dispatch::first_component;
 
-/// Each component of `a · b` rounded once from its exact value.
+/// Each component of `a · b` rounded once from its exact value, through the
+/// component kernel. Adding a negative zero preserves the sign of an exact sum
+/// of two negative-zero products without changing any nonzero result.
 #[inline]
-pub(in crate::types::complex) fn exact_product<T: FloatElement + Neg<Output = T>>(
+pub(in crate::types::complex) fn exact_product<T: FloatElement>(
     a: Complex<T>,
     b: Complex<T>,
 ) -> Complex<T> {
-    // Adding negative zero preserves the sign of an exact sum of two
-    // negative-zero products without changing any nonzero result.
-    let negative_zero = T::from_f32(-0.0);
-    a.scalar_fmadd(b, Complex::new(negative_zero, negative_zero))
+    let [re, im] = T::component_product([a.re, a.im], [b.re, b.im], T::from_f32(-0.0));
+    Complex::new(re, im)
+}
+
+fn product_i128(a: Complex<i128>, b: Complex<i128>) -> Complex<i128> {
+    complex_integer::checked_mul_i128(a, b).unwrap_or_else(|| scalar_product(a, b))
 }
 
 #[inline]
@@ -38,18 +42,17 @@ where
         .unwrap_or_else(|| scalar_product(left, right))
 }
 
+/// The product of `operands`, into `operands[0]`, when the component type has
+/// a kernel here; `false` otherwise.
 #[inline]
-pub(in crate::types::complex) fn product<T: Any + Clone>(
-    left: &Complex<T>,
-    right: &Complex<T>,
-) -> Option<Complex<T>> {
+pub(in crate::types::complex) fn product<T: Any>(operands: &mut [Complex<T>; 2]) -> bool {
     // Floating components take the ordinary formula, as `num_complex`,
-    // rustfft, FFTW and NumPy do; their arms come first so an `f64` product
-    // pays a single type check before it. The integer arms widen so that an
-    // intermediate product cannot overflow when the result fits.
+    // `rustfft`, FFTW and `NumPy` do; their arms come first so an `f64`
+    // product pays a single type check. The reduced formats match no arm and
+    // take the same formula in the operator. The integer arms widen so that
+    // an intermediate product cannot overflow when the result fits.
     first_component!(
-        left,
-        right,
+        operands,
         scalar_product::<f64>,
         scalar_product::<f32>,
         scalar_product::<F64>,
@@ -59,7 +62,7 @@ pub(in crate::types::complex) fn product<T: Any + Clone>(
         signed_product::<i32>,
         signed_product::<i64>,
         signed_product::<isize>,
-        |a, b| complex_integer::checked_mul_i128(a, b).unwrap_or_else(|| scalar_product(a, b)),
+        product_i128,
         unsigned_product::<u8>,
         unsigned_product::<u16>,
         unsigned_product::<u32>,

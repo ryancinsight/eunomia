@@ -13,7 +13,7 @@ All notable changes to Eunomia are documented here.
   reduced-precision float components evaluates the ordinary formula
   `(ac − bd) + (ad + bc)i` again, rounding each real product, as 0.12.1,
   `num_complex`, rustfft, FFTW and NumPy do (#351, #353). Since 0.12.2 it
-  rounded each component once from its exact value, which cost 13 to 19
+  rounded each component once from its exact value, which cost 12 to 19
   times an ordinary product in release on the baseline x86-64 target without
   a hardware fused multiply-add, and kept Apollo's FFT correctness test near
   its 60-second timeout. Results now differ from 0.13.x
@@ -29,6 +29,28 @@ All notable changes to Eunomia are documented here.
   reference results. `mul_add` (`scalar_fmadd`) and `norm_sqr` keep their
   single-rounding contracts, and integer components keep their widened
   products. `eunomia-derive` stays at 0.13.0.
+
+## [0.13.3] - 2026-12-14
+
+### Changed
+
+- [patch] Debug-built complex products and quotients cost a third to four
+  fifths fewer instructions, the main cost of Apollo's debug FFT tests, whose
+  direct-DFT oracles multiply complex numbers in a loop. A `Complex<f64>`
+  product took about 1 410 instructions in 0.13.2: two separate component
+  kernels, 26 `f64::abs` calls and three `Any` downcasts to reach the `f64`
+  kernel. Both components are now certified together, splitting each factor
+  once for its two products; magnitudes are a comparison rather than a call;
+  and the operator dispatch downcasts the operand pair once, skipping
+  component types of another size without one. The native `f32`/`f64`
+  quotient fast paths are written per format instead of over a generic
+  component. Debug instructions per operation: `Complex<f64>` product 1 410 to
+  940, `Complex<f32>` 1 520 to 960, `Complex<F64>` 3 150 to 1 020,
+  `Complex<f64>` quotient 2 500 to 550, `Complex<i32>` product 2 340 to
+  1 390. Release builds are unchanged. Results are unchanged bit for bit, and
+  the differential sweeps now check the product kernel against the exact
+  kernel too. Only the `eunomia` crate moves to 0.13.3; `eunomia-derive`
+  stays at 0.13.0.
 
 ## [0.13.2] - 2026-12-14
 

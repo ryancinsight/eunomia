@@ -30,10 +30,13 @@ impl<T: Add<Output = T> + Sub<Output = T> + Mul<Output = T> + Clone + 'static> M
     type Output = Self;
     #[inline(always)]
     fn mul(self, other: Self) -> Self {
-        if let Some(product) = component_ops::product(&self, &other) {
+        let mut operands = [self, other];
+        if component_ops::product(&mut operands) {
+            let [product, _] = operands;
             return product;
         }
-        scalar_product(self, other)
+        let [left, right] = operands;
+        scalar_product(left, right)
     }
 }
 
@@ -57,17 +60,21 @@ impl<
     type Output = Self;
     #[inline(always)]
     fn div(self, other: Self) -> Self {
-        if let Some(quotient) = component_ops::integer_quotient(&self, &other) {
+        // The two component families are disjoint, so their order changes
+        // no result; the floating one, the common case, goes first.
+        let mut operands = [self, other];
+        if component_ops::float_quotient(&mut operands)
+            || component_ops::integer_quotient(&mut operands)
+        {
+            let [quotient, _] = operands;
             return quotient;
         }
-        if let Some(quotient) = component_ops::float_quotient(&self, &other) {
-            return quotient;
-        }
+        let [num, other] = operands;
         let denom = other.re.clone() * other.re.clone() + other.im.clone() * other.im.clone();
         Self {
-            re: (self.re.clone() * other.re.clone() + self.im.clone() * other.im.clone())
+            re: (num.re.clone() * other.re.clone() + num.im.clone() * other.im.clone())
                 / denom.clone(),
-            im: (self.im * other.re.clone() - self.re * other.im) / denom,
+            im: (num.im * other.re.clone() - num.re * other.im) / denom,
         }
     }
 }

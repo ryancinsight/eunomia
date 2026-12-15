@@ -21,6 +21,21 @@ pub(crate) mod private {
             right: [Self; 2],
             addend: Self,
         ) -> Self;
+
+        /// The complex product `[l₀·r₀ - l₁·r₁, l₀·r₁ + l₁·r₀]`, each
+        /// component `component_fmadd` with the signed-zero addend `zero`.
+        /// The native formats override it to share work between the two.
+        #[inline]
+        fn component_product(left: [Self; 2], right: [Self; 2], zero: Self) -> [Self; 2]
+        where
+            Self: Copy,
+        {
+            let [first, second] = right;
+            [
+                Self::component_fmadd::<true>(left, right, zero),
+                Self::component_fmadd::<false>(left, [second, first], zero),
+            ]
+        }
     }
 }
 

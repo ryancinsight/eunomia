@@ -10,7 +10,7 @@
 
 extern crate std;
 
-use super::{certified_fmadd, NativeBinary};
+use super::{binary32, binary64, NativeBinary};
 use crate::convert::Ieee;
 use crate::ops::{fused_limbs, fused_sum};
 use crate::traits::private::ComplexComponent;
@@ -20,11 +20,29 @@ trait Exact: NativeBinary + ComplexComponent {
     const BITS: u32;
     const FRACTION: u32;
     fn exact<const SUBTRACT: bool>(left: [Self; 2], right: [Self; 2], addend: Self) -> Self;
+    /// The certified path alone, `None` where it falls back.
+    fn certified_fmadd<const SUBTRACT: bool>(
+        left: [Self; 2],
+        right: [Self; 2],
+        addend: Self,
+    ) -> Option<Self>;
+    /// The certified complex product alone.
+    fn certified_product(left: [Self; 2], right: [Self; 2], zero: Self) -> [Option<Self>; 2];
     fn to_raw(self) -> u64;
     fn from_raw(bits: u64) -> Self;
 }
 
 impl Exact for f64 {
+    fn certified_fmadd<const SUBTRACT: bool>(
+        left: [Self; 2],
+        right: [Self; 2],
+        addend: Self,
+    ) -> Option<Self> {
+        binary64::certified_fmadd::<SUBTRACT>(left, right, addend)
+    }
+    fn certified_product(left: [Self; 2], right: [Self; 2], zero: Self) -> [Option<Self>; 2] {
+        binary64::certified_product(left, right, zero)
+    }
     const BITS: u32 = 64;
     const FRACTION: u32 = 52;
     fn exact<const SUBTRACT: bool>(left: [Self; 2], right: [Self; 2], addend: Self) -> Self {
@@ -50,6 +68,16 @@ impl Exact for f64 {
 }
 
 impl Exact for f32 {
+    fn certified_fmadd<const SUBTRACT: bool>(
+        left: [Self; 2],
+        right: [Self; 2],
+        addend: Self,
+    ) -> Option<Self> {
+        binary32::certified_fmadd::<SUBTRACT>(left, right, addend)
+    }
+    fn certified_product(left: [Self; 2], right: [Self; 2], zero: Self) -> [Option<Self>; 2] {
+        binary32::certified_product(left, right, zero)
+    }
     const BITS: u32 = 32;
     const FRACTION: u32 = 23;
     fn exact<const SUBTRACT: bool>(left: [Self; 2], right: [Self; 2], addend: Self) -> Self {
@@ -134,6 +162,10 @@ type Case<T> = ([T; 2], [T; 2], T);
 struct Tally {
     cases: u64,
     certified: u64,
+    /// Complex-product components checked, and those the certified product
+    /// placed.
+    product_components: u64,
+    product_certified: u64,
 }
 
 fn check<T: Exact, const SUBTRACT: bool>(tally: &mut Tally, (left, right, addend): Case<T>) {
@@ -149,9 +181,42 @@ fn check<T: Exact, const SUBTRACT: bool>(tally: &mut Tally, (left, right, addend
         addend.to_raw()
     );
     tally.cases += 1;
-    if let Some(fast) = certified_fmadd::<T, SUBTRACT>(left, right, addend) {
+    if let Some(fast) = T::certified_fmadd::<SUBTRACT>(left, right, addend) {
         assert_eq!(fast.to_raw(), expected, "certified path diverged");
         tally.certified += 1;
+    }
+}
+
+/// The complex product of the case's factors, with either signed zero for
+/// its addend, against two exact-kernel components: the shared-split product
+/// kernel must agree with `component_fmadd` bit for bit.
+fn check_product<T: Exact>(tally: &mut Tally, (left, right, _): Case<T>) {
+    let [first, second] = right;
+    for zero in [-T::ZERO, T::ZERO] {
+        let expected = [
+            T::exact::<true>(left, right, zero).to_raw(),
+            T::exact::<false>(left, [second, first], zero).to_raw(),
+        ];
+        let dispatched = T::component_product(left, right, zero).map(T::to_raw);
+        let raw = |pair: [T; 2]| pair.map(T::to_raw);
+        assert_eq!(
+            dispatched,
+            expected,
+            "product left={:x?} right={:x?} zero={:x}",
+            raw(left),
+            raw(right),
+            zero.to_raw()
+        );
+        for (certified, expected) in T::certified_product(left, right, zero)
+            .into_iter()
+            .zip(expected)
+        {
+            tally.product_components += 1;
+            if let Some(certified) = certified {
+                assert_eq!(certified.to_raw(), expected, "certified product diverged");
+                tally.product_certified += 1;
+            }
+        }
     }
 }
 
@@ -347,6 +412,7 @@ fn exhaustive_specials<T: Exact>() -> Tally {
                     for &c in &values {
                         check_both(&mut tally, ([a0, a1], [b0, b1], c));
                     }
+                    check_product(&mut tally, ([a0, a1], [b0, b1], T::ZERO));
                 }
             }
         }
@@ -420,7 +486,9 @@ fn sweep<T: Exact>(seed: u64, cases: u64) -> [(&'static str, Tally); 8] {
     generators::<T>().map(|(name, generate)| {
         let mut tally = Tally::default();
         for _ in 0..cases {
-            check_both(&mut tally, generate(&mut stream));
+            let case = generate(&mut stream);
+            check_both(&mut tally, case);
+            check_product(&mut tally, case);
         }
         (name, tally)
     })
@@ -433,6 +501,12 @@ fn assert_coverage(tallies: &[(&'static str, Tally)]) {
         let share = tally.certified as f64 / tally.cases as f64;
         if matches!(*name, "ordinary" | "zero factors") {
             assert!(share > 0.999, "{name}: certified share {share}");
+        }
+        // Every family's factors are also multiplied as complex numbers; the
+        // ordinary ones must stay on the certified product.
+        let share = tally.product_certified as f64 / tally.product_components as f64;
+        if *name == "ordinary" {
+            assert!(share > 0.999, "{name}: certified product share {share}");
         }
         // Every family must exercise both paths except the ordinary ones.
         if matches!(*name, "cancellation" | "ties" | "range edges") {
@@ -458,9 +532,12 @@ fn binary32_matches_the_exact_kernel() {
 
 #[test]
 fn special_values_match_the_exact_kernel_exhaustively() {
-    // 14^5 operand tuples, each for both signs of the second product.
-    assert_eq!(exhaustive_specials::<f64>().cases, 2 * 14_u64.pow(5));
-    assert_eq!(exhaustive_specials::<f32>().cases, 2 * 14_u64.pow(5));
+    // 14^5 operand tuples, each for both signs of the second product, and
+    // the complex product of every 14^4 factor pair with both signed zeros.
+    for tally in [exhaustive_specials::<f64>(), exhaustive_specials::<f32>()] {
+        assert_eq!(tally.cases, 2 * 14_u64.pow(5));
+        assert_eq!(tally.product_components, 4 * 14_u64.pow(4));
+    }
 }
 
 #[test]
@@ -475,9 +552,11 @@ fn heavy_sweep_matches_the_exact_kernel() {
         assert_coverage(&tallies);
         for (name, tally) in &tallies {
             std::println!(
-                "{format} {name}: {} cases, {} certified",
+                "{format} {name}: {} cases, {} certified; {} product components, {} certified",
                 tally.cases,
-                tally.certified
+                tally.certified,
+                tally.product_components,
+                tally.product_certified
             );
         }
     }
