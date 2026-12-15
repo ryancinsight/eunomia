@@ -166,3 +166,28 @@ fn rounds_once() {
         atanh
     );
 }
+
+#[test]
+fn inverse_distances_survive_underflow_and_overflow() {
+    let tiny = f64::from_bits(1);
+    for y in [tiny, -tiny] {
+        let at_cut = Complex::new(1.0, y).acos();
+        assert_eq!(at_cut.re, tiny.sqrt());
+        assert_eq!(at_cut.im, -tiny.sqrt().copysign(y));
+        let near_pole = Complex::new(1.0, y).atanh();
+        assert!((near_pole.re - (core::f64::consts::LN_2 - tiny.ln()) * 0.5).abs() < 1e-12);
+        assert_eq!(Complex::new(0.25, y).asin().im, y);
+        assert_eq!(Complex::new(2.0, y).acosh().im, y);
+    }
+    // A normal squared ordinate can still underflow after division by a large distance.
+    let wide = Complex::new(1e100_f64, 1e-150);
+    assert!((wide.acosh().im * 1e250 - 1.0).abs() < 1e-15);
+    assert!((wide.acos().re * 1e250 - 1.0).abs() < 1e-15);
+    let wide32 = Complex::new(1e15_f32, 1e-15);
+    assert!((wide32.acosh().im * 1e30 - 1.0).abs() < 1e-6);
+    let z = Complex::new(1e150_f64, 1e150);
+    assert!((z.acosh().im - core::f64::consts::FRAC_PI_4).abs() < 1e-15);
+    assert!((z.atanh().re * 2e150 - 1.0).abs() < 1e-15);
+    let small = Complex::new(1.0_f32, f32::from_bits(1));
+    assert_eq!(small.acosh().re, small.im.sqrt());
+}

@@ -119,49 +119,86 @@ pub(super) fn cosh(x: F, y: F) -> Pair {
 // Rationalize each distance minus its axial part. Keep y outside
 // the square root near the real axis, where y*y can underflow.
 #[inline]
-fn ellipse(x: F, y: F) -> (F, F, F) {
+fn ellipse<const COSINE: bool>(x: F, y: F) -> Pair {
+    let angle = |width| {
+        if COSINE {
+            atan2(width, x)
+        } else {
+            atan2(x, width)
+        }
+    };
     let u = x.abs();
     let v = y.abs();
     if x == 0.0 {
-        return (real_asinh(v), x, FRAC_PI_2);
+        return (real_asinh(v), if COSINE { FRAC_PI_2 } else { x });
     }
     if u.max(v) > sqrt(F::MAX) * 0.25 {
-        return (log_abs(u, v) + LN_2, atan2(x, v), atan2(v, x));
+        return (log_abs(u, v) + LN_2, angle(v));
     }
     if x.is_nan() || y.is_nan() {
-        return (F::NAN, F::NAN, F::NAN);
+        return (F::NAN, F::NAN);
     }
-    let p = hypot(u + 1.0, v);
-    let q = hypot(u - 1.0, v);
+    // The large-input guard bounds both squares. Only the distance to
+    // +1 can underflow, so retain scaled hypot near that branch point.
+    let far = u + 1.0;
+    let near = (u - 1.0).abs();
+    let vv = v * v;
+    let p = sqrt(far * far + vv);
+    let q2 = near * near + vv;
+    let q = if q2 < F::MIN_POSITIVE {
+        hypot(near, v)
+    } else {
+        sqrt(q2)
+    };
     let a = p * 0.5 + q * 0.5;
-    let d = if v == 0.0 {
-        0.0
+    // b2 is A - max(1, |x|). For normal distances rationalize it
+    // once, then take only one root per output coordinate.
+    let (height, width) = if vv >= F::MIN_POSITIVE * (p + far) {
+        let b2 = 0.5 * (vv / (p + far) + vv / (q + near));
+        let (h, w) = if u <= 1.0 {
+            (b2, near + b2)
+        } else {
+            (near + b2, b2)
+        };
+        (sqrt(h * (a + 1.0)), sqrt(w * (a + u)))
+    } else if near == 0.0 {
+        // At the branch point both coordinates approach sqrt(|y|).
+        let root = sqrt(v);
+        (root, root)
     } else {
-        v / (p + (u + 1.0)) + v / (q + (u - 1.0).abs())
+        // Here |y| is negligible compared with the gap to 1. Keep it
+        // unsquared so the small coordinate survives down to subnormals.
+        let gap = sqrt(near * far);
+        if u < 1.0 {
+            (v / gap, gap)
+        } else {
+            // Round the small angle once, even for the least subnormal.
+            return (
+                real_asinh(gap),
+                if COSINE {
+                    if x > 0.0 {
+                        v / gap
+                    } else {
+                        2.0 * FRAC_PI_2
+                    }
+                } else {
+                    FRAC_PI_2.copysign(x)
+                },
+            );
+        }
     };
-    let b = sqrt(v) * sqrt(d * 0.5);
-    let height = if u <= 1.0 {
-        b * sqrt(a + 1.0)
-    } else {
-        sqrt((u - 1.0) + b * b) * sqrt(a + 1.0)
-    };
-    let width = if u >= 1.0 {
-        b * sqrt(a + u)
-    } else {
-        sqrt((1.0 - u) + b * b) * sqrt(a + u)
-    };
-    (real_asinh(height), atan2(x, width), atan2(width, x))
+    (real_asinh(height), angle(width))
 }
 pub(super) fn asin(x: F, y: F) -> Pair {
-    let (r, t, _) = ellipse(x, y);
+    let (r, t) = ellipse::<false>(x, y);
     (t, r.copysign(y))
 }
 pub(super) fn acos(x: F, y: F) -> Pair {
-    let (r, _, t) = ellipse(x, y);
+    let (r, t) = ellipse::<true>(x, y);
     (t, -r.copysign(y))
 }
 pub(super) fn acosh(x: F, y: F) -> Pair {
-    let (r, _, t) = ellipse(x, y);
+    let (r, t) = ellipse::<true>(x, y);
     (r, t.copysign(y))
 }
 pub(super) fn asinh(x: F, y: F) -> Pair {
@@ -183,8 +220,7 @@ pub(super) fn atanh(x: F, y: F) -> Pair {
     if x.is_nan() || y.is_nan() {
         return (F::NAN, F::NAN);
     }
-    let r = hypot(1.0 - u, v);
-    let re = if u.max(v) > sqrt(F::MAX) * 0.25 {
+    if u.max(v) > sqrt(F::MAX) * 0.25 {
         let m = u.max(v);
         let a = u / m;
         let b = v / m;
@@ -192,10 +228,15 @@ pub(super) fn atanh(x: F, y: F) -> Pair {
             ((a / (a * a + b * b)) / m).copysign(x),
             FRAC_PI_2.copysign(y),
         );
-    } else if r < sqrt(F::MIN_POSITIVE) * 4.0 {
+    }
+    // Square the distance directly after excluding overflow. Near a pole
+    // use log distances so neither the ratio nor its reciprocal overflows.
+    let delta = 1.0 - u;
+    let r2 = delta * delta + v * v;
+    let re = if r2 < F::MIN_POSITIVE * 16.0 {
         0.5 * (log_abs(1.0 + u, v) - log_abs(1.0 - u, v))
     } else {
-        0.25 * log1p((4.0 * u / r) / r)
+        0.25 * log1p(4.0 * u / r2)
     };
     let im = 0.5 * atan2(2.0 * y, (1.0 - u) * (1.0 + u) - v * v);
     (re.copysign(x), im)
