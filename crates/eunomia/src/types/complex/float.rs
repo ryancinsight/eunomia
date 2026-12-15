@@ -5,6 +5,7 @@ use super::Complex;
 use crate::traits::{FloatElement, NumericElement};
 use core::ops::Neg;
 
+mod elementary;
 mod power;
 
 /// Euclidean remainder of an integral-valued finite dividend modulo the
@@ -154,6 +155,9 @@ impl<T: FloatElement + Neg<Output = T>> Complex<T> {
     /// component pair survives an overflowing magnitude.
     #[inline]
     pub fn exp(self) -> Self {
+        if self.im == T::ZERO {
+            return Self::new(self.re.exp(), self.im);
+        }
         let r = self.re.exp();
         if r.is_finite() || r.is_nan() {
             return Self {

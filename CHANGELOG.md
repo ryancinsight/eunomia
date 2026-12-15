@@ -4,6 +4,10 @@ All notable changes to Eunomia are documented here.
 
 ## [Unreleased]
 
+## [0.13.5] - 2026-12-15
+
+- [patch] Add fourteen complex elementary functions with principal inverse branches, signed cuts and f32 evaluation for reduced formats (#357). Preserve signed imaginary zero in complex exp on the real axis.
+
 ## [0.13.4] - 2026-12-15
 
 ### Changed
