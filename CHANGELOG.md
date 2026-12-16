@@ -4,6 +4,12 @@ All notable changes to Eunomia are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- [patch] `positive_scaled_product_ratio` evaluates `scale * A / (A ± B)` for a
+  product of three positive finite binary64 factors over a product of four,
+  with one final rounding (#323).
+
 ## [0.13.6] - 2026-12-16
 
 ### Performance
