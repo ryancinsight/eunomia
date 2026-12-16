@@ -476,5 +476,9 @@ pub(crate) fn dekker_product<T: NativeBinary>(a: T, b: T) -> (T, T) {
     T::dekker_product(a, b)
 }
 
+/// The whole-product kernels behind `mul_correctly_rounded` (#353), tried
+/// before `certified_product` for the negative-zero addend of a product.
+pub(super) mod product;
+
 #[cfg(test)]
 mod tests;

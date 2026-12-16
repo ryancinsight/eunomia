@@ -4,6 +4,26 @@ All notable changes to Eunomia are documented here.
 
 ## [Unreleased]
 
+## [0.13.6] - 2026-12-16
+
+### Performance
+
+- [patch] `Complex::mul_correctly_rounded` on `f64`, `f32`, `F64` and `F32`
+  evaluates the whole product with one branch-free certificate per format in
+  optimized builds, with the same bits for every input (#353). `f32`
+  products are exact in `f64`, so each component is one round-to-odd sum
+  narrowed once, for every finite input. `f64` checks the range conditions
+  once on the four factors, computes the four residuals with a fused
+  multiply-add where the CPU has one (detected at run time on x86-64) or with
+  Veltkamp splits otherwise, and certifies both components without branches;
+  a component the certificate cannot place takes the 0.13.3 per-component
+  path, out of line. Release, on the baseline x86-64 target with FMA
+  detected, against 0.13.5: an ordinary `f64` product from about 17 ns to
+  10 ns, `f32` from about 19 ns to 7.5 ns, a 150-point direct-DFT row from
+  about 2.6 µs to 1.4 µs; nearly cancelling products cost about the same or
+  up to 15% more, and ties the same. Unoptimized builds keep the 0.13.3
+  shared-split kernel and its cost.
+
 ## [0.13.5] - 2026-12-15
 
 - [patch] Add fourteen complex elementary functions with principal inverse branches, signed cuts and f32 evaluation for reduced formats (#357). Preserve signed imaginary zero in complex exp on the real axis.

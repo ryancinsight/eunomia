@@ -1,6 +1,6 @@
 //! `RealElement` impls for every shipped element type except `Complex`.
 
-use super::native_fused::{binary32, binary64};
+use super::native_fused::{binary32, binary64, product};
 use crate::convert::{Finite, Ieee};
 use crate::ops::{fused_limbs, fused_sum};
 use crate::traits::{private::ComplexComponent, NumericElement, RealElement};
@@ -83,6 +83,31 @@ macro_rules! impl_float_component {
                     zero: Self,
                 ) -> [Self; 2] {
                     let [first, second] = right;
+                    // A product's addend is `-0` (#353): the whole-product
+                    // kernel certifies both components at once and marks a
+                    // component it cannot place as NaN, never a certified
+                    // value. Only that component takes the per-component
+                    // path; the other keeps the kernel's work. Unoptimized
+                    // builds keep the shared-split kernel below, whose
+                    // statement macros cost about 30% less there than the
+                    // whole-product kernel's calls; both give the same bits.
+                    // Unit tests take it in every build, so the debug sweeps
+                    // check this dispatch too.
+                    let whole = cfg!(test) || !cfg!(debug_assertions);
+                    if whole && zero.to_bits() == (-0.0 as $ty).to_bits() {
+                        let [re, im] = product::$kernel(left, right);
+                        let re = if re == re {
+                            re
+                        } else {
+                            uncertified::<true>(left, right, zero)
+                        };
+                        let im = if im == im {
+                            im
+                        } else {
+                            uncertified::<false>(left, [second, first], zero)
+                        };
+                        return [re, im];
+                    }
                     let [re, im] = $kernel::certified_product(left, right, zero);
                     [
                         match re {
@@ -95,6 +120,19 @@ macro_rules! impl_float_component {
                         },
                     ]
                 }
+            }
+
+            /// A product component the whole-product kernel left uncertified:
+            /// the per-component certificate, then the exact kernel. Out of
+            /// line, so the whole-product path stays small in a product loop.
+            #[cold]
+            #[inline(never)]
+            fn uncertified<const SUBTRACT: bool>(
+                left: [$ty; 2],
+                right: [$ty; 2],
+                zero: $ty,
+            ) -> $ty {
+                <$ty as ComplexComponent>::component_fmadd::<SUBTRACT>(left, right, zero)
             }
 
             /// The exact kernel, kept out of line so the certified path stays

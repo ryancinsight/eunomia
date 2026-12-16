@@ -132,6 +132,21 @@ pub(crate) fn odd_product(a: f64, b: f64) -> f64 {
     odd_adjusted(nearest, error)
 }
 
+/// The exact sum `a + b`, rounded to odd at the 53 bits of `f64`.
+///
+/// Knuth's two-sum gives the error of the rounded sum exactly whenever the sum
+/// does not overflow, so the single-rounding argument of [`odd_product`]
+/// applies to the narrowing. `Complex<f32>` products form both component
+/// products exactly in `f64` and narrow this sum once.
+#[inline]
+pub(crate) fn odd_sum(a: f64, b: f64) -> f64 {
+    let nearest = a + b;
+    let b_virtual = nearest - a;
+    let a_virtual = nearest - b_virtual;
+    let error = (a - a_virtual) + (b - b_virtual);
+    odd_adjusted(nearest, error)
+}
+
 /// The exact quotient `a / b`, rounded to odd at the 53 bits of `f64`.
 ///
 /// The quotient is formed directly, never as `a * (1 / b)`, so a divisor

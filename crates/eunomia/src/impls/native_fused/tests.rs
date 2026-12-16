@@ -16,7 +16,7 @@ use crate::ops::{fused_limbs, fused_sum};
 use crate::traits::private::ComplexComponent;
 
 /// The exact kernel, called directly with no fast path in front of it.
-trait Exact: NativeBinary + ComplexComponent {
+trait Exact: NativeBinary + ComplexComponent + whole_product::Whole {
     const BITS: u32;
     const FRACTION: u32;
     fn exact<const SUBTRACT: bool>(left: [Self; 2], right: [Self; 2], addend: Self) -> Self;
@@ -166,6 +166,9 @@ struct Tally {
     /// placed.
     product_components: u64,
     product_certified: u64,
+    /// Whole products checked, and those the selected kernel placed whole.
+    whole_products: u64,
+    whole_certified: u64,
 }
 
 fn check<T: Exact, const SUBTRACT: bool>(tally: &mut Tally, (left, right, addend): Case<T>) {
@@ -197,6 +200,9 @@ fn check_product<T: Exact>(tally: &mut Tally, (left, right, _): Case<T>) {
             T::exact::<true>(left, right, zero).to_raw(),
             T::exact::<false>(left, [second, first], zero).to_raw(),
         ];
+        if zero.to_raw() != 0 {
+            whole_product::check(tally, left, right, expected);
+        }
         let dispatched = T::component_product(left, right, zero).map(T::to_raw);
         let raw = |pair: [T; 2]| pair.map(T::to_raw);
         assert_eq!(
@@ -226,6 +232,7 @@ fn check_both<T: Exact>(tally: &mut Tally, case: Case<T>) {
 }
 
 mod cases;
+mod whole_product;
 use cases::{exhaustive_specials, generators};
 
 fn sweep<T: Exact>(seed: u64, cases: u64) -> [(&'static str, Tally); 8] {
@@ -255,6 +262,7 @@ fn assert_coverage(tallies: &[(&'static str, Tally)]) {
         if *name == "ordinary" {
             assert!(share > 0.999, "{name}: certified product share {share}");
         }
+        whole_product::assert_coverage(name, tally);
         // Every family must exercise both paths except the ordinary ones.
         if matches!(*name, "cancellation" | "ties" | "range edges") {
             assert!(
