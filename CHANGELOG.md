@@ -4,38 +4,43 @@ All notable changes to Eunomia are documented here.
 
 ## [Unreleased]
 
-## [0.14.1] - 2026-12-14
+## [0.13.6] - 2026-12-16
 
 ### Performance
 
 - [patch] `Complex::mul_correctly_rounded` on `f64`, `f32`, `F64` and `F32`
-  evaluates the whole product in one kernel per format instead of two
-  component kernels, with the same bits for every input (#353). The kernel is
-  a `ComplexComponent` method, so each format reaches it by static dispatch.
-  `f32` products are exact in `f64`, so each component is one round-to-odd
-  sum narrowed once, for every finite input. `f64` checks the range
-  conditions once on the four factors, computes the four residuals with a
-  fused multiply-add where the CPU has one (detected at run time on x86-64),
-  and certifies both components without branches; a component the
-  certificate cannot place still takes the per-component path. Release, on
-  the baseline x86-64 target with FMA detected: an ordinary `f64` product
-  from about 29 ns to 10 ns, `f32` from about 18 ns to 7.5 ns, a 150-point
-  direct-DFT row from about 4.3 µs to 1.4 µs. Unoptimized builds are about
-  the same as before.
+  evaluates the whole product with one branch-free certificate per format in
+  optimized builds, with the same bits for every input (#353). `f32`
+  products are exact in `f64`, so each component is one round-to-odd sum
+  narrowed once, for every finite input. `f64` checks the range conditions
+  once on the four factors, computes the four residuals with a fused
+  multiply-add where the CPU has one (detected at run time on x86-64) or with
+  Veltkamp splits otherwise, and certifies both components without branches;
+  a component the certificate cannot place takes the 0.13.3 per-component
+  path, out of line. Release, on the baseline x86-64 target with FMA
+  detected, against 0.13.5: an ordinary `f64` product from about 17 ns to
+  10 ns, `f32` from about 19 ns to 7.5 ns, a 150-point direct-DFT row from
+  about 2.6 µs to 1.4 µs; nearly cancelling products cost about the same or
+  up to 15% more, and ties the same. Unoptimized builds keep the 0.13.3
+  shared-split kernel and its cost.
 
-## [0.14.0] - 2026-12-14
+## [0.13.5] - 2026-12-15
 
-### Breaking
+- [patch] Add fourteen complex elementary functions with principal inverse branches, signed cuts and f32 evaluation for reduced formats (#357). Preserve signed imaginary zero in complex exp on the real axis.
 
-- [major] The `*` operator (and `*=` and the reference forms) on
+## [0.13.4] - 2026-12-15
+
+### Changed
+
+- [patch] The `*` operator (and `*=` and the reference forms) on
   `Complex<f32>`, `Complex<f64>`, `Complex<F32>`, `Complex<F64>` and the
   reduced-precision float components evaluates the ordinary formula
   `(ac − bd) + (ad + bc)i` again, rounding each real product, as 0.12.1,
   `num_complex`, rustfft, FFTW and NumPy do (#351, #353). Since 0.12.2 it
-  rounded each component once from its exact value, which cost 13 to 19
+  rounded each component once from its exact value, which cost 12 to 19
   times an ordinary product in release on the baseline x86-64 target without
   a hardware fused multiply-add, and kept Apollo's FFT correctness test near
-  its 60-second timeout. Results now differ from 0.13.x
+  its 60-second timeout. Results now differ from 0.12.2 through 0.13.3
   in the last place when a component's two products nearly cancel, and a
   component can overflow or flush to zero when an intermediate product does
   even though the exact component is representable.
@@ -47,7 +52,32 @@ All notable changes to Eunomia are documented here.
   intermediate overflow or underflow. Use it for residuals, determinants and
   reference results. `mul_add` (`scalar_fmadd`) and `norm_sqr` keep their
   single-rounding contracts, and integer components keep their widened
-  products. `eunomia-derive` stays at 0.13.0.
+  products. The public API only grows, so this ships as a patch, as 0.12.2
+  shipped the opposite change; crates on 0.13 pick it up with a lockfile
+  update. Only the `eunomia` crate moves to 0.13.4; `eunomia-derive` stays at
+  0.13.0.
+
+## [0.13.3] - 2026-12-14
+
+### Changed
+
+- [patch] Debug-built complex products and quotients cost a third to four
+  fifths fewer instructions, the main cost of Apollo's debug FFT tests, whose
+  direct-DFT oracles multiply complex numbers in a loop. A `Complex<f64>`
+  product took about 1 410 instructions in 0.13.2: two separate component
+  kernels, 26 `f64::abs` calls and three `Any` downcasts to reach the `f64`
+  kernel. Both components are now certified together, splitting each factor
+  once for its two products; magnitudes are a comparison rather than a call;
+  and the operator dispatch downcasts the operand pair once, skipping
+  component types of another size without one. The native `f32`/`f64`
+  quotient fast paths are written per format instead of over a generic
+  component. Debug instructions per operation: `Complex<f64>` product 1 410 to
+  940, `Complex<f32>` 1 520 to 960, `Complex<F64>` 3 150 to 1 020,
+  `Complex<f64>` quotient 2 500 to 550, `Complex<i32>` product 2 340 to
+  1 390. Release builds are unchanged. Results are unchanged bit for bit, and
+  the differential sweeps now check the product kernel against the exact
+  kernel too. Only the `eunomia` crate moves to 0.13.3; `eunomia-derive`
+  stays at 0.13.0.
 
 ## [0.13.2] - 2026-12-14
 

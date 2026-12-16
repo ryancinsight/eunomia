@@ -102,19 +102,6 @@
 - Next step: check CONST-NATIVE-FLOAT boxes 39, 41 and 42 (42, the archive-identity check, is EUNOMIA-ADR-RELEASE-RESIDUE's acceptance; 40 is closed above) against `0dccc32`, the 0.12.0 tag and the registry, fold any still open into an item, delete the file, reword ADR 0009:43 with a revision note.
 - Scope: `checklist.md`, `backlog.md`, `docs/adr/0009-default-release-version.md`.
 
-<a id="EUNOMIA-LADDER-0-12-CLOSE"></a>
-## EUNOMIA-LADDER-0-12-CLOSE — the ladder and scope ADR 0012 still treat the published 0.12 cohort as an open bundle [patch]
-- status: todo; priority: verification; milestone: M-special-functions; needs: none; basis: bf0bce90eabd.
-- Outcome: no ladder, ADR or board text names the deleted bundle item or calls the 0.12 cohort blocked: M-0.12-cohort closes, M-1.0 drops it from `needs:`, and ADR 0011 and ADR 0012 cite what delivered it.
-  Closing the block removes its outcome text, so a dated scope-ADR revision note and a judge verdict carry the change; no exit is edited in place.
-- Evidence (`bf0bce90eabd`, read): `backlog/milestones.md:8` names the deleted item as the M-0.12-cohort work and `:9` has M-1.0 need the block; ADR 0012 `:13`, `:26` and `:39` say "blocked"; ADR 0011 `:6` reads `Delivery: EUNOMIA-NUMPY-030-UNRELEASED-BUNDLE`.
-  Delivered (run): tag `crate-eunomia-v0.12.0` is `b2477bd8fde1`; crates.io lists eunomia 0.12.0 and eunomia-derive 0.12.0, created 2026-10-29, not yanked (`/api/v1/crates/<name>/0.12.0`).
-- Acceptance: `git grep -n 'NUMPY-030-UNRELEASED-BUNDLE' -- backlog/milestones.md docs/adr/0011-numpy-030-unreleased-bundle.md` prints nothing (two lines at the basis);
-  `git grep -n -i 'blocked' -- docs/adr/0012-release-scope-1-0.md` names no cohort (`:13`, `:26`, `:39` at the basis); ADR 0012 gains a dated `Revision` line; the closing change cites a judge verdict on the ladder edit.
-  No release item is filed: the 0.12.0 release exists.
-- Next step: draft the ADR 0012 revision note and the `backlog/milestones.md` edit, then obtain the judge verdict.
-- Scope: `backlog/milestones.md`, `docs/adr/0012-release-scope-1-0.md`, `docs/adr/0011-numpy-030-unreleased-bundle.md`.
-
 <a id="EUNOMIA-ADR-RELEASE-RESIDUE"></a>
 ## EUNOMIA-ADR-RELEASE-RESIDUE — ADR 0011 keeps pre-publication steps and ADR 0010 reads as a directive about consumer ranges [patch]
 - status: todo; priority: verification; milestone: M-special-functions; needs: none; basis: bf0bce90eabd.

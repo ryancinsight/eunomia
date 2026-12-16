@@ -1,6 +1,6 @@
 //! `RealElement` impls for every shipped element type except `Complex`.
 
-use super::native_fused::{certified_fmadd, certified_product};
+use super::native_fused::{binary32, binary64, product};
 use crate::convert::{Finite, Ieee};
 use crate::ops::{fused_limbs, fused_sum};
 use crate::traits::{private::ComplexComponent, NumericElement, RealElement};
@@ -50,54 +50,105 @@ macro_rules! impl_float_component {
         }
     };
     // The native formats try the certified error-free path first and take the
-    // exact accumulator only when it cannot certify the rounding (#349).
-    (@native $ty:ty, $exponent:literal, $fraction:literal) => {
-        impl RealElement for $ty {}
+    // exact accumulator only when it cannot certify the rounding (#349). The
+    // anonymous constant scopes each format's out-of-line exact kernel.
+    (@native $ty:ty, $kernel:ident, $exponent:literal, $fraction:literal) => {
+        const _: () = {
+            impl RealElement for $ty {}
 
-        impl ComplexComponent for $ty {
-            #[inline]
-            fn component_fmadd<const SUBTRACT: bool>(
-                left: [Self; 2],
-                right: [Self; 2],
-                addend: Self,
-            ) -> Self {
-                /// The exact kernel, kept out of line so the certified path
-                /// stays small at every call site.
-                #[cold]
-                #[inline(never)]
-                fn exact<const SUBTRACT: bool>(left: [$ty; 2], right: [$ty; 2], addend: $ty) -> $ty {
-                    impl_float_component!(
-                        @exact $ty, Ieee, $exponent, $fraction, <$ty>::to_bits, <$ty>::from_bits
-                    )(left, right, addend)
+            impl ComplexComponent for $ty {
+                #[inline]
+                fn component_fmadd<const SUBTRACT: bool>(
+                    left: [Self; 2],
+                    right: [Self; 2],
+                    addend: Self,
+                ) -> Self {
+                    // A `match`, not `unwrap_or_else`: the combinator and its
+                    // closure are two calls in an unoptimized build.
+                    match $kernel::certified_fmadd::<SUBTRACT>(left, right, addend) {
+                        Some(result) => result,
+                        None => exact_kernel::<SUBTRACT>(left, right, addend),
+                    }
                 }
-                certified_fmadd::<Self, SUBTRACT>(left, right, addend)
-                    .unwrap_or_else(|| exact::<SUBTRACT>(left, right, addend))
+
+                // Always inlined: its one caller per format is the correctly
+                // rounded product kernel behind `mul_correctly_rounded`, and a
+                // call here would
+                // copy the operands again in an unoptimized build and reload
+                // the kernel's constants on every product in an optimized one.
+                #[inline(always)]
+                fn component_product(
+                    left: [Self; 2],
+                    right: [Self; 2],
+                    zero: Self,
+                ) -> [Self; 2] {
+                    let [first, second] = right;
+                    // A product's addend is `-0` (#353): the whole-product
+                    // kernel certifies both components at once and marks a
+                    // component it cannot place as NaN, never a certified
+                    // value. Only that component takes the per-component
+                    // path; the other keeps the kernel's work. Unoptimized
+                    // builds keep the shared-split kernel below, whose
+                    // statement macros cost about 30% less there than the
+                    // whole-product kernel's calls; both give the same bits.
+                    // Unit tests take it in every build, so the debug sweeps
+                    // check this dispatch too.
+                    let whole = cfg!(test) || !cfg!(debug_assertions);
+                    if whole && zero.to_bits() == (-0.0 as $ty).to_bits() {
+                        let [re, im] = product::$kernel(left, right);
+                        let re = if re == re {
+                            re
+                        } else {
+                            uncertified::<true>(left, right, zero)
+                        };
+                        let im = if im == im {
+                            im
+                        } else {
+                            uncertified::<false>(left, [second, first], zero)
+                        };
+                        return [re, im];
+                    }
+                    let [re, im] = $kernel::certified_product(left, right, zero);
+                    [
+                        match re {
+                            Some(re) => re,
+                            None => exact_kernel::<true>(left, right, zero),
+                        },
+                        match im {
+                            Some(im) => im,
+                            None => exact_kernel::<false>(left, [second, first], zero),
+                        },
+                    ]
+                }
             }
 
-            /// The whole-product kernel, and the per-component path for a
-            /// component it cannot certify (#353). Matches rather than
-            /// closures, which are calls in an unoptimized build. Always
-            /// inlined: called out of line, the `[f64; 2]` operands go
-            /// through memory and their 16-byte loads miss store forwarding
-            /// of the caller's 8-byte stores, which tripled an `f64` product.
-            #[inline(always)]
-            fn component_product(
-                left: [Self; 2],
-                right: [Self; 2],
-                negative_zero: Self,
-            ) -> [Self; 2] {
-                let [re, im] = certified_product(left, right);
-                let re = match re {
-                    Some(re) => re,
-                    None => Self::component_fmadd::<true>(left, right, negative_zero),
-                };
-                let im = match im {
-                    Some(im) => im,
-                    None => Self::component_fmadd::<false>(left, [right[1], right[0]], negative_zero),
-                };
-                [re, im]
+            /// A product component the whole-product kernel left uncertified:
+            /// the per-component certificate, then the exact kernel. Out of
+            /// line, so the whole-product path stays small in a product loop.
+            #[cold]
+            #[inline(never)]
+            fn uncertified<const SUBTRACT: bool>(
+                left: [$ty; 2],
+                right: [$ty; 2],
+                zero: $ty,
+            ) -> $ty {
+                <$ty as ComplexComponent>::component_fmadd::<SUBTRACT>(left, right, zero)
             }
-        }
+
+            /// The exact kernel, kept out of line so the certified path stays
+            /// small at every call site.
+            #[cold]
+            #[inline(never)]
+            fn exact_kernel<const SUBTRACT: bool>(
+                left: [$ty; 2],
+                right: [$ty; 2],
+                addend: $ty,
+            ) -> $ty {
+                impl_float_component!(
+                    @exact $ty, Ieee, $exponent, $fraction, <$ty>::to_bits, <$ty>::from_bits
+                )(left, right, addend)
+            }
+        };
     };
     (@exact $ty:ty, $policy:ty, $exponent:literal, $fraction:literal, $encode:expr, $decode:expr) => {
         |left: [$ty; 2], right: [$ty; 2], addend: $ty| -> $ty {
@@ -124,29 +175,28 @@ macro_rules! impl_float_component {
                 right: [Self; 2],
                 addend: Self,
             ) -> Self {
+                // Destructured, not `array::map`: the map and its closure are
+                // calls in an unoptimized build.
+                let ([a0, a1], [b0, b1]) = (left, right);
                 $ty(<$native>::component_fmadd::<SUBTRACT>(
-                    left.map(|value| value.0),
-                    right.map(|value| value.0),
+                    [a0.0, a1.0],
+                    [b0.0, b1.0],
                     addend.0,
                 ))
             }
 
             #[inline(always)]
-            fn component_product(
-                [a0, a1]: [Self; 2],
-                [b0, b1]: [Self; 2],
-                negative_zero: Self,
-            ) -> [Self; 2] {
-                let [re, im] =
-                    <$native>::component_product([a0.0, a1.0], [b0.0, b1.0], negative_zero.0);
+            fn component_product(left: [Self; 2], right: [Self; 2], zero: Self) -> [Self; 2] {
+                let ([a0, a1], [b0, b1]) = (left, right);
+                let [re, im] = <$native>::component_product([a0.0, a1.0], [b0.0, b1.0], zero.0);
                 [$ty(re), $ty(im)]
             }
         }
     };
 }
 
-impl_float_component!(@native f32, 8, 23);
-impl_float_component!(@native f64, 11, 52);
+impl_float_component!(@native f32, binary32, 8, 23);
+impl_float_component!(@native f64, binary64, 11, 52);
 impl_float_component!(@wrapper F32, f32);
 impl_float_component!(@wrapper F64, f64);
 impl_float_component!(F16, Ieee, 5, 10, |value: F16| value.0, F16);

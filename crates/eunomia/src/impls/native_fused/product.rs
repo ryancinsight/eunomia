@@ -52,11 +52,36 @@
 
 use crate::convert::odd_sum;
 
-use super::{binary64::gap_below, binary64::split, binary64::two_sum, NativeBinary};
+use super::NativeBinary;
+
+/// Distance from a positive normal value down to its predecessor, exact by
+/// Sterbenz's lemma.
+#[inline(always)]
+fn gap_below(value: f64) -> f64 {
+    value - f64::from_bits(value.to_bits() - 1)
+}
+
+/// Veltkamp's split into two halves of at most 26 bits each.
+#[inline(always)]
+fn split(value: f64) -> (f64, f64) {
+    let scaled = 134_217_729.0 * value;
+    let hi = scaled - (scaled - value);
+    (hi, value - hi)
+}
+
+/// Knuth's two-sum: `a + b = s + e` exactly, for finite `a`, `b` whose sum
+/// does not overflow.
+#[inline(always)]
+fn two_sum(a: f64, b: f64) -> (f64, f64) {
+    let s = a + b;
+    let b_virtual = s - a;
+    let a_virtual = s - b_virtual;
+    (s, (a - a_virtual) + (b - b_virtual))
+}
 
 /// `f32` products: exact in `f64`, rounded to odd, narrowed once.
 #[inline(always)]
-pub(super) fn binary32([a0, a1]: [f32; 2], [b0, b1]: [f32; 2]) -> [f32; 2] {
+pub(in crate::impls) fn binary32([a0, a1]: [f32; 2], [b0, b1]: [f32; 2]) -> [f32; 2] {
     let (wide_a0, wide_a1) = (f64::from(a0), f64::from(a1));
     let (wide_b0, wide_b1) = (f64::from(b0), f64::from(b1));
     let re = narrow(wide_a0 * wide_b0, wide_a1 * -wide_b1);
@@ -89,14 +114,14 @@ fn narrow(first: f64, second: f64) -> f32 {
 /// `f64` products: the residual strategy the target supports.
 #[cfg(all(feature = "std", any(target_feature = "fma", target_arch = "aarch64")))]
 #[inline(always)]
-pub(super) fn binary64(left: [f64; 2], right: [f64; 2]) -> [f64; 2] {
+pub(in crate::impls) fn binary64(left: [f64; 2], right: [f64; 2]) -> [f64; 2] {
     fused_pair(left, right)
 }
 
 /// `f64` products: hardware fused multiply-add when the running CPU has it.
 #[cfg(all(feature = "std", target_arch = "x86_64", not(target_feature = "fma")))]
 #[inline(always)]
-pub(super) fn binary64(left: [f64; 2], right: [f64; 2]) -> [f64; 2] {
+pub(in crate::impls) fn binary64(left: [f64; 2], right: [f64; 2]) -> [f64; 2] {
     if std::is_x86_feature_detected!("fma") {
         let ([a0, a1], [b0, b1]) = (left, right);
         // SAFETY: the running CPU supports FMA, the only feature enabled.
@@ -117,7 +142,7 @@ pub(super) fn binary64(left: [f64; 2], right: [f64; 2]) -> [f64; 2] {
     )
 )))]
 #[inline(always)]
-pub(super) fn binary64(left: [f64; 2], right: [f64; 2]) -> [f64; 2] {
+pub(in crate::impls) fn binary64(left: [f64; 2], right: [f64; 2]) -> [f64; 2] {
     split_pair(left, right)
 }
 
