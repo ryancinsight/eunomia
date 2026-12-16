@@ -162,7 +162,10 @@ mod tests {
             ),
         ];
         for (scale, a, b, subtract, expected) in cases {
-            assert_eq!(ratio(scale, a, b, subtract).map(f64::to_bits), Some(expected));
+            assert_eq!(
+                ratio(scale, a, b, subtract).map(f64::to_bits),
+                Some(expected)
+            );
         }
         for (e, expected) in [(-52, 3), (-51, 6), (-50, 13)] {
             assert_eq!(
@@ -188,7 +191,10 @@ mod tests {
         assert_eq!(ratio(max, [min; 3], [max; 4], true), None);
         assert_eq!(ratio(min, [1.0; 3], [1.0; 4], false), Some(0.0));
         assert_eq!(ratio(3.0 * min, [1.0; 3], [1.0; 4], false), Some(2.0 * min));
-        assert_eq!(ratio(max, [2.0, 1.0, 1.0], [1.0; 4], true), Some(f64::INFINITY));
+        assert_eq!(
+            ratio(max, [2.0, 1.0, 1.0], [1.0; 4], true),
+            Some(f64::INFINITY)
+        );
         assert_eq!(ratio(1.0, [1.0; 3], [1.0; 4], true), None);
         for invalid in [0.0, -1.0, f64::NAN, f64::INFINITY] {
             assert_eq!(ratio(invalid, [1.0; 3], [1.0; 4], false), None);

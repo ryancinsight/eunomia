@@ -15,6 +15,9 @@ pub mod relative_eq;
 mod traits;
 mod types;
 
+// Exact `scale * A / (A ± B)` for bounded positive binary64 products.
+pub use ops::positive_scaled_product_ratio;
+
 // Re-export core traits
 pub use traits::{
     ComplexField, CountRangeError, FloatElement, NumericElement, RealElement, RealField,
