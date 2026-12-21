@@ -66,10 +66,6 @@ impl Arg {
         }
     }
 
-    fn y_dw(self) -> Dw {
-        self.swapped().x_dw()
-    }
-
     /// `ln x` from the exact one of the pair.
     pub(super) fn ln_x(self) -> f64 {
         if self.x <= self.y {
@@ -100,10 +96,38 @@ impl Arg {
     }
 }
 
-/// `a - (a + b) x = (a + b) y - b` as a double word.
+/// `a - (a + b) x = (a + b) y - b` as a double word, from whichever of
+/// `x` and `y` is the exact input, with a relative error of a few `2^-106`
+/// however much it cancels.
+///
+/// It is `(a - b x) - a x` (or `(a y - b) + b y`) with each product an exact
+/// double word: near the mean of a skewed pair the two large terms cancel to
+/// about `sqrt(min(a, b))` times the deviate, and the rest is added to the
+/// small difference. Formed from the rounded complement instead, as
+/// `a - (a + b) (1 - y)`, the product's cross term `(a + b) y` (of the size
+/// of the smaller parameter) was rounded before the difference cancelled
+/// at the size of `a + b`: an absolute error of about `2^-53 min(a, b)`
+/// against a width of `sqrt(min(a, b))` (587 ulps measured at
+/// `1 - I_1.002e-16(1e6, 1e22)`, and the wrong tail, 1/2 instead of 1, at
+/// `I_1e-230(1e60, 1e290)`). Formed as `a - (a + b) x` with `a + b` a
+/// double word, the rounding of its low part times `x`, about `2^-106 a`,
+/// was still a relative `2^-106 sqrt(a)` of `lambda` per unit of the
+/// deviate: 309 ulps in a tail of `1e-288` at
+/// `I_1.19e-26(5.0e37, 4.2e63)`.
 pub(super) fn lambda(a: f64, b: f64, arg: Arg) -> Dw {
-    let s = Dw::sum(a, b);
-    Dw::exact(a).minus(s.times(arg.x_dw()))
+    let product = |p: f64, q: f64| {
+        let (hi, lo) = dw::two_prod(p, q);
+        Dw { hi, lo }
+    };
+    if arg.x <= arg.y {
+        Dw::exact(a)
+            .minus(product(b, arg.x))
+            .minus(product(a, arg.x))
+    } else {
+        product(a, arg.y)
+            .minus(Dw::exact(b))
+            .plus(product(b, arg.y))
+    }
 }
 
 /// `a (t - ln(1 + t))` with `1 + t = r = p / a`, all double words. Where
@@ -126,11 +150,13 @@ pub(super) const RATIO_MAX: f64 = 1e280;
 
 /// `a phi(x/x0) + b phi(y/y0)`, `phi(l) = l - 1 - ln l`, `x0 = a/(a+b)`:
 /// the exponent with `x^a y^b = x0^a y0^b exp(-E)`.
+///
+/// `lambda` ([`lambda`]) carries the cancellation; `(a + b) x = a - lambda`
+/// and `(a + b) y = b + lambda` follow from it.
 pub(super) fn beta_exponent(a: f64, b: f64, arg: Arg) -> Dw {
-    let s = Dw::sum(a, b);
-    let px = s.times(arg.x_dw());
-    let py = s.times(arg.y_dw());
-    let l = Dw::exact(a).minus(px);
+    let l = lambda(a, b, arg);
+    let px = Dw::exact(a).minus(l);
+    let py = Dw::exact(b).plus(l);
     let ea = weighted_exponent(a, l.negated().divided(a), px.divided(a), px);
     let eb = weighted_exponent(b, l.divided(b), py.divided(b), py);
     ea.plus(eb)
@@ -795,8 +821,13 @@ pub(super) fn evaluate(a: f64, b: f64, x: f64) -> Evaluation {
             if a0.max(b0) <= 1.0 && !first_lower {
                 small_pair(a0, b0, arg0, &mut count)
             } else if first_lower {
-                // `first_lower` holds only where `bpser` applies.
-                let (w, m) = direct_lower(&mut count).unwrap_or((0.0, Method::Bpser));
+                // `bpser` applies wherever `first_lower` holds: either
+                // `b0 <= 1`, or `b0 > 1` (so `a0 <= 1`) with
+                // `(x0 b0)^a0 <= 0.7`, which takes `x0 b0 <= 0.7^(1/a0) <= 0.7`.
+                // The lower tail can still come out above 1/2 there (up to
+                // about 0.7: `I_0.098(0.5, 5)`), so it is checked.
+                debug_assert!(b0 <= 2.0 || b0 * x0 <= 0.7, "bpser outside its region");
+                let (w, m) = (count(bpser(a0, b0, arg0)), Method::Bpser);
                 if w <= 0.5 {
                     lower(w, m)
                 } else {
