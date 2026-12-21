@@ -42,14 +42,6 @@
 //! before. The result is the correctly rounded product either way, so it is
 //! the same bits on every target and with or without fused multiply-add.
 
-#![allow(
-    clippy::needless_bitwise_bool,
-    clippy::manual_range_contains,
-    reason = "the certificates combine comparisons without branches: a lazy `&&` \
-              or `RangeInclusive::contains` is a conditional jump per test, which \
-              measured about 30% slower on the product benchmark"
-)]
-
 use crate::convert::odd_sum;
 
 use super::NativeBinary;
@@ -244,6 +236,12 @@ fn factors_fit([a0, a1, b0, b1]: [f64; 4]) -> bool {
 }
 
 /// One factor's condition for `factors_fit`.
+#[expect(
+    clippy::needless_bitwise_bool,
+    reason = "the certificate combines comparisons without branches: a lazy `&&` or `||` \
+              is a conditional jump per test, which measured about 30% slower on the \
+              product benchmark"
+)]
 #[inline(always)]
 fn factor_fits(value: f64) -> bool {
     const MIN: u64 = FACTOR_MIN.to_bits();
@@ -257,6 +255,12 @@ fn factor_fits(value: f64) -> bool {
 /// with `e₁ = 0`, or NaN when it does not hold or a residual may be
 /// inexact (`valid`). Every value is computed whether or not it is used, so
 /// the certificate is a few comparisons and one branch.
+#[expect(
+    clippy::needless_bitwise_bool,
+    reason = "the certificate combines comparisons without branches: a lazy `&&` or `||` \
+              is a conditional jump per test, which measured about 30% slower on the \
+              product benchmark"
+)]
 #[inline(always)]
 fn certify_component(valid: bool, [h1, l1, h2, l2]: [f64; 4]) -> f64 {
     let (s, e0) = two_sum(h1, h2);

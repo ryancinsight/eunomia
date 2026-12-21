@@ -4,6 +4,13 @@ All notable changes to Eunomia are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- [patch] The exact complex product kernel scopes its `needless_bitwise_bool`
+  lint exemption to the two certificate functions that need it, as
+  `#[expect]`, instead of a module-wide `#![allow]` that also exempted
+  `manual_range_contains`, which nothing there triggers.
+
 ### Fixed
 
 - [patch] `native_dot` compiles again on 32-bit targets such as
