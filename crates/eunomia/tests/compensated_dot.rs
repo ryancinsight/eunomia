@@ -139,6 +139,13 @@ fn exact_zeros_keep_the_ieee_sign() {
     assert_eq!(dot.value.to_bits(), (-0.0f64).to_bits());
     let dot = f64::compensated_dot(&[1.0, -1.0], &[1.0, 1.0]);
     assert_eq!(dot.value.to_bits(), 0.0f64.to_bits());
+    // An exact zero whose lane sum is not zero: (1 + t)(1 - t) - 1 + t² = 0
+    // with t = 2^-30 leaves 2^-60 in the lanes and -2^-60 in the tail.
+    let t = 2.0f64.powi(-30);
+    let (left, right) = ([1.0 + t, -1.0, t], [1.0 - t, 1.0, t]);
+    let dot = f64::compensated_dot(&left, &right);
+    assert_eq!(dot.value.to_bits(), 0.0f64.to_bits());
+    assert!(holds(&left, &right));
     let dot = f32::compensated_dot(&[-0.0, -0.0], &[1.0, 2.0]);
     assert_eq!(dot.value.to_bits(), (-0.0f32).to_bits());
 }

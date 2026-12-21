@@ -20,8 +20,9 @@ All notable changes to Eunomia are documented here.
   accumulator directly. Callers can certify a correct rounding from it (when
   `|tail| + bound` is inside half the gap at `value`) or carry the double
   word into a following contraction, which is how Tyche's dense `J C Jᵀ`
-  gets correct rounding in `O(m n² + m² n)`. Unlike `fused_dot`, the results
-  depend on whether the CPU has fused multiply-add; with it the bound
+  gets correct rounding in `O(m n² + m² n)`. Unlike `fused_dot`, the `f64`
+  and `F64` results depend on whether fused multiply-add is used (the CPU
+  has it and `std` is enabled); with it the bound
   includes a constant `2^-1000` (a normal number, since subnormal arithmetic
   costs a microcode assist on x86) covering residuals that underflow.
 

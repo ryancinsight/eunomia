@@ -91,10 +91,12 @@ pub trait RealField: FloatElement + PartialOrd + Neg<Output = Self> {
     /// exact products summed in `f64` for `f32` and `F32`) with its result
     /// handed back instead of certified, so it costs one pass and never takes
     /// the long accumulator for cancellation. Where that pass cannot run
-    /// (non-finite or out-of-range terms, or with Dekker's residuals a product
-    /// below `2⁻⁹⁶⁸`) `value` is the correctly rounded dot, `tail` the
-    /// correctly rounded remainder, and `bound` is `|tail|·ε` plus the least
-    /// subnormal, between half an ulp and about one ulp of `tail`. When
+    /// (non-finite or out-of-range terms, more than `2³²` terms, with Dekker's
+    /// residuals a product below `2⁻⁹⁶⁸` that is not an exact zero, or for
+    /// `f32` a bound beyond `f32`) `value` is the correctly rounded dot,
+    /// `tail` the correctly rounded remainder, and `bound` is `|tail|·ε` plus
+    /// the least subnormal: at least the half-ulp rounding error of `tail`
+    /// and below two ulps of it. When
     /// `value` is not finite, `tail` is zero and `bound` is `+∞`; empty
     /// slices give zeros.
     ///

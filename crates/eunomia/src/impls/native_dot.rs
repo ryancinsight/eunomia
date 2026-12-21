@@ -385,10 +385,11 @@ pub(super) mod binary64 {
                 return None;
             }
             let (mut value, remainder) = two_sum(sum, tail);
-            if value == 0.0 && remainder == 0.0 {
-                // An exact zero: `sum` keeps the IEEE sign of the lanes
-                // (`-0` only when every term is a negative zero), which a
-                // `+0` tail would otherwise overwrite.
+            if value == 0.0 && sum == 0.0 {
+                // Both zero, so the tail is too: an exact zero, where `sum`
+                // keeps the IEEE sign of the lanes (`-0` only when every term
+                // is a negative zero) that a `+0` tail would overwrite. The
+                // rule of `Replay::finish`.
                 value = sum;
             }
             let count = terms as f64 + 16.0;
