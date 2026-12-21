@@ -685,8 +685,12 @@ fn binary32_totals_below_the_least_subnormal_keep_their_sign() {
     sparse_left[16] = 2.0_f32.powi(-55);
     sparse_right[16] = -(2.0_f32.powi(-55));
     let fuzzed = (
-        [0x8000_0000_u32, 0xa1e0_0000, 0x89c0_0000, 0x21e0_0000].map(f32::from_bits).to_vec(),
-        [0xbf80_0000_u32, 0x2100_0000, 0x0980_0000, 0x2100_0000].map(f32::from_bits).to_vec(),
+        [0x8000_0000_u32, 0xa1e0_0000, 0x89c0_0000, 0x21e0_0000]
+            .map(f32::from_bits)
+            .to_vec(),
+        [0xbf80_0000_u32, 0x2100_0000, 0x0980_0000, 0x2100_0000]
+            .map(f32::from_bits)
+            .to_vec(),
     );
     for (left, right) in [(sparse_left, sparse_right), fuzzed] {
         let exact = exact32_with::<false>(&left, &right);
