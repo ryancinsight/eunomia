@@ -4,6 +4,32 @@ All notable changes to Eunomia are documented here.
 
 ## [Unreleased]
 
+## [0.13.9] - 2026-12-21
+
+### Added
+
+- [patch] `RealElement::fused_dot` and `RealElement::fused_sum`: the exact
+  value of `Σ left[i]·right[i]` (or `Σ values[i]`) over any number of terms,
+  rounded once to nearest-even, so the result is independent of term order,
+  cancellation keeps its residual (`[2⁵³, 1, -2⁵³]·[1, 1, 1]` is `1`, not `0`),
+  and products or partial sums that overflow or underflow alone do not affect
+  a representable total. IEEE 754 special values (NaN for a NaN term, `0·∞` or
+  opposing infinities), the IEEE signed-zero sum for all-zero terms, `+0` for
+  any other exact cancellation and for empty slices; formats without an
+  infinity saturate, integers wrap. `fused_dot` panics on slices of different
+  lengths. Allocation-free and `no_std`: an exact long (Kulisch) accumulator
+  in radix-2³² signed limbs (1080 bytes for `f64`) sized for 2⁶⁴ terms, with
+  one final rounding through the existing packer. `f64`/`F64` first try an
+  Ogita–Rump–Oishi `Dot2` (fused multiply-add residuals where the CPU has them,
+  Veltkamp splits otherwise) with a rigorous a-posteriori bound that certifies
+  the correctly rounded result; `f32`/`F32` sum their exact products in `f64`
+  and certify the narrowing. Uncertified inputs take the accumulator. Release,
+  x86-64 with FMA detected, n = 1024: `f64` about 0.92 µs on well-conditioned
+  data against 0.52 µs for the naive sequential sum, 5.2 µs on `GenDot` data of
+  condition 2¹⁰⁰; `f32` 0.84 µs against 0.51 µs, 4.3 µs ill-conditioned.
+  Provided methods on the sealed trait. Resolves #316 for Tyche's `J·L` and
+  Gram products.
+
 ## [0.13.8] - 2026-12-21
 
 ### Added
