@@ -655,9 +655,8 @@ fn basym(a: f64, b: f64, arg: Arg) -> f64 {
 /// not cancel (`b0 <= 2` or `b0 x0 <= 0.7`), else `bpser` for the
 /// fractional part of `b0` plus the finite sum `bup` up to `b0` (`b0 < 40`).
 /// `None` for `b0 >= 40` and `b0 x0 > 0.7`, where neither applies; there
-/// `I_x0` is at least about 0.45 (`I_x0(a0, b0)` is close to `P(a0, b0 x0)
-/// >= P(1, 0.7)`), so `1 -` the complement that `bgrat` computes costs
-/// little.
+/// `I_x0` is at least about 0.45 (it is close to `P(a0, b0 x0)`, at least
+/// `P(1, 0.7)`), so `1 -` the complement that `bgrat` computes costs little.
 fn lower_small(
     a0: f64,
     b0: f64,
