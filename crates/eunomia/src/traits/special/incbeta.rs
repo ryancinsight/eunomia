@@ -196,6 +196,11 @@ fn bpser(a: f64, b: f64, arg: Arg) -> (f64, u32) {
     } else {
         brcomp(a, b, arg) / (a * arg.pow_y(b))
     };
+    bpser_series(a, b, arg, factor)
+}
+
+/// [`bpser`] given its factor `x^a / (a B(a, b))`.
+fn bpser_series(a: f64, b: f64, arg: Arg, factor: f64) -> (f64, u32) {
     if factor == 0.0 || a <= 0.1 * EPS {
         return (factor, 0);
     }
@@ -214,6 +219,48 @@ fn bpser(a: f64, b: f64, arg: Arg) -> (f64, u32) {
         }
     }
     (factor * mul_add(a, sum, 1.0), n)
+}
+
+/// `I_x0(a0, b0)` and its complement for `a0, b0 <= 1`, `x0 <= 1/2` and
+/// `x0^a0 > 1/2` (outside `fpser` and `apser`), each computed directly where
+/// it is the smaller.
+///
+/// Which one that is follows from `bpser`'s own factor `F = x0^a0/(a0 B)`
+/// and an estimate of its series, `I = F (1 + a0 S)`: the first three terms
+/// of `S` and a geometric bound for the rest, `|S|` within a few per cent,
+/// so the tail computed directly is never much above 1/2. Both factors share
+/// `a0 b0 B(a0, b0)`. (Computing `BRATIO`'s tail first and the other one
+/// only when the first came out above 1/2 doubled the cost there.)
+fn small_pair(
+    a0: f64,
+    b0: f64,
+    arg0: Arg,
+    count: &mut dyn FnMut((f64, u32)) -> f64,
+) -> (f64, f64, Method) {
+    let x0 = arg0.x;
+    let scaled = beta_scaled_small(a0, b0);
+    let factor = arg0.pow_x(a0) * b0 / scaled;
+    let mut c = (1.0 - b0) * x0;
+    let mut estimate = c / (a0 + 1.0);
+    for n in [2.0, 3.0] {
+        c *= (n - b0) / n * x0;
+        estimate += c / (a0 + n);
+    }
+    // The ratio of later terms is below x0, so they sum to at most
+    // c x0 / ((1 - x0)(a0 + 4)).
+    estimate += c * x0 / ((1.0 - x0) * (a0 + 4.0));
+    if factor * mul_add(a0, estimate, 1.0) <= 0.5 {
+        let w = count(bpser_series(a0, b0, arg0, factor));
+        (w, 0.5 + (0.5 - w), Method::Bpser)
+    } else if x0 >= 0.3 {
+        let complement_factor = arg0.pow_y(b0) * a0 / scaled;
+        let w1 = count(bpser_series(b0, a0, arg0.swapped(), complement_factor));
+        (0.5 + (0.5 - w1), w1, Method::BpserComplement)
+    } else {
+        let w1 = bup(b0, a0, arg0.swapped(), 20);
+        let w1 = bgrat(b0 + 20.0, a0, arg0.swapped(), w1);
+        (0.5 + (0.5 - w1), w1, Method::BupBgrat)
+    }
 }
 
 /// `I_x(a, b) - I_x(a + n, b)` (`bup`), `x^a y^b / (a B(a, b))` times
@@ -723,9 +770,11 @@ pub(super) fn evaluate(a: f64, b: f64, x: f64) -> Evaluation {
                 b0 <= 1.0 || (x0 < 0.1 && libm::pow(x0 * b0, a0) <= 0.7)
             } else {
                 // `I_x <= x^a0` for `b0 <= 1`.
-                libm::pow(x0, a0) <= 0.5 || a0 >= 0.2_f64.min(b0)
+                libm::pow(x0, a0) <= 0.5
             };
-            if first_lower {
+            if a0.max(b0) <= 1.0 && !first_lower {
+                small_pair(a0, b0, arg0, &mut count)
+            } else if first_lower {
                 let (w, m) = direct_lower(&mut count);
                 if w <= 0.5 {
                     lower(w, m)
