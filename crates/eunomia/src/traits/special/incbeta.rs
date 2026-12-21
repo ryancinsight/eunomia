@@ -190,13 +190,17 @@ fn bpser(a: f64, b: f64, arg: Arg) -> (f64, u32) {
         return (0.0, 0);
     }
     // x^a / (a B(a, b)): with small parameters `b x^a / (a b B)` from
-    // exact-argument gammas; otherwise the full prefactor over `a y^b`.
-    let factor = if a.max(b) < 10.0 {
-        arg.pow_x(a) * b / beta_scaled_small(a, b)
+    // exact-argument gammas; otherwise the full prefactor over `a y^b`,
+    // scaled by 2^128 until the end so that a factor or prefactor below the
+    // normal range (for a result just above it) loses nothing, as in `bup`.
+    if a.max(b) < 10.0 {
+        let factor = arg.pow_x(a) * b / beta_scaled_small(a, b);
+        bpser_series(a, b, arg, factor)
     } else {
-        brcomp(a, b, arg) / (a * arg.pow_y(b))
-    };
-    bpser_series(a, b, arg, factor)
+        let factor = brcomp_scaled(a, b, arg, 128) / (a * arg.pow_y(b));
+        let (w, n) = bpser_series(a, b, arg, factor);
+        (libm::scalbn(w, -128), n)
+    }
 }
 
 /// [`bpser`] given its factor `x^a / (a B(a, b))`.
@@ -302,9 +306,14 @@ fn bup(a: f64, b: f64, arg: Arg, n: u32) -> f64 {
     // The prefactor takes the sum's binary exponent: with terms growing to
     // 2^143 (measured at b = 51849 in bup's region) a prefactor of 2^-1100
     // underflows alone but not as 2^-957.
+    // A further 2^128, taken off last, keeps the scaled prefactor out of the
+    // subnormal range when the result is just above it: it was 2^-1027 at
+    // `I_0.613(0.0077, 786)` - `I_0.613(9.0077, 786)`, a result of
+    // `4.2e-308` then 32.8 ulps off.
     let total = sum.hi + sum.lo;
     let e = libm::ilogb(total);
-    brcomp_scaled(a, b, arg, exponent + e) * libm::scalbn(total, -e) / a
+    let scaled = brcomp_scaled(a, b, arg, exponent + e + 128) * libm::scalbn(total, -e) / a;
+    libm::scalbn(scaled, -128)
 }
 
 /// `2^k (hi + lo)`, exact unless it underflows.
