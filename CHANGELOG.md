@@ -47,25 +47,34 @@ All notable changes to Eunomia are documented here.
     whichever of `x` and `1 - x` is exact, with exact products, so that a
     skewed pair (`b/a` up to `1e250`) keeps its tail near the mean, and the
     side of `(a + b) x` that can be tiny comes from exact products too, so
-    deep tails keep full accuracy. Neither
+    deep tails keep full accuracy. A subnormal `x` does as well: its
+    products and logarithms (and those of `nu y` in `bgrat`) come from the
+    exact input scaled by `2^600`, and `bgrat` folds its prefactor into its
+    terms rather than returning early where `b z` underflows (which also
+    corrects a few normal `x` with both parameters below `1e-8`). Neither
     tail is formed as `1 -` a value much above 1/2 for `min(a, b) <= 1`, or
     above `1 - 1/e` for `a, b > 1`.
     Measured against 50-digit mpmath references at exact binary inputs, on
     the fixtures and on 72 000 gamma, 96 600 beta, 16 000 `apser` and
     80 000 `ln_beta` random points, 1200 skewed beta points near the mean
     (`b/a` from `1e15` to `1e250`, quadrature references), 2000 with a
-    parameter from `1e-300` to `1e-3`, and 2500 inverse targets: at most
-    2.73 ulps for `P` and 3.70 for `Q`, 6.45 for `I_x` and 6.07 for
-    `1 - I_x` (worst with a parameter below 1), 5.24 and 5.38 for skewed
-    pairs (`basym`, including mirrored points found in review), 1.68 in the `apser` region, `ln_beta` within 2.44 ulps
-    (1.94 units of `2^-53` near its zeros), roots within 3.27 (gamma) and
-    3.91 (beta) ulps scaled by their conditioning and correctly rounded
-    where the distribution is narrower than the spacing of the root (400
-    skewed narrow targets included); `f32` results within 0.495 `f32` ulps
-    (the tests assert half an ulp plus `1e-6` for the `f64` error). These
-    are measured maxima, not derived bounds; the design note states 4, 5,
-    8, 8, 5 and 7, 3, 4, 5 and 5 respectively as the values a fresh sweep
-    is unlikely to exceed.
+    parameter from `1e-300` to `1e-3`, 5550 at subnormal `x`, and 2500
+    inverse targets and 240 with subnormal roots: at most 2.73 ulps for `P`
+    and 3.70 for `Q`, 6.45 for `I_x` and 6.07 for `1 - I_x` (worst with a
+    parameter below 1), 5.24 and 5.38 for skewed pairs (`basym`, including
+    mirrored points found in review), 1.68 in the `apser` region, 4.58 and
+    3.88 at subnormal `x` (subnormal results within 2.99 units of the least
+    subnormal), `ln_beta` within 2.44 ulps (1.94 units of `2^-53` near its
+    zeros), roots within 3.27 (gamma) and 3.91 (beta) ulps scaled by their
+    conditioning (subnormal roots within 2.02 units of the least subnormal
+    so scaled) and correctly rounded where the distribution is narrower
+    than the spacing of the root (400 skewed narrow targets included);
+    `f32` results within 0.495 `f32` ulps (the tests assert half an ulp
+    plus `1e-6` for the `f64` error). These are measured maxima, not
+    derived bounds; the design note states, in the same order, 4, 5, 8, 8,
+    7 and 7, 3, 6 and 5 (4 units for subnormal results), 4 (3 near the
+    zeros), 5 and 5 (4 units for subnormal roots) as the values a fresh
+    sweep is unlikely to exceed.
   - `f64` and `F64` evaluate natively; `f32`, `F32` and the reduced formats
     widen exactly, evaluate in `f64` and round once.
   - Release `f64` timings (x86-64, no `fma` target feature): forward gamma

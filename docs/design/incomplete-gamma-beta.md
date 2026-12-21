@@ -73,6 +73,15 @@ about 700 ulps however accurate each term is. Instead:
   `I_1.39e-20(12.2, 4390)`). With both, ordinary inputs give the outputs of
   the code before this change (bit-identical on 150 000 random beta points
   with parameters from `1e-3` to `1e5`).
+- A subnormal exact input (`x` or `y` below `2^-1022`) is scaled by `2^600`
+  before its products with the parameters are formed, and `600 ln 2` is
+  taken off the logarithm of `(a + b) x`; the ratio `(a + b) x / a` is
+  compared with the range scaled by `2^600` too, so it is not formed on the
+  subnormal grid unless it is in range (each subnormal operation is a
+  microcode assist on x86). On that grid the products kept only their bits
+  above `2^-1074` (about six of `(a + b) x` at `x = 1e-323`, `a + b =
+  24.25`), and `I_1e-323(0.05, 24.2)` came out a relative `5e-4` off
+  (`3.6e12` ulps). Normal inputs take the same operations as before.
 - The gamma prefactor and the beta prefactor for `max(a, b) >= 10` are
   double words too: `m exp(-hi) (1 - lo)` with the scale `m` a double word,
   rounded once together with the sum or fraction they multiply (a rounding
@@ -190,7 +199,10 @@ Morris, ACM TOMS 708, 1992, as maintained in R's `toms708.c`): `bpser`
   (`a = 1e-87`, `b = 7262`). So `psi(b) - ln z` comes from the recurrence to
   `z = b + n >= 10` and the asymptotic series with double-word reciprocals,
   `ln x + ln z` is one double-word logarithm of `x z` (of the exact
-  `b x` from 10 on), and the first four terms of `J` are double words;
+  `b x` from 10 on), and the first four terms of `J` are double words. For
+  a subnormal `x`, `x z` and `b x` are formed from `2^600 x` and `600 ln 2`
+  is taken off the logarithm: rounded on the subnormal grid, they put `2.0e9`
+  ulps into `1 - I_4.4e-322(1e-20, 0.7)`;
 - where `a + b` overflows (both parameters above `2^970`), every expansion
   would form it; the distribution's width `sqrt(a b/(a + b)^3)` is then below
   `2^-480`, far inside the spacing of `x` near the mean `a/(a + b)`, which no
@@ -204,12 +216,36 @@ Morris, ACM TOMS 708, 1992, as maintained in R's `toms708.c`): `bpser`
 - `bup` multiplies its growing terms as double words (34 ulps measured before
   at 25 terms) and carries the sum's binary exponent into the prefactor, so a
   prefactor that alone underflows (`b = 51849` far below its mean) still gives
-  the representable product;
+  the representable product. For a subnormal `y` its `x` is taken as 1 (a
+  relative `y`, which its at most 40 factors of `x` leave far below an ulp),
+  so the loop's products take no subnormal operands;
 - `bfrac` evaluates the fraction backward after a forward pass finds its depth
   (9 ulps measured before through the rescaled forward convergents);
 - `bgrat` forms `u = x^nu (-ln x)^b / B(a, b)` from the accurate prefactor and
   takes the scaled `Gamma(b, z) e^z z^-b` from the incomplete gamma fraction,
-  so the rounding of `z = -nu ln x` does not reach the result through `e^-z`;
+  so the rounding of `z = -nu ln x` does not reach the result through `e^-z`.
+  The exit for `b z == 0` (which returned `w` alone) is gone: `z` enters the
+  terms only as a summand and through the scaled gamma term, so nothing is
+  skipped (`b z` underflows for both parameters tiny with a normal `x`:
+  `1 - I_1.47e-305(7.0e-25, 1.04e-9)` was `5e9` ulps off). For a subnormal
+  `y` (a subnormal `x` whose complement is computed directly from the
+  exchanged pair), `z = nu y` would be rounded to a multiple of the least
+  subnormal, and `u`, which holds `y^b`, can underflow where the scaled
+  gamma term, which holds `z^-b`, overflows. With `b z` underflowing too,
+  the exit returned `w` (`1 - I_1e-315(1e-12, 20)` was 0 for `7.2e-10`, and
+  its inverse 0 for a root near `1e-315`); otherwise the rounded `z` cost
+  `1.4e7` ulps at `1 - I_1e-320(1e-4, 2)`. So `u` is folded into the terms:
+  the first is `x^a y^b z^-b / B` from the prefactor's exponent with
+  `b ln z` added (`ln z = ln(nu y)` from the exact `y`, the two powers
+  cancelling in double words) times `Gamma(b, z) e^z`, which below
+  `z = 2^-64` is `(1 - z^b/Gamma(1 + b)) Gamma(b)`, computed as
+  `-(expm1(b ln z) + h e^(b ln z))/(b (1 + h))` with `h = 1/Gamma(1 + b) -
+  1` (the next term of `Q(b, z)` is about `z` times smaller; the two terms
+  cancel by at most a factor 1.014), and above it (`nu > 2.4e288`) the
+  scaled gamma term of the rounded `z` times `z^b`. The recurrence's `t`
+  starts at `u` rather than 1, and `ln x` (whose square underflows) and a
+  `z` below `2^-64` (lost beside `b + 2n + 1`) enter it as 0, so it takes
+  no subnormal operands;
 - for `min(a, b) <= 1` no tail is `1 -` a value much above 1/2. `BRATIO`
   bounds the tail it computes only in some branches: its `x0^a0 <= 0.9`
   formed a complement down to 0.1 as `1 - I_x` (26 ulps measured), its
@@ -414,9 +450,19 @@ at `x0 + k sd` for `k` in `[-10, 10]` and at the doubles around `x0`, half
 mirrored; 48 where `min(a, b) <= 1` computes the other tail after the
 first came out above 1/2; 60 with a parameter from `1e-300` to `1e-3`;
 inverse targets: 32 skewed narrow beta pairs, 60 beta and 40 gamma with
-such tiny parameters): 1361 gamma rows, 2669 beta rows, 375 `ln_beta`
-pairs, 299 gamma and 604 beta inverse targets (144 and 237 of them random,
-24 gamma and 60 beta from distributions as narrow as their roots' spacing,
+such tiny parameters), and the fourth review's subnormal arguments (a table
+of its own: the eight reproducers and 450 seeded draws at subnormal `x`,
+log-uniform in the binary exponent, in three kinds: `a` from `1e-3` to 40
+against `b` from `1e-3` to `1e300`, where the lower tail is the small one
+and the expansions take `x` as their `x`; `a` from `1e-20` to `1e-3` against
+`b` from `1e-2` to `1e300`, where the complement is computed directly from
+the exchanged pair, with the subnormal argument as the expansions' `y`; and
+`a` from 0.9 to 1.3 against `b` from `1e-3` to `1e5`, whose lower tails are
+subnormal themselves or below the subnormal range; and 43 beta inverse
+targets with subnormal roots, the three reproducers among them): 1361
+gamma rows, 2669 beta rows and 458 at subnormal `x`, 375 `ln_beta` pairs,
+299 gamma and 647 beta inverse targets (144 and 237 of them random, 24
+gamma and 60 beta from distributions as narrow as their roots' spacing,
 where the tests require the correctly rounded root). Two runs of the
 generator write identical files.
 
@@ -456,7 +502,29 @@ at least 1.3 more; it is still a measurement, not a bound:
 | `gamma_p_inv`, `gamma_q_inv` | ulps of the root over `max(1, conditioning)` | 1.26; 1.40 | 1.81; 3.27 | 3; 5 |
 | `ibeta_inv`, `ibetac_inv` | same | 3.91; 2.46 | 2.68; 3.17 | 5; 5 |
 | all four inverses | narrower than the root's spacing (parameters from `1e25`, skewed included) | correctly rounded (60 beta, 24 gamma) | correctly rounded (400 skewed) | correctly rounded |
+| `ibeta`; `ibetac` | subnormal `x`, the lower tail the smaller; the upper tail the smaller | 2.13, 1.71; 0.72, 2.72 | 4.58, 1.24; 1.44, 3.88 | 6, 3; 3, 5 |
+| `ibeta` | a subnormal result, in units of the least subnormal | 1.00 | 2.99 | 4 |
+| `ibeta_inv`, `ibetac_inv` | a subnormal root: units of the least subnormal over `max(1, conditioning root 2^-52 / 2^-1074)` | 1.50 | 2.02 | 4 |
 | `f32`, all forward functions | `f32` ulps on 541 binary32-input values | 0.495 | | 0.5 |
+
+The subnormal rows' random points are 5550 at subnormal `x` (1000 with
+`a` from `1e-12` to 31 and `b` from `1e-2` to `1e5`, the reviewer's range;
+250 in each of seven bands of `a` and `b` from `1e-300` to `1e300`; 300
+with `b` from `1e300` to `1.7e308` and `b x` from `1e-8` to 0.7, where
+`nu y` in `bgrat` is above `2^-64`; 2000 with `a` and `b` log-uniform from
+`1e-300` to `1e300`, half with `a` from `1e-20` to `1e3`; and 500 with `a`
+from 0.9 to 1.3, 1971 subnormal results among all of them) and 240 beta
+inverse targets whose roots are subnormal, all against the generator's
+references (which agree with mpmath's `betainc` at 90 digits to `3e-40`,
+the 40 digits kept, on 18 of the points). The code before the fourth review was off by more than 8 ulps at 686 of
+the 5550 points (up to `9e15`, tails near `1e-10` to 0.7 returned as 0 or
+1) and returned 0 for 23 of the 240 roots. Ordinary inputs keep their
+outputs: on 2 000 000 evaluations (250 000 of each of the eight functions,
+`x` and the targets normal), the gamma functions and their inverses are
+bit-identical, and the beta functions differ at 4 points, each an
+`ibetac` where `bgrat`'s `b z` underflows (both parameters below `1e-8`,
+`x` near `1e-305`), now within 0.82 ulps instead of 5.8 to `5e9`, and
+their inverses at 12 targets, each with a subnormal root.
 
 With a parameter from `1e-300` to `1e-3` the roots' conditioning is about
 the inverse of that parameter, so the conditioned error says nothing. There
@@ -545,7 +613,16 @@ narrower than the root's spacing, 3.9 to 3.1 us; skewed narrow roots 2.7 to
 6.2 us (`ibetac_inv(1e60, 1e290, 0.3)` was 146 us at the step cap); roots
 for a parameter near `1e-300` 7.7 to 20 us (100 to 270 us before; seven tail
 evaluations, of which the deep tails near `1e-298` and the subnormal
-arguments take most of the time).
+arguments take most of the time). After the fourth review (minimum of 15
+rounds of 20 000 calls, the builds alternating): the ordinary forward beta
+cases within 1% of before (`beta_exponent` branches once on the size of
+the exact input); at subnormal `x`, where the loops of `bup` and `bgrat`
+take no subnormal operands (each a microcode assist) and `bgrat` shares
+one exponent between `u` and its first term, `I_1e-315(1e-12, 20)` 1.25 us (`bgrat`; 1.68 us at `x = 1e-300`),
+`I_1e-320(1e-4, 2)` 1.77 us (`bup` plus `bgrat`; 2.1 us at `1e-300`),
+`I_1e-323(0.05, 24.2)` 1.17 us (`bpser`; 1.7 us before, when it was
+wrong), and `ibetac_inv(1e-12, 20, 7.2e-10)` 7.5 us (22 us before, when it
+returned 0).
 
 ## Limits
 
@@ -561,9 +638,19 @@ arguments take most of the time).
   directly can be up to `1 - 1/e`, so the other tail carries up to 1.72
   times its error; with `min(a, b) <= 1` the tail computed directly is never
   much above 1/2 (at most about 0.55 where `b0 >= 40`, `b0 x0 > 0.7`).
-- Results below the normal range lose precision gradually; results just
-  above it no longer do (the scaled prefactors of `bup` and `bpser` stay
-  normal).
+- Results below the normal range lose precision gradually (several
+  roundings at the level of the least subnormal: within 3 of its units
+  measured at subnormal `x`); results just above it no longer do (the
+  scaled prefactors of `bup` and `bpser` stay normal).
+- A subnormal `x` keeps the accuracy of a normal one (at most 4.58 ulps
+  measured, and a subnormal root within about 2 units of the least
+  subnormal times its conditioning): the products and logarithms whose
+  rounding reached the result (in the prefactor's exponent, in `apser`'s
+  `ln(x z)` and in `bgrat`'s `ln z`) are formed from the exact input scaled
+  by `2^600`, and its powers come from exact-argument `pow`. Products
+  still formed on the subnormal grid (`lambda`'s, and the terms that
+  vanish beside 1) are negligible where they are used. Subnormal
+  parameters are outside what has been measured.
 - `ln_beta` near its zeros (`B(a, b)` near 1) is accurate absolutely, not
   relatively.
 - An inverse's error grows with the conditioning of its root, as any
