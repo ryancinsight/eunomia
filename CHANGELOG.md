@@ -4,6 +4,41 @@ All notable changes to Eunomia are documented here.
 
 ## [Unreleased]
 
+## [0.13.10] - 2026-12-21
+
+### Changed
+
+- [patch] `RealElement::fused_dot` and `fused_sum` no longer pay a fixed cost
+  of 50 to 130 ns on short rows, exact zeros and exact cancellations; results
+  are unchanged bit for bit and there is no API change.
+  - The exact long accumulator first works in a narrow window of 16 limbs for
+    `f64` (14 for `f32`, 13 for bfloat16) placed where the terms are. When a
+    term does not fit, the window moves, or hands its limbs to the full
+    accumulator, which takes the rest. That removes zeroing two 1080-byte
+    banks per call. Differentially tested against the full accumulator alone
+    on 36,000 random inputs, wide spans, carries into the headroom, rebases
+    and spills included.
+  - When the a-posteriori bound cannot place the rounding, an error-free
+    replay checks whether the lanes' sum was exact. It covers exact zeros
+    (with the IEEE signed-zero rule), `[2⁵³, 1, -2⁵³]·[1, 1, 1]`-style
+    cancellations and ties, all rounded once as before, without the
+    accumulator. It runs for inputs of up to 8 terms, and on longer ones
+    only when a free test says the sum may be exact.
+  - `f32` totals below half the least subnormal are certified to their signed
+    zero by the bound.
+  - The short tail of the `f64` kernel no longer stalls on store forwarding,
+    which cost about 15 ns on 1- and 3-term inputs.
+  - A product that underflows with nonzero factors is detected from its
+    exponent fields before the replay.
+  Release, x86-64 with FMA detected, `f64`, against 0.13.9:
+  - `[1, 2, 3]·[4, 5, 6]`: 28 to 11 ns.
+  - An exact zero of 3 terms: 119 to 29 ns; of 8 terms, 143 to 34 ns.
+  - `[2⁵³, 1, -2⁵³]·[1, 1, 1]`: 78 to 32 ns.
+  - An underflowing product among 3 terms: 97 to 31 ns.
+  - `n = 1024`: 0.96 to 0.81 µs well-conditioned, 5.2 to 5.0 µs on `GenDot`
+    data of condition 2¹⁰⁰.
+  For `f32`, an exact zero of 3 terms goes from 37 to 11 ns.
+
 ## [0.13.9] - 2026-12-21
 
 ### Added

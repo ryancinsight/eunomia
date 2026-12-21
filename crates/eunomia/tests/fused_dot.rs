@@ -530,6 +530,134 @@ fn reduced_formats_match_the_oracle_on_random_inputs() {
     differential::<F8>(0x0316_F008, 1_500, 24);
 }
 
+/// Short rows of short significands, the shape of first-order uncertainty
+/// propagation: exact zeros and their signs, cancellations against the
+/// format's precision, products that underflow next to exact ones, and spans
+/// across the exact accumulator's narrow window. Every format, `n = 1..=8`.
+fn short_rows<T: Element>(seed: u64, cases: usize) {
+    let mut random = Random::new(seed);
+    let format = T::FORMAT;
+    let bias = (1_i32 << (format.exponent - 1)) - 1;
+    for case in 0..cases {
+        let length = 1 + case % 8;
+        let precision = format.fraction.min(2);
+        let mut left: Vec<u64> = (0..length)
+            .map(|_| {
+                let exponent = random_exponent(&mut random, 3);
+                random.uniform(format, exponent, precision)
+            })
+            .collect();
+        let mut right: Vec<u64> = (0..length)
+            .map(|_| {
+                let exponent = random_exponent(&mut random, 3);
+                random.uniform(format, exponent, precision)
+            })
+            .collect();
+        match case % 7 {
+            // An exact cancellation: a term and its negation.
+            0 if length >= 2 => {
+                left[length - 1] = left[0] ^ format.sign_bit();
+                right[length - 1] = right[0];
+            }
+            // `2^p` against `-2^p` around a small residual.
+            1 if length >= 3 => {
+                let big = random.uniform(format, (format.fraction as i32 + 1).min(bias), 0);
+                left[0] = big;
+                left[length - 1] = big ^ format.sign_bit();
+                right[length - 1] = right[0];
+            }
+            // Zero factors and signed zeros.
+            2 => {
+                for value in &mut left {
+                    match random.below(3) {
+                        0 => *value = 0,
+                        1 => *value = format.sign_bit(),
+                        _ => {}
+                    }
+                }
+            }
+            // A product below the least subnormal next to exact ones.
+            3 => {
+                // Each factor below `2^((q_min - 2)/2)`, `q_min` the least
+                // subnormal's exponent.
+                let low = (1 - bias - format.fraction as i32) / 2 - 2;
+                left[0] = random.uniform(format, low, precision);
+                right[0] = random.uniform(format, low, precision);
+                for value in right.iter_mut().skip(1) {
+                    if random.below(2) == 0 {
+                        *value = 0;
+                    }
+                }
+            }
+            // Products spread across the narrow window and past it.
+            4 => {
+                let span = 1 + random.below(u64::from(bias.unsigned_abs())) as i32;
+                left[0] = random.uniform(format, span, precision);
+                right[length - 1] = random.uniform(format, -span, precision);
+            }
+            _ => {}
+        }
+        check_dot::<T>(&left, &right, format.dot(&left, &right));
+        check_sum::<T>(&left, format.sum(&left));
+    }
+}
+
+fn random_exponent(random: &mut Random, spread: u64) -> i32 {
+    random.below(2 * spread + 1) as i32 - spread as i32
+}
+
+#[test]
+fn short_rows_match_the_oracle() {
+    short_rows::<f64>(0x0316_5064, 20_000);
+    short_rows::<f32>(0x0316_5032, 20_000);
+    short_rows::<F64>(0x0316_5F64, 4_000);
+    short_rows::<F32>(0x0316_5F32, 4_000);
+    short_rows::<Bf16>(0x0316_5B16, 8_000);
+    short_rows::<F16>(0x0316_5F16, 8_000);
+    short_rows::<F8>(0x0316_5F08, 8_000);
+}
+
+/// The exact zero of a short row is `+0` unless every term is `-0`, on every
+/// path (the fast path's replay included).
+#[test]
+fn short_exact_zeros_keep_the_ieee_sign() {
+    for length in 1..=8_usize {
+        let left: Vec<f64> = (1..=length).map(|value| value as f64).collect();
+        let mut right = vec![0.0; length];
+        right[0] = length as f64;
+        right[length - 1] -= 1.0;
+        assert_eq!(f64::fused_dot(&left, &right).to_bits(), 0.0_f64.to_bits());
+        let negative = vec![-0.0; length];
+        assert_eq!(
+            f64::fused_dot(&negative, &left).to_bits(),
+            (-0.0_f64).to_bits()
+        );
+        assert_eq!(f64::fused_sum(&negative).to_bits(), (-0.0_f64).to_bits());
+        let narrow =
+            |values: &[f64]| -> Vec<f32> { values.iter().map(|&value| value as f32).collect() };
+        assert_eq!(
+            f32::fused_dot(&narrow(&left), &narrow(&right)).to_bits(),
+            0.0_f32.to_bits()
+        );
+        assert_eq!(
+            f32::fused_dot(&narrow(&negative), &narrow(&left)).to_bits(),
+            (-0.0_f32).to_bits()
+        );
+        // Every term is `-0` but one, which underflows below zero: `-0` by
+        // the rounding of a negative total, not by the zero rule.
+        let mut tiny = negative.clone();
+        tiny[0] = -1.0e-300;
+        let mut factors = left.clone();
+        factors[0] = 1.0e-300;
+        assert_eq!(
+            f64::fused_dot(&tiny, &factors).to_bits(),
+            (-0.0_f64).to_bits()
+        );
+        tiny[0] = 1.0e-300;
+        assert_eq!(f64::fused_dot(&tiny, &factors).to_bits(), 0.0_f64.to_bits());
+    }
+}
+
 /// Many large terms: the accumulator's carries grow far past one product.
 #[test]
 fn long_inputs_keep_their_carries() {
