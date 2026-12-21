@@ -717,6 +717,61 @@ def extra_beta_points():
     return skewed_beta_points(72) + selection_beta_points(48) + tiny_beta_points(60)
 
 
+def subnormal_beta_points(count):
+    """The fourth review's reproducers and seeded draws at subnormal x
+    (log-uniform in the binary exponent, -1074 to -1022), cycling through
+    three kinds: subnormal-x draws, a from 1e-3 to 40 against b from 1e-3 to
+    1e300, where the lower tail is the small one and the expansions take x
+    as their own x (bpser, fpser, bfrac); and subnormal-y draws, a from
+    1e-20 to 1e-3 against b from 1e-2 to 1e300, where the lower tail is
+    near 1 and the complement is computed directly by expansions that take
+    the subnormal argument as their y = 1 - x (bgrat and bup on the
+    exchanged pair, and apser), the region where they had failed; and a
+    from 0.9 to 1.3 against b from 1e-3 to 1e5, whose lower tails are
+    subnormal themselves or below the subnormal range."""
+    rows = [(1e-12, 20.0, 1e-315), (1e-8, 50.0, 1e-320), (1e-6, 3.0, 1e-320),
+            (5e-4, 59.2, 1e-323), (5e-4, 4.46, 1e-323), (1e-6, 3.0, 1e-315),
+            (1e-4, 2.0, 1e-320), (0.05, 24.2, 1e-323)]
+    rng = random.Random(0x5EED_1B82)
+    while len(rows) < count:
+        kind = len(rows) % 3
+        if kind == 0:
+            a, b = 10 ** rng.uniform(-20, -3), 10 ** rng.uniform(-2, 300)
+        elif kind == 1:
+            a, b = 10 ** rng.uniform(-3, math.log10(40)), 10 ** rng.uniform(-3, 300)
+        else:
+            a, b = rng.uniform(0.9, 1.3), 10 ** rng.uniform(-3, 5)
+        x = float(2.0 ** rng.uniform(-1074, -1022))
+        if x > 0:
+            rows.append((a, b, x))
+    return rows
+
+
+def subnormal_beta_inverse_points(count):
+    """The reviewer's three inverse reproducers (roots near 1e-315 and
+    1e-320, which came out 0) and seeded targets whose roots are subnormal:
+    the smaller tail, rounded, at a subnormal x, with the parameters drawn
+    as in the first two kinds of subnormal_beta_points (a up to 10^0.5 in
+    the subnormal-x kind), the targets normal."""
+    rows = [(1e-12, 20.0, 7.217665643770263e-10, True),
+            (1e-8, 50.0, 7.3234535389908855e-6, True),
+            (1e-6, 3.0, 7.350569546937297e-4, True)]
+    rng = random.Random(0x5EED_1B83)
+    while len(rows) < count:
+        if len(rows) % 2:
+            a, b = 10 ** rng.uniform(-3, 0.5), 10 ** rng.uniform(-3, 300)
+        else:
+            a, b = 10 ** rng.uniform(-20, -3), 10 ** rng.uniform(-2, 300)
+        x = float(2.0 ** rng.uniform(-1074, -1022))
+        if x == 0:
+            continue
+        lower, upper = beta_reference(a, b, x)
+        target = float(min(lower, upper))
+        if target >= sys.float_info.min:
+            rows.append((a, b, target, upper < lower))
+    return rows
+
+
 def huge_beta_reference(a, b, x):
     """(I_x, 1 - I_x) for parameters above 1e30, where the continued fraction
     would need about sqrt(a) terms: the normal deviate of x is then beyond
@@ -1066,6 +1121,16 @@ def write_fixtures():
     lines += ['    [' + ', '.join(literal(v) for v in row) + '],' for row in rows]
     lines.append('];')
     lines.append('')
+    lines.append('/// `(a, b, x, I hi, I lo, 1 - I hi, 1 - I lo)` at subnormal `x`.')
+    rows = []
+    for a, b, x in subnormal_beta_points(458):
+        lower, upper = beta_reference(a, b, x)
+        rows.append((a, b, x) + split(lower) + split(upper))
+    lines.append('#[rustfmt::skip]')
+    lines.append(f'pub static BETA_SUBNORMAL: [[f64; 7]; {len(rows)}] = [')
+    lines += ['    [' + ', '.join(literal(v) for v in row) + '],' for row in rows]
+    lines.append('];')
+    lines.append('')
     lines.append('/// `(a, b, ln B hi, ln B lo)`.')
     rows = []
     for a, b in ln_beta_points():
@@ -1098,7 +1163,8 @@ def write_fixtures():
     lines.append('/// `(a, b, t, upper, x hi, x lo)`: `I_x(a, b) = t`, or `1 - I_x(a, b) = t`')
     lines.append('/// when `upper` is 1.')
     rows = []
-    for a, b, t, upper in beta_inverse_points() + extra_beta_inverse_points():
+    for a, b, t, upper in (beta_inverse_points() + extra_beta_inverse_points()
+                           + subnormal_beta_inverse_points(43)):
         root = beta_inverse_reference(a, b, t, upper)
         rows.append((a, b, t, 1.0 if upper else 0.0) + split(root))
     lines.append('#[rustfmt::skip]')

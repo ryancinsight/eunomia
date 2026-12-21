@@ -13,6 +13,9 @@ use eunomia::FloatElement;
 use super::incomplete::{ulp, Worst};
 use super::incomplete_inverse_fixtures as fixtures;
 
+/// The least positive double, the unit of a subnormal root's error.
+const LEAST: f64 = 5e-324;
+
 /// `|t / (x T'(x))|` for the gamma tail at its root, from logarithms (an
 /// estimate to a few digits is all the bound needs).
 fn gamma_conditioning(a: f64, t: f64, x: f64) -> f64 {
@@ -56,8 +59,12 @@ fn gamma_inverses_match_mpmath_roots() {
 
 #[test]
 fn beta_inverses_match_mpmath_roots() {
-    // Measured: 3.91 and 2.46 conditioned ulps.
-    let mut worst = Worst::new("ibeta_inv/ibetac_inv", &[("lower", 5.0), ("upper", 4.0)]);
+    // Measured: 3.91 and 2.46 conditioned ulps; 1.50 for the 43 subnormal
+    // roots, in units of the least subnormal over the conditioning.
+    let mut worst = Worst::new(
+        "ibeta_inv/ibetac_inv",
+        &[("lower", 5.0), ("upper", 4.0), ("subnormal root", 3.0)],
+    );
     for row in &fixtures::BETA_INVERSE {
         let [a, b, t, upper, hi, lo] = *row;
         let upper = upper == 1.0;
@@ -68,8 +75,17 @@ fn beta_inverses_match_mpmath_roots() {
         };
         let context =
             format!("a = {a:e}, b = {b:e}, t = {t:e}, upper = {upper}: x = {x:e}, root {hi:e}");
-        if hi < f64::MIN_POSITIVE {
+        if hi == 0.0 {
             assert!(x < 2.0 * f64::MIN_POSITIVE, "{context}");
+            continue;
+        }
+        if hi < f64::MIN_POSITIVE {
+            // A subnormal root, in units of the least subnormal, over the
+            // conditioning scaled to that unit: a target known to a relative
+            // `2^-52` fixes the root to `conditioning * hi * 2^-52`.
+            let error = ((x - hi) - lo).abs() / LEAST;
+            let allowed = (beta_conditioning(a, b, t, hi) * hi * f64::EPSILON / LEAST).max(1.0);
+            worst.record("subnormal root", error / allowed, &context);
             continue;
         }
         let error = ((x - hi) - lo).abs() / ulp(hi);

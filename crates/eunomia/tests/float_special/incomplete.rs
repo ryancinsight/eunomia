@@ -197,6 +197,54 @@ fn incomplete_beta_matches_mpmath_at_exact_binary_inputs() {
     upper.report();
 }
 
+/// The least positive double, the unit of a subnormal result's error.
+const LEAST: f64 = 5e-324;
+
+#[test]
+fn incomplete_beta_at_subnormal_arguments_matches_mpmath() {
+    // Rows at subnormal `x`, by which tail is the smaller (the lower: the
+    // expansions take `x` as their `x`; the upper: they take it as their
+    // `y`, in `bgrat`, `bup` and `apser`); each tail in ulps, and a result
+    // below the normal range in units of the least subnormal. Measured: I
+    // 2.13, 1.71, 1.00; 1 - I 0.72, 2.72 (no subnormal complements).
+    let regions = |bounds: [f64; 3]| -> Vec<(&'static str, f64)> {
+        [
+            "I <= 1 - I",
+            "1 - I < I",
+            "subnormal result (units of 2^-1074)",
+        ]
+        .into_iter()
+        .zip(bounds)
+        .collect()
+    };
+    let mut lower = Worst::new("ibeta", &regions([4.0, 3.0, 2.0]));
+    let mut upper = Worst::new("ibetac", &regions([2.0, 4.0, 2.0]));
+    for row in &fixtures::BETA_SUBNORMAL {
+        let [a, b, x, i_hi, i_lo, c_hi, c_lo] = *row;
+        assert!(x > 0.0 && x < f64::MIN_POSITIVE, "{x:e}");
+        let i = FloatElement::ibeta(a, b, x);
+        let c = FloatElement::ibetac(a, b, x);
+        let context = format!("a = {a:e}, b = {b:e}, x = {x:e}: I = {i:e}, 1 - I = {c:e}");
+        let region = if i_hi <= c_hi {
+            "I <= 1 - I"
+        } else {
+            "1 - I < I"
+        };
+        for (worst, value, hi, lo) in [(&mut lower, i, i_hi, i_lo), (&mut upper, c, c_hi, c_lo)] {
+            match ulps(value, hi, lo) {
+                Some(e) => worst.record(region, e, &context),
+                None => worst.record(
+                    "subnormal result (units of 2^-1074)",
+                    ((value - hi) - lo).abs() / LEAST,
+                    &context,
+                ),
+            }
+        }
+    }
+    lower.report();
+    upper.report();
+}
+
 #[test]
 fn ln_beta_matches_mpmath_including_one_large_argument() {
     // Measured: 1.17 ulps; 0.99 units of 2^-53 near a zero.
