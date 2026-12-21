@@ -69,26 +69,39 @@ pub(super) fn two_prod(a: f64, b: f64) -> (f64, f64) {
     if FUSED {
         return (p, <f64 as NumericElement>::scalar_fmadd(a, b, -p));
     }
-    if !p.is_finite() {
-        return (p, 0.0);
+    if a.abs() > SPLIT_MAX || b.abs() > SPLIT_MAX || !p.is_finite() {
+        return two_prod_wide(a, b, p);
     }
-    let (a, b) = if a.abs() > SPLIT_MAX {
-        (a * SHIFT_DOWN, b * SHIFT_UP)
-    } else if b.abs() > SPLIT_MAX {
-        (a * SHIFT_UP, b * SHIFT_DOWN)
-    } else {
-        (a, b)
-    };
+    (p, dekker(a, b, p))
+}
+
+/// Dekker's residual of `p = a * b` for factors within [`SPLIT_MAX`].
+#[inline(always)]
+fn dekker(a: f64, b: f64, p: f64) -> f64 {
     let scaled = SPLITTER * a;
     let a_hi = scaled - (scaled - a);
     let a_lo = a - a_hi;
     let scaled = SPLITTER * b;
     let b_hi = scaled - (scaled - b);
     let b_lo = b - b_hi;
-    (
-        p,
-        ((a_hi * b_hi - p) + a_hi * b_lo + a_lo * b_hi) + a_lo * b_lo,
-    )
+    ((a_hi * b_hi - p) + a_hi * b_lo + a_lo * b_hi) + a_lo * b_lo
+}
+
+/// [`two_prod`] off its fast path: a factor beyond [`SPLIT_MAX`] or a
+/// product that is not finite. Kept out of line so that the common path is
+/// as short as before.
+#[cold]
+#[inline(never)]
+fn two_prod_wide(a: f64, b: f64, p: f64) -> (f64, f64) {
+    if !p.is_finite() {
+        return (p, 0.0);
+    }
+    let (a, b) = if a.abs() > SPLIT_MAX {
+        (a * SHIFT_DOWN, b * SHIFT_UP)
+    } else {
+        (a * SHIFT_UP, b * SHIFT_DOWN)
+    };
+    (p, dekker(a, b, p))
 }
 
 /// `numerator - q * denominator` exactly (up to underflow), for the
