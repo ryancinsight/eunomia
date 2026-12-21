@@ -43,7 +43,9 @@ pub trait RealElement: NumericElement + private::ComplexComponent {
     /// residual and its sign, and a product that would overflow or underflow on
     /// its own does not if the sum is representable. Floating formats return the
     /// correctly rounded result (round to nearest, ties to even), with the
-    /// IEEE 754 signed-zero rule for an exact zero sum. The native formats try a
+    /// IEEE 754 signed-zero rule for an exact zero sum. Formats without an
+    /// infinity (`F8`, `F4`, `Bf4`) saturate an overflowing sum to the largest
+    /// finite magnitude, their nearest value. The native formats try a
     /// certified error-free path first and fall back to the exact accumulator
     /// only when the certificate cannot place the rounding; `F32` and `F64`
     /// share their native format's result bit for bit. Integer formats use their

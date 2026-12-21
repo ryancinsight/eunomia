@@ -76,9 +76,10 @@ fn intermediate_overflow_does_not_leak_into_representable_sum() {
     let m = f64::MAX;
     assert_eq!(f64::fused_product_difference([m, m], [2.0, 2.0], 1.0), 1.0);
     assert_eq!(f64::fused_product_sum([m, -m], [2.0, 2.0], -1.0), -1.0);
-    // A product below the subnormal range survives when the sum is normal.
+    // Two products that each round to zero alone sum to the least subnormal.
     let tiny = f64::from_bits(1);
-    assert_eq!(f64::fused_product_sum([tiny, 1.0], [0.5, 0.0], 0.0), 0.0);
+    assert_eq!(tiny * 0.5 + tiny * 0.5, 0.0);
+    assert_eq!(f64::fused_product_sum([tiny, tiny], [0.5, 0.5], 0.0), tiny);
 }
 
 #[test]
@@ -91,15 +92,18 @@ fn exact_zero_follows_ieee_signed_zero_rule() {
 #[test]
 fn binary32_and_wrappers_round_once() {
     for (left, right, addend) in operands(5_000) {
-        // Narrow to 24-bit integers so the f32 inputs are exact.
+        // Narrow to integers below 2^24 so the f32 inputs are exact.
         #[allow(clippy::cast_possible_truncation)]
-        let narrow = |value: f64| (value / 2_097_152.0).trunc() as f32;
+        let narrow = |value: f64| (value / 1_073_741_824.0).trunc() as f32;
         let l = [narrow(left[0]), narrow(left[1])];
         let r = [narrow(right[0]), narrow(right[1])];
         let a = narrow(addend);
-        let wide = |x: [f32; 2]| [f64::from(x[0]), f64::from(x[1])];
-        #[allow(clippy::cast_possible_truncation)]
-        let expected = oracle(wide(l), wide(r), f64::from(a), false) as f32;
+        // Exact in i128, then one correctly rounded i128 -> f32 conversion.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
+        let expected = {
+            let int = |value: f32| value as i128;
+            (int(l[0]) * int(r[0]) + int(l[1]) * int(r[1]) + int(a)) as f32
+        };
         let native = f32::fused_product_sum(l, r, a);
         assert_eq!(native.to_bits(), expected.to_bits());
         let wrapped =
