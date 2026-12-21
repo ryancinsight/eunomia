@@ -636,18 +636,23 @@ fn basym(a: f64, b: f64, arg: Arg) -> f64 {
 
 /// `I_x0(a0, b0)` computed directly for `min(a0, b0) <= 1`, `x0 <= 1/2`
 /// (outside the `fpser` and `apser` regions): `bpser` while its terms do
-/// not cancel (`b0 <= 2` or `b0 x0 <= 0.7`; and for `b0 >= 40`, where
-/// [`evaluate`] never asks for this tail beyond `b0 x0 = 0.7`), else
-/// `bpser` for the fractional part of `b0` plus the finite sum `bup` up to
-/// `b0`.
+/// not cancel (`b0 <= 2` or `b0 x0 <= 0.7`), else `bpser` for the
+/// fractional part of `b0` plus the finite sum `bup` up to `b0` (`b0 < 40`).
+/// `None` for `b0 >= 40` and `b0 x0 > 0.7`, where neither applies; there
+/// `I_x0` is at least about 0.45 (`I_x0(a0, b0)` is close to `P(a0, b0 x0)
+/// >= P(1, 0.7)`), so `1 -` the complement that `bgrat` computes costs
+/// little.
 fn lower_small(
     a0: f64,
     b0: f64,
     arg0: Arg,
     count: &mut dyn FnMut((f64, u32)) -> f64,
-) -> (f64, Method) {
-    if b0 <= 2.0 || b0 * arg0.x <= 0.7 || b0 >= 40.0 {
-        return (count(bpser(a0, b0, arg0)), Method::Bpser);
+) -> Option<(f64, Method)> {
+    if b0 <= 2.0 || b0 * arg0.x <= 0.7 {
+        return Some((count(bpser(a0, b0, arg0)), Method::Bpser));
+    }
+    if b0 >= 40.0 {
+        return None;
     }
     let mut n = libm::floor(b0);
     let mut b_frac = b0 - n;
@@ -656,7 +661,7 @@ fn lower_small(
         b_frac = 1.0;
     }
     let w = bup(b_frac, a0, arg0.swapped(), n as u32);
-    (w + count(bpser(a0, b_frac, arg0)), Method::BupBpser)
+    Some((w + count(bpser(a0, b_frac, arg0)), Method::BupBpser))
 }
 
 /// `1 - I_x0(a0, b0)` computed directly for `min(a0, b0) <= 1`,
@@ -775,7 +780,8 @@ pub(super) fn evaluate(a: f64, b: f64, x: f64) -> Evaluation {
             if a0.max(b0) <= 1.0 && !first_lower {
                 small_pair(a0, b0, arg0, &mut count)
             } else if first_lower {
-                let (w, m) = direct_lower(&mut count);
+                // `first_lower` holds only where `bpser` applies.
+                let (w, m) = direct_lower(&mut count).unwrap_or((0.0, Method::Bpser));
                 if w <= 0.5 {
                     lower(w, m)
                 } else {
@@ -786,9 +792,10 @@ pub(super) fn evaluate(a: f64, b: f64, x: f64) -> Evaluation {
                 let (w1, m) = direct_upper(&mut count);
                 if w1 <= 0.5 {
                     upper(w1, m)
-                } else {
-                    let (w, m) = direct_lower(&mut count);
+                } else if let Some((w, m)) = direct_lower(&mut count) {
                     lower(w, m)
+                } else {
+                    upper(w1, m)
                 }
             }
         };

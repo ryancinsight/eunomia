@@ -162,11 +162,6 @@ pub(super) fn fraction_denominator(a: f64, x: f64, depth: u32) -> Dw {
     Dw::sum(s, tail).plus(Dw::exact(e + d_lo))
 }
 
-/// `1/d` for a double word `d`, rounded.
-fn reciprocal(d: Dw) -> f64 {
-    (1.0 / d.hi) * (1.0 - d.lo / d.hi)
-}
-
 /// The depth from which [`upper_fraction`]'s backward evaluation has a
 /// truncation error below `2^-57` of the value, for `x >= 1.1`,
 /// `x - 1/(3x) >= a` (and `x >= 1.4 a` for `a > 20`).
@@ -444,7 +439,7 @@ pub(super) fn gamma_pq(a: f64, x: f64) -> (f64, f64) {
 /// finite when the prefactor underflows), else the quotient.
 pub(super) fn upper_scaled(a: f64, x: f64) -> f64 {
     if select(a, x) == Method::Fraction {
-        reciprocal(upper_fraction(a, x).0)
+        upper_fraction(a, x).0.reciprocal().value()
     } else {
         evaluate(a, x).1 / prefactor(a, x)
     }
