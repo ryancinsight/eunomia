@@ -485,7 +485,8 @@ pub trait FloatElement: private::Sealed + NumericElement + RealElement {
     /// B(self, b)` for `self, b > 0` and `0 <= x <= 1`.
     ///
     /// Accurate in its own tail: a small `I_x` is computed directly, never as
-    /// `1 - ` its complement. `I_0 = 0`, `I_1 = 1`; with `self = +inf`
+    /// `1 - ` its complement, and a subnormal `x` is as accurate as a normal
+    /// one. `I_0 = 0`, `I_1 = 1`; with `self = +inf`
     /// (and finite `b`) `I_x = 0` for `x < 1`, with `b = +inf` `I_x = 1` for
     /// `x > 0`. NaN for a NaN, a non-positive parameter, `x` outside `[0, 1]`
     /// or both parameters infinite at an interior `x`.
@@ -541,8 +542,9 @@ pub trait FloatElement: private::Sealed + NumericElement + RealElement {
     /// `I_x(self, b) = p`, for finite `self, b > 0` and `0 <= p <= 1`.
     ///
     /// Accurate for tail probabilities down to the smallest normal numbers; a
-    /// solution near 0 keeps its relative accuracy, and one too small for
-    /// the subnormal range is 0. `p = 0` gives 0 and `p = 1` gives 1; NaN for
+    /// solution near 0 keeps its relative accuracy (a subnormal one to
+    /// within a few units of the least subnormal, scaled by its
+    /// conditioning), and one too small for the subnormal range is 0. `p = 0` gives 0 and `p = 1` gives 1; NaN for
     /// a NaN, a non-positive or infinite parameter or `p` outside `[0, 1]`.
     #[inline]
     fn ibeta_inv(self, b: Self, p: Self) -> Self {

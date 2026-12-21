@@ -729,6 +729,13 @@ fn ulps_apart(value: f64, reference: f64) -> u64 {
 /// come from exact products rather than from `a - lambda`'s low word (20
 /// ulps measured at the first row when it did not). References are mpmath
 /// 1.4.1 `betainc(a, b, 0, x, regularized=True)` at 80 digits, rounded once.
+///
+/// The second list takes the other side of the prefactor's exponent: `x` is
+/// `1 - y` with `y` from `2^-53` to `2^-40` exact, `min(a, b)` small enough
+/// that the tail in `x` is the one near 1/2, so `bgrat` computes it from
+/// the prefactor at `(x, y)` with `y` the exact input (the `y` side of
+/// [`incbeta::beta_exponent`]). References as above (the generator's
+/// continued fraction at 80 digits).
 #[test]
 fn deep_lower_tails_keep_the_small_side_exact() {
     use crate::FloatElement;
@@ -759,12 +766,115 @@ fn deep_lower_tails_keep_the_small_side_exact() {
             ulps_apart(value, reference) <= 2,
             "I_{x}({a}, {b}) = {value}"
         );
-        // The mirror takes the other side of the same selection.
-        let mirrored = FloatElement::ibetac(b, a, 1.0 - x);
+    }
+    for (a, b, y_exponent, reference) in [
+        (30.0, 1e-3, -40, 0.023_484_873_779_410_168),
+        (200.0, 0.005, -53, 0.143_018_799_653_707_17),
+        (12.5, 0.004, -44, 0.103_947_905_221_678_46),
+    ] {
+        let x = 1.0 - libm::scalbn(1.0, y_exponent);
+        let evaluation = incbeta::evaluate(a, b, x);
         assert!(
-            ulps_apart(mirrored, reference) <= 3 || x < f64::EPSILON,
-            "1 - I_(1-{x})({b}, {a}) = {mirrored}"
+            matches!(
+                evaluation.method,
+                incbeta::Method::Bgrat | incbeta::Method::BupBgrat
+            ),
+            "I_{x}({a}, {b}): {:?}",
+            evaluation.method
         );
+        let value = FloatElement::ibeta(a, b, x);
+        assert!(
+            ulps_apart(value, reference) <= 2,
+            "I_{x}({a}, {b}) = {value}"
+        );
+    }
+}
+
+/// Subnormal arguments, where the products and powers of `x` (or of `y`
+/// inside `bgrat` and `bup`) would be rounded on the subnormal grid: the
+/// reviewer's reproducers, which were wrong by up to the whole value (`1 -
+/// I` of 0 for `7.2e-10`, `I` of 1 for 0.691), and their inverses, which
+/// returned 0 for roots near `1e-315` and `1e-320`. Forward references are
+/// the generator's 80-digit continued fraction, rounded once; the roots are
+/// the exact roots of the rounded targets (`1e-315` and `1e-320` rounded
+/// to the subnormal grid, within half a spacing).
+#[test]
+fn subnormal_arguments_keep_full_accuracy() {
+    use crate::FloatElement;
+    for (a, b, x, lower, upper) in [
+        (
+            1e-12,
+            20.0,
+            1e-315,
+            0.999_999_999_278_233_5,
+            7.217_665_643_770_263e-10,
+        ),
+        (
+            1e-8,
+            50.0,
+            1e-320,
+            0.999_992_676_546_461,
+            7.323_453_538_990_885_5e-6,
+        ),
+        (
+            1e-6,
+            3.0,
+            1e-320,
+            0.999_264_943_045_306_2,
+            7.350_569_546_937_297e-4,
+        ),
+        (
+            5e-4,
+            59.2,
+            1e-323,
+            0.691_046_038_129_228_6,
+            0.308_953_961_870_771_4,
+        ),
+        (
+            0.05,
+            24.2,
+            1e-323,
+            8.514_610_535_392_15e-17,
+            0.999_999_999_999_999_9,
+        ),
+        // `apser`, with `x z` and `b x` formed from the shifted `x`.
+        (
+            1e-17,
+            2.37,
+            1e-320,
+            0.999_999_999_999_992_7,
+            7.356_126_969_269_584e-15,
+        ),
+        (
+            5e-17,
+            13.3,
+            3.3e-321,
+            0.999_999_999_999_963_3,
+            3.674_044_344_348_101_5e-14,
+        ),
+    ] {
+        let (i, c) = (FloatElement::ibeta(a, b, x), FloatElement::ibetac(a, b, x));
+        assert!(ulps_apart(i, lower) <= 2, "I_{x}({a}, {b}) = {i}");
+        assert!(ulps_apart(c, upper) <= 3, "1 - I_{x}({a}, {b}) = {c}");
+    }
+    // A normal `x` with both parameters tiny, where `b z` underflows in
+    // `bgrat` and `BRATIO` returns the `bup` sum alone (6.713251813771324e-16
+    // before, 5e9 ulps off).
+    let c = FloatElement::ibetac(
+        6.993_304_857_039_843e-25,
+        1.041_716_455_286_162_7e-9,
+        1.470_685_821_362_543_4e-305,
+    );
+    assert!(ulps_apart(c, 6.713_256_697_580_631e-16) <= 2, "{c}");
+    for (a, b, q, root) in [
+        (1e-12, 20.0, 7.217_665_643_770_263e-10, 1e-315),
+        (1e-8, 50.0, 7.323_453_538_990_885_5e-6, 1e-320),
+        (1e-6, 3.0, 7.350_569_546_937_297e-4, 1e-320),
+    ] {
+        let x = FloatElement::ibetac_inv(a, b, q);
+        assert!(x > 0.0 && ulps_apart(x, root) <= 1, "root {x:e}, {root:e}");
+        let tail = |v: f64| FloatElement::ibetac(a, b, v);
+        assert!(brackets(&tail, false, q, x, 1.0), "root {x:e}");
     }
 }
 
@@ -783,6 +893,17 @@ fn inverse_underflow_paths_give_the_reference_roots() {
     assert!(
         ulps_apart(root, 9.047_481_013_126_781e-245) <= 1,
         "root {root}"
+    );
+    // The power-form estimate underflows (its `ln Gamma(a + 1)` is the
+    // difference of two logarithms near 43, whose rounding over
+    // `a = 2.4e-19` can be any size), and returning 0 there fails here. The
+    // root, from mpmath at 80 digits, is `1.9000546316456013e-251`, with
+    // conditioning `Q/a` near 580.
+    let root: f64 =
+        FloatElement::gamma_q_inv(2.444_376_786_898_892_4e-19, 1.409_744_837_749_06e-16);
+    assert!(
+        (root / 1.900_054_631_645_601_3e-251 - 1.0).abs() < 1e-12,
+        "root {root:e}"
     );
     assert_eq!(FloatElement::gamma_q_inv(1e-300, 1e-100), 0.0);
     assert_eq!(FloatElement::ibetac_inv(1e-300, 10.0, 1e-100), 0.0);

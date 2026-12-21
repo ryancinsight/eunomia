@@ -21,8 +21,8 @@
 
 use super::dw::{self, mul_add, Dw};
 use super::gamma_aux::{
-    beta_scaled_small, digamma_shifted, erfcx, scaled_rgamma_parts_dw, scaled_trigamma, sqrt,
-    stirling_remainder,
+    beta_scaled_small, digamma_shifted, erfcx, rgamma1pm1, scaled_rgamma_parts_dw, scaled_trigamma,
+    sqrt, stirling_remainder,
 };
 use super::incgamma;
 
@@ -132,18 +132,45 @@ fn product(p: f64, q: f64) -> Dw {
     Dw { hi, lo }
 }
 
-/// `a (t - ln(1 + t))` with `1 + t = r = p / a`, all double words. Where
-/// `r` is too large or too small to be a double word with a full low part,
-/// `(p - a) - a (ln p - ln a)` with double-word logarithms instead: there
-/// `a ln r` is not close to `p - a`, so nothing cancels.
-fn weighted_exponent(a: f64, t: Dw, r: Dw, p: Dw) -> Dw {
-    if (RATIO_MIN..=RATIO_MAX).contains(&r.hi) {
-        dw::t_minus_log1p(t, r).scaled(a)
-    } else {
-        let log_ratio = dw::ln(p).minus(dw::ln(Dw::exact(a)));
-        p.minus(Dw::exact(a)).minus(log_ratio.scaled(a))
+/// `a (t - ln(1 + t))` with `1 + t = r = p / a`, all double words, given
+/// `p` as `2^k p`. Where `r` is too large or too small to be a double word
+/// with a full low part, `(p - a) - a (ln p - ln a)` with double-word
+/// logarithms instead: there `a ln r` is not close to `p - a`, so nothing
+/// cancels. `k` is nonzero only for a subnormal exact input
+/// ([`beta_exponent`]), where `p` itself would be subnormal: the logarithm
+/// is then taken of the scaled `p` and `k ln 2` taken off it.
+fn weighted_exponent(a: f64, t: Dw, p: Dw, k: i32) -> Dw {
+    let r = p.divided(a);
+    if k == 0 {
+        return if (RATIO_MIN..=RATIO_MAX).contains(&r.hi) {
+            dw::t_minus_log1p(t, r).scaled(a)
+        } else {
+            let log_ratio = dw::ln(p).minus(dw::ln(Dw::exact(a)));
+            p.minus(Dw::exact(a)).minus(log_ratio.scaled(a))
+        };
     }
+    // `r 2^k`, compared with the scaled range, so that no subnormal value
+    // is formed unless it is needed (a microcode assist each on x86).
+    if r.hi >= libm::scalbn(RATIO_MIN, k) {
+        return dw::t_minus_log1p(t, scale_dw(r, -k)).scaled(a);
+    }
+    // `p < 1e-280 a`: `p - a` is `-a` to far below its last bit.
+    let log_ratio = dw::ln(p).minus(dw::ln(Dw::exact(a))).minus(ln2_times(k));
+    Dw::exact(-a).minus(log_ratio.scaled(a))
 }
+
+/// `k ln 2` as a double word, exact in its high part for `|k| < 2^20`.
+fn ln2_times(k: i32) -> Dw {
+    let k = f64::from(k);
+    Dw::sum(k * dw::LN2_HI, k * dw::LN2_LO)
+}
+
+/// The power of two by which a subnormal exact input is scaled before it
+/// forms products or logarithms: `2^600` brings the whole subnormal range
+/// to `[2^-474, 2^-422)`, where a product with any parameter is an exact
+/// double word (a subnormal product keeps only the bits above `2^-1074`:
+/// about 10 of them near `1e-321`).
+pub(super) const SUBNORMAL_SHIFT: i32 = 600;
 
 /// The range of `x/x0` (and `x/a` for the gamma prefactor) in which the
 /// ratio is a double word whose low part has not underflowed.
@@ -162,19 +189,25 @@ pub(super) const RATIO_MAX: f64 = 1e280;
 /// `(a + b)/2` and follows from `lambda` without cancelling.
 pub(super) fn beta_exponent(a: f64, b: f64, arg: Arg) -> Dw {
     let l = lambda(a, b, arg);
-    let (px, py) = if arg.x <= arg.y {
-        (
-            product(a, arg.x).plus(product(b, arg.x)),
-            Dw::exact(b).plus(l),
-        )
+    // A subnormal exact input is scaled by 2^SUBNORMAL_SHIFT first, and the
+    // logarithm takes the shift off: its products with the parameters, and
+    // their sum, would otherwise be rounded to the subnormal grid
+    // (`I_1e-323(0.05, 24.2)` came out a relative 5e-4 off, 3.6e12 ulps).
+    let x_exact = arg.x <= arg.y;
+    let small = if x_exact { arg.x } else { arg.y };
+    let (scaled, k) = if small >= f64::MIN_POSITIVE {
+        (small, 0)
     } else {
-        (
-            Dw::exact(a).minus(l),
-            product(a, arg.y).plus(product(b, arg.y)),
-        )
+        (libm::scalbn(small, SUBNORMAL_SHIFT), SUBNORMAL_SHIFT)
     };
-    let ea = weighted_exponent(a, l.negated().divided(a), px.divided(a), px);
-    let eb = weighted_exponent(b, l.divided(b), py.divided(b), py);
+    let side = product(a, scaled).plus(product(b, scaled));
+    let ((px, kx), (py, ky)) = if x_exact {
+        ((side, k), (Dw::exact(b).plus(l), 0))
+    } else {
+        ((Dw::exact(a).minus(l), 0), (side, k))
+    };
+    let ea = weighted_exponent(a, l.negated().divided(a), px, kx);
+    let eb = weighted_exponent(b, l.divided(b), py, ky);
     ea.plus(eb)
 }
 
@@ -209,14 +242,18 @@ pub(super) fn brcomp_scaled(a: f64, b: f64, arg: Arg, scale: i32) -> f64 {
     let (multiplier, shift) = central_factor(a, b);
     let mut e = beta_exponent(a, b, arg).plus(shift);
     if scale != 0 {
-        let k = f64::from(scale);
-        e = e.minus(Dw::sum(k * dw::LN2_HI, k * dw::LN2_LO));
+        e = e.minus(ln2_times(scale));
     }
-    // Beyond 1500 (or NaN from an overflowing exponent) the value is zero.
+    times_exp_neg(multiplier, e)
+}
+
+/// `m e^-e`, rounded once; zero beyond `e = 1500` (or for a NaN exponent,
+/// which only an overflowing one gives).
+#[inline]
+fn times_exp_neg(multiplier: Dw, e: Dw) -> f64 {
     if e.hi.is_nan() || e.hi >= 1500.0 {
         return 0.0;
     }
-    // `m exp(-e)` as a double word, rounded once.
     let (value, k) = dw::exp_neg_times(e, multiplier);
     libm::scalbn(value.hi + value.lo, k)
 }
@@ -328,7 +365,15 @@ fn small_pair(
 /// representable product.
 fn bup(a: f64, b: f64, arg: Arg, n: u32) -> f64 {
     let s = Dw::sum(a, b);
-    let x = arg.x_dw();
+    // For a subnormal `y`, `x` is 1 to a relative `y`, which the at most 40
+    // factors of `x` in the terms cannot raise above `2^-1000`; its low word
+    // would be a subnormal operand of every product in the loop (a
+    // microcode assist each on x86).
+    let x = if arg.y < f64::MIN_POSITIVE {
+        Dw::exact(1.0)
+    } else {
+        arg.x_dw()
+    };
     let mut d = Dw::exact(1.0);
     let mut sum = Dw::exact(1.0);
     let mut exponent = 0_i32;
@@ -473,10 +518,22 @@ fn apser(a: f64, b: f64, arg: Arg) -> (f64, u32) {
     // `L + psi(b) + gamma = ln(x z) + (psi(b) - ln z) + gamma` with one
     // logarithm (`x z = b x` from 10 on).
     let (z, excess) = digamma_shifted(b);
-    let xz = if b >= 10.0 { bx } else { x.times(z) };
-    let base = dw::ln(xz)
-        .plus(excess)
-        .plus(Dw::sum(dw::EULER_HI, dw::EULER_LO));
+    let mut base = if x.hi < f64::MIN_POSITIVE {
+        // A subnormal `x`: `x z` (or `b x`) would be rounded on the
+        // subnormal grid (`1 - I_4.4e-322(1e-20, 0.7)` was 2.0e9 ulps off),
+        // so it is formed from `2^SUBNORMAL_SHIFT x` and the shift is taken
+        // off the logarithm.
+        let shifted = libm::scalbn(x.hi, SUBNORMAL_SHIFT);
+        let xz = if b >= 10.0 {
+            Dw::exact(libm::scalbn(b, -64)).times(Dw::exact(libm::scalbn(shifted, 64)))
+        } else {
+            Dw::exact(shifted).times(z)
+        };
+        dw::ln(xz).minus(ln2_times(SUBNORMAL_SHIFT))
+    } else {
+        dw::ln(if b >= 10.0 { bx } else { x.times(z) })
+    };
+    base = base.plus(excess).plus(Dw::sum(dw::EULER_HI, dw::EULER_LO));
     let mut coefficient = Dw::exact(1.0);
     let mut j = Dw::exact(0.0);
     let mut k_sum = 0.0;
@@ -557,25 +614,100 @@ fn fpser(a: f64, b: f64, arg: Arg) -> (f64, u32) {
 /// accurate prefactor as `x^a y^b / B * x^((b-1)/2) (-ln x / y)^b`, and the
 /// incomplete gamma term as the scaled `Gamma(b, z) e^z z^-b / Gamma(b)`, so
 /// the rounding of `z = -nu ln x` does not reach the result through `e^-z`.
+///
+/// For a subnormal `y` the scaled gamma term is not formed at all
+/// ([`bgrat_subnormal`]).
 fn bgrat(a: f64, b: f64, arg: Arg, w: f64) -> f64 {
+    if arg.y < f64::MIN_POSITIVE {
+        return bgrat_subnormal(a, b, arg, w);
+    }
     let bm1 = b - 0.5 - 0.5;
     let nu = a + 0.5 * bm1;
     let lnx = arg.ln_x();
+    // `z >= 15 y` is normal here, but `b z` can underflow with both
+    // parameters tiny (`b` near `1e-24`, `z` near `1e-305`), where the exit
+    // this code had for `b z == 0` returned `w` alone (5e9 ulps measured at
+    // `1 - I_1.47e-305(7.0e-25, 1.04e-9)`): `z` enters the terms only as a
+    // summand and through the scaled gamma term, so nothing is skipped.
     let z = -nu * lnx;
-    if b * z == 0.0 {
-        return w;
-    }
     let u = brcomp(a, b, arg) * arg.pow_x(0.5 * bm1) * libm::pow(-lnx / arg.y, b);
     if u == 0.0 {
         return w;
     }
     let q_r = incgamma::upper_scaled(b, z);
+    let l = w / u;
+    w + u * bgrat_sum(a, b, nu, z, lnx, q_r, 1.0, l)
+}
+
+/// [`bgrat`] for a subnormal `y`, where `x` is 1 and `-ln x` is `y` (to
+/// within a relative `y/2`).
+///
+/// `z = nu y` would be rounded to a multiple of the least subnormal (a
+/// relative error up to `1/(2 nu)`), and its power `z^-b` in the scaled
+/// gamma term cancels against `y^b` in `u`, which overflows or underflows
+/// on its own once `b ln y` is large. So `u` is folded into the sum: the
+/// first term, `u Gamma(b, z) e^z z^-b`, is `x^a y^b z^-b / B` (from the
+/// prefactor's exponent with `b ln z` added, `ln z = ln(nu y)` from the
+/// exact `y`, where the two powers cancel in double words) times
+/// `Gamma(b, z) e^z`, and the recurrence's `t` starts at `u` rather than 1.
+/// Below `z = 2^-64`, `e^z` is 1 and `Q(b, z) = 1 - z^b / Gamma(1 + b)` to
+/// far below an ulp (the next term is about `z` times smaller), as
+/// `-(expm1(b ln z) + h e^(b ln z))`, `h = 1/Gamma(1 + b) - 1`, which
+/// cancels by at most a factor 1.014 there (the ratio of the two terms is
+/// largest for a vanishing `b`, where it is `gamma/|ln z|`); above it
+/// (`nu > 2.4e288`), `Gamma(b, z) e^z` is the scaled gamma term of the
+/// rounded `z` times `z^b`, whose relative error `b 2^-53` is below an ulp.
+fn bgrat_subnormal(a: f64, b: f64, arg: Arg, w: f64) -> f64 {
+    let bm1 = b - 0.5 - 0.5;
+    let nu = a + 0.5 * bm1;
+    let y = arg.y;
+    let z = nu * y;
+    let ln_z =
+        dw::ln(product(nu, libm::scalbn(y, SUBNORMAL_SHIFT))).minus(ln2_times(SUBNORMAL_SHIFT));
+    // `Gamma(b, z) e^z`: from the closed form of `Q(b, z)` with `Gamma(b) =
+    // 1/(b (1 + h))`, or from the scaled gamma term of the rounded `z`.
+    let gamma_term = if z < SMALL_Z {
+        let h = rgamma1pm1(b);
+        let e = ln_z.scaled(b);
+        let power = libm::exp(e.hi);
+        let power_m1 = mul_add(power, e.lo, libm::expm1(e.hi));
+        -mul_add(h, power * (1.0 + e.lo), power_m1) / (b * (1.0 + h))
+    } else {
+        incgamma::upper_scaled(b, z) * libm::pow(z, b)
+    };
+    // One exponent serves `u` and the first term (`a >= 15`, so it is the
+    // prefactor of `brcomp` for `max(a, b) >= 10`).
+    let (multiplier, shift) = central_factor(a, b);
+    let e = beta_exponent(a, b, arg).plus(shift);
+    let first = times_exp_neg(multiplier, e.plus(ln_z.scaled(b))) * gamma_term;
+    if first == 0.0 {
+        // The terms in `u` are corrections of order `1/a` to the first.
+        return w;
+    }
+    let u = times_exp_neg(multiplier, e);
+    // Below `2^-64`, `z` is lost beside `b + 2n + 1 >= 1`, and `ln x = -y`
+    // squares to 0: both are passed as 0, which gives the same terms
+    // without subnormal operands (a microcode assist each on x86, in every
+    // step of the recurrence).
+    let z_term = if z < SMALL_Z { 0.0 } else { z };
+    w + bgrat_sum(a, b, nu, z_term, 0.0, first, u, w)
+}
+
+/// `z` below which `Q(b, z)` is `1 - z^b / Gamma(1 + b)` to far below an
+/// ulp in [`bgrat_subnormal`].
+const SMALL_Z: f64 = 5.421_010_862_427_522e-20; // 2^-64
+
+/// `bgrat`'s sum `j_0 + sum_n d_n j_n`, given `j_0`, the start of the
+/// recurrence's `t` (1, or `u` where `u` is folded into the terms) and
+/// `l = w/u` (or `w`) for the stopping test.
+#[allow(clippy::too_many_arguments)]
+fn bgrat_sum(a: f64, b: f64, nu: f64, z: f64, lnx: f64, j0: f64, t0: f64, l: f64) -> f64 {
+    let bm1 = b - 0.5 - 0.5;
     let v = 0.25 / (nu * nu);
     let t2 = 0.25 * lnx * lnx;
-    let l = w / u;
-    let mut j = q_r;
+    let mut j = j0;
     let mut sum = j;
-    let mut t = 1.0;
+    let mut t = t0;
     let mut cn = 1.0;
     let mut n2 = 0.0;
     let mut c = [0.0; 30];
@@ -610,7 +742,7 @@ fn bgrat(a: f64, b: f64, arg: Arg, w: f64) -> f64 {
             break;
         }
     }
-    w + u * sum
+    sum
 }
 
 /// `I_x(a, b)` for `a, b >= 100` near the mean (`basym`, Temme's uniform
