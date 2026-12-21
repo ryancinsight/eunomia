@@ -338,7 +338,10 @@ fn apser(a: f64, b: f64, arg: Arg) -> (f64, u32) {
     } else {
         libm::log(bx) + EULER + t
     };
-    let tolerance = 5.0 * EPS * c.abs();
+    // `BRATIO` stops at `5 eps |c|`, a truncation of up to several ulps of
+    // `c + s` when they cancel; stop at the other series' tolerance instead.
+    // The accuracy here is limited by `digamma(b)` (see the design note).
+    let tolerance = TOLERANCE * c.abs();
     let mut j = 1.0;
     let mut s = 0.0;
     let mut n = 0;

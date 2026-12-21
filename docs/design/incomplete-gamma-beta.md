@@ -230,6 +230,11 @@ feature, so double-word products use Dekker's split; `cargo bench -p eunomia
 - In the `a, b <= 1` and `min(a, b) <= 1` regions where `BRATIO` computes an
   `I_x` up to 0.7 directly (`(x b)^a <= 0.7`), the complement (at least 0.3)
   carries up to about 2.4 times that error (7 ulps measured).
+- For a parameter below `2.2e-16` times the other (`apser`), the complement
+  is `-a (ln x + psi(b) + gamma + ...)`, and `ln x + psi(b) + gamma` cancels;
+  its accuracy is then that of the crate's `digamma`, up to 35 ulps measured
+  at `a = 1e-300`, `b = 2`, `x = 1/2` and 10 at `a = 1e-17`, `b = 1e6`.
+  The fixtures do not go below `a = 1e-3`.
 - Results below the normal range lose precision gradually.
 - `ln_beta` near its zeros (`B(a, b)` near 1) is accurate absolutely, not
   relatively.
