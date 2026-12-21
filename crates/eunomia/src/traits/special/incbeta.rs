@@ -139,15 +139,19 @@ pub(super) fn beta_exponent(a: f64, b: f64, arg: Arg) -> Dw {
 /// `x0^a y0^b / B(a, b)` for `max(a, b) >= 10` as `(m, d)` with the value
 /// `m e^-d`, `s` the smaller parameter and `l` the larger:
 /// `K(s) exp(D(a + b) - D(l)) / sqrt(1 + s/l)`, `K(s) = s^s e^-s / Gamma(s)`
-/// ([`scaled_rgamma_parts_dw`]), `D` the Stirling remainder; `m` is a double
-/// word. The rounding of
-/// `a + b` enters only through `D`, whose derivative is below `1/(12 l^2)`.
-fn central_factor(a: f64, b: f64) -> (Dw, f64) {
+/// ([`scaled_rgamma_parts_dw`]), `D` the Stirling remainder; `m` and `d` are
+/// double words. The rounding of `a + b` enters only through `D`, whose
+/// derivative is below `1/(12 l^2)`.
+///
+/// For `s < 10`, `d` is `s` minus the remainders: rounded once, it carried
+/// half an ulp of `s` into the exponent, up to 4 ulps of the result for `s`
+/// just below 10 (8 measured with the other roundings at `s = 8.88`).
+fn central_factor(a: f64, b: f64) -> (Dw, Dw) {
     let (s, l) = if a <= b { (a, b) } else { (b, a) };
     let (multiplier, shift) = scaled_rgamma_parts_dw(s);
     let d = stirling_remainder(a + b) - stirling_remainder(l);
     let root = Dw::exact(s).divided(l).plus(Dw::exact(1.0)).sqrt();
-    (multiplier.over(root), shift - d)
+    (multiplier.over(root), Dw::sum(shift, -d))
 }
 
 /// `2^scale x^a y^b / B(a, b)` (`TOMS` 708 `brcomp`, scaled).
@@ -161,7 +165,7 @@ pub(super) fn brcomp_scaled(a: f64, b: f64, arg: Arg, scale: i32) -> f64 {
         return libm::scalbn(value, scale);
     }
     let (multiplier, shift) = central_factor(a, b);
-    let mut e = beta_exponent(a, b, arg).plus(Dw::exact(shift));
+    let mut e = beta_exponent(a, b, arg).plus(shift);
     if scale != 0 {
         let k = f64::from(scale);
         e = e.minus(Dw::sum(k * dw::LN2_HI, k * dw::LN2_LO));
