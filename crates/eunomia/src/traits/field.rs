@@ -10,6 +10,21 @@
 use super::{FloatElement, NumericElement};
 use core::ops::{Add, Div, Mul, Neg, Sub};
 
+/// A dot product as the unevaluated sum `value + tail`, with `bound` on its
+/// distance from the exact value: `|Σ left[i]·right[i] - value - tail| ≤
+/// bound`. See [`RealField::compensated_dot`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct CompensatedDot<T> {
+    /// The leading part, within a few units in the last place of the exact
+    /// value (not necessarily its correct rounding).
+    pub value: T,
+    /// The trailing part: about the error of `value`.
+    pub tail: T,
+    /// A bound on `|exact - value - tail|`; `+∞` when `value` is not finite.
+    pub bound: T,
+}
+
 /// An ordered real scalar field: the [`FloatElement`] math surface plus a total
 /// (partial) order, the standard mathematical constants, and sign helpers.
 ///
@@ -63,6 +78,59 @@ pub trait RealField: FloatElement + PartialOrd + Neg<Output = Self> {
 
     /// Whether `self` carries a positive sign bit (`+0`, `+∞`, positive finite).
     fn is_sign_positive(self) -> bool;
+
+    /// `Σ left[i]·right[i]` as an unevaluated sum `value + tail` with a
+    /// rigorous bound on its distance from the exact value: about `n²·u²`
+    /// times `Σ|left[i]·right[i]|` for `n` terms and unit roundoff `u` for
+    /// `f64` and `F64`, and `n·2⁻⁵²` times it for `f32` and `F32`.
+    ///
+    /// This is the first pass of [`fused_dot`](crate::RealElement::fused_dot)'s
+    /// certified kernel (Ogita, Rump and Oishi's `Dot2` for `f64` and `F64`,
+    /// exact products summed in `f64` for `f32` and `F32`) with its result
+    /// handed back instead of certified, so it costs one pass and never takes
+    /// the long accumulator for cancellation. Where that pass cannot run
+    /// (non-finite or out-of-range terms, or with Dekker's residuals a product
+    /// whose residual is not exact) `value` is the correctly rounded dot,
+    /// `tail` the correctly rounded remainder, and `bound` half an ulp of
+    /// `tail`. When `value` is not finite, `tail` is zero and `bound` is
+    /// `+∞`; empty slices give zeros.
+    ///
+    /// A caller can decide a correctly rounded result from it: when
+    /// `|tail| + bound` is below half the gap from `value` to its neighbours,
+    /// `value` is the exact sum rounded once. It is also a double-word
+    /// approximation for a following contraction (`x·(value + tail)`), whose
+    /// error stays `bound` times the factor.
+    ///
+    /// # Panics
+    ///
+    /// If `left` and `right` have different lengths.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use eunomia::RealField;
+    ///
+    /// // (1 + ε)(1 - ε) + 1·1 = 2 - 2⁻¹⁰⁴: plain f64 arithmetic gives 2.
+    /// let e = f64::EPSILON;
+    /// let dot = f64::compensated_dot(&[1.0 + e, 1.0], &[1.0 - e, 1.0]);
+    /// assert_eq!((dot.value, dot.tail), (2.0, -(2.0f64).powi(-104)));
+    /// assert!(dot.bound < (2.0f64).powi(-90));
+    /// ```
+    #[track_caller]
+    fn compensated_dot(left: &[Self], right: &[Self]) -> CompensatedDot<Self> {
+        let value = <Self as crate::traits::RealElement>::fused_dot(left, right);
+        let bound = if value.is_finite() {
+            // A correct rounding: within half an ulp of `value`.
+            value.abs() * Self::EPSILON + <Self as NumericElement>::ZERO.next_up()
+        } else {
+            <Self as NumericElement>::INFINITY
+        };
+        CompensatedDot {
+            value,
+            tail: <Self as NumericElement>::ZERO,
+            bound,
+        }
+    }
 
     /// The least value greater than `self` (IEEE 754 `nextUp`).
     ///

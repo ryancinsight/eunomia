@@ -12,7 +12,9 @@ mod unary;
 
 pub(super) use add_sub::{add, sub};
 pub(super) use divide::div;
-pub(crate) use dot::{dot_digits, dot_pieces, exact_dot, exact_sum, sum_pieces, window_digits};
+pub(crate) use dot::{
+    dot_digits, dot_pieces, exact_dot, exact_dot_remainder, exact_sum, sum_pieces, window_digits,
+};
 pub(crate) use fused::{finite_complex_quotient, fused_limbs, fused_sum};
 pub(super) use multiply::mul;
 pub(super) use remainder::rem;
