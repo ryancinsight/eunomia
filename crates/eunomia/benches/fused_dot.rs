@@ -8,7 +8,9 @@
 //!   error-free kernel places (the fast path);
 //! - `fused_ill`: `fused_dot` on `GenDot` data with condition number about
 //!   `2^100` (`2^40` for `f32`), where the certificate fails and the exact long
-//!   accumulator runs (the certificate's cost included).
+//!   accumulator runs (the certificate's cost included);
+//! - `compensated`, `compensated_ill`: `compensated_dot` on the `fused` and
+//!   `fused_ill` data, one pass of the certified kernel with no accumulator.
 //!
 //! A second group per format measures the fixed cost on short rows
 //! (`n ∈ {1, 2, 3, 4, 8}`), where a consumer such as first-order uncertainty
@@ -27,7 +29,7 @@
 //! ```
 
 use criterion::{black_box, criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
-use eunomia::RealElement;
+use eunomia::{RealElement, RealField};
 use std::time::Duration;
 
 const LENGTHS: [usize; 5] = [4, 16, 64, 256, 1024];
@@ -163,6 +165,21 @@ macro_rules! format_group {
                     ))
                 });
             });
+            group.bench_with_input(BenchmarkId::new("compensated", length), &length, |b, _| {
+                b.iter(|| black_box(<$ty>::compensated_dot(black_box(&left), black_box(&right))));
+            });
+            group.bench_with_input(
+                BenchmarkId::new("compensated_ill", length),
+                &length,
+                |b, _| {
+                    b.iter(|| {
+                        black_box(<$ty>::compensated_dot(
+                            black_box(&ill_left),
+                            black_box(&ill_right),
+                        ))
+                    });
+                },
+            );
             group.bench_with_input(BenchmarkId::new("fused_sum", length), &length, |b, _| {
                 b.iter(|| black_box(<$ty>::fused_sum(black_box(&left))));
             });

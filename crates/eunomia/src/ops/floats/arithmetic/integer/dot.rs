@@ -531,6 +531,61 @@ pub(crate) fn exact_dot<
     })
 }
 
+/// `Σ left[i]·right[i] - subtrahend`, exact, rounded once: the remainder of a
+/// dot product after its leading part. `subtrahend` is a finite encoding; the
+/// slices have equal lengths. Constants as in [`exact_dot`].
+#[inline(never)]
+pub(crate) fn exact_dot_remainder<
+    P: SpecialValues,
+    const E: u32,
+    const M: u32,
+    const DIGITS: usize,
+    const PIECES: usize,
+    const WINDOW: usize,
+    T: Copy,
+>(
+    left: &[T],
+    right: &[T],
+    subtrahend: u64,
+    encode: impl Fn(T) -> u64,
+) -> u64 {
+    debug_assert_eq!(left.len(), right.len());
+    debug_assert_eq!(DIGITS, dot_digits(E, M));
+    debug_assert_eq!(PIECES, dot_pieces(M));
+    debug_assert!(WINDOW == DIGITS || WINDOW == window_digits(DIGITS, PIECES));
+    let all_ones = (1_u64 << E) - 1;
+    let count = left.len().min(right.len());
+    let base = u64::from(minimum_quantum::<E, M>().unsigned_abs());
+    let lead = fields::<E, M>(subtrahend);
+    debug_assert_ne!(lead.exponent, all_ones, "the subtrahend is finite");
+    exact_total::<P, E, M, DIGITS, PIECES, WINDOW>(count + 1, |index| {
+        if index == count {
+            // `-subtrahend` as a lone significand, placed as in `exact_sum`;
+            // it needs fewer pieces than any product.
+            return Term::Finite {
+                negative: !lead.negative,
+                offset: base + lead.exponent.max(1) - 1,
+                magnitude: u128::from(lead.significand),
+            };
+        }
+        let (a, b) = (encode(left[index]), encode(right[index]));
+        let (x, y) = (fields::<E, M>(a), fields::<E, M>(b));
+        let negative = x.negative ^ y.negative;
+        if x.exponent == all_ones || y.exponent == all_ones {
+            return Term::Special {
+                negative,
+                left: special_or_finite::<P, E, M>(a, x.significand),
+                right: special_or_finite::<P, E, M>(b, y.significand),
+            };
+        }
+        Term::Finite {
+            negative,
+            offset: x.exponent.max(1) + y.exponent.max(1) - 2,
+            magnitude: u128::from(x.significand) * u128::from(y.significand),
+        }
+    })
+}
+
 /// `Σ values[i]`, exact, rounded once to the format `E`, `M` with policy `P`.
 ///
 /// `WINDOW` is [`window_digits`]`(DIGITS, PIECES)` or `DIGITS`.

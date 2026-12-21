@@ -1,8 +1,8 @@
 mod floats;
 
 pub(crate) use floats::{
-    dot_digits, dot_pieces, exact_dot, exact_sum, finite_complex_quotient, floor, fused_limbs,
-    fused_sum, sum_pieces, window_digits,
+    dot_digits, dot_pieces, exact_dot, exact_dot_remainder, exact_sum, finite_complex_quotient,
+    floor, fused_limbs, fused_sum, sum_pieces, window_digits,
 };
 mod ints;
 

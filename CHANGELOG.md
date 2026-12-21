@@ -4,6 +4,28 @@ All notable changes to Eunomia are documented here.
 
 ## [Unreleased]
 
+## [0.13.11] - 2026-12-21
+
+### Added
+
+- [patch] `RealField::compensated_dot` and `CompensatedDot`: a dot product as
+  the unevaluated sum `value + tail` with a rigorous bound on its distance
+  from the exact value. It is the first pass of `fused_dot`'s certified
+  kernel (`Dot2` for `f64` and `F64`, exact `f64` products for `f32` and
+  `F32`) handed back instead of certified, so ill-conditioned rows cost one
+  pass instead of the long accumulator: about 20 ns at 16 terms and 0.8 µs
+  at 1024 for `f64`, where `fused_dot` on `GenDot` data with condition
+  number about 2^100 takes 0.13 µs and 5 µs. Where that pass cannot run the
+  value and the tail are the correctly rounded dot and remainder, from the
+  accumulator directly. Callers can certify a correct rounding from it (when
+  `|tail| + bound` is inside half the gap at `value`) or carry the double
+  word into a following contraction, which is how Tyche's dense `J C Jᵀ`
+  gets correct rounding in `O(m n² + m² n)`. Unlike `fused_dot`, the `f64`
+  and `F64` results depend on whether fused multiply-add is used (the CPU
+  has it and `std` is enabled); with it the bound
+  includes a constant `2^-1000` (a normal number, since subnormal arithmetic
+  costs a microcode assist on x86) covering residuals that underflow.
+
 ## [0.13.10] - 2026-12-21
 
 ### Changed

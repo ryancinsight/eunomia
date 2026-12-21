@@ -189,6 +189,8 @@ pub(super) mod binary64 {
     const HIGH: f64 = f64::from_bits((1023 + 1020) << 52);
     /// `2^-920`: least certified result, so the bound does not underflow.
     const RESULT_MIN: f64 = f64::from_bits((1023 - 920) << 52);
+    /// `2^-1000`: a normal number above `n·Q` for every `n ≤ 2^32`.
+    const FUSED_SLACK: f64 = f64::from_bits((1023 - 1000) << 52);
     /// `2·u² = 2^-105`.
     const BOUND_SCALE: f64 = f64::from_bits((1023 - 105) << 52);
     /// `1/2 - 2^-52`.
@@ -342,6 +344,63 @@ pub(super) mod binary64 {
             } else {
                 Verdict::Fallback
             }
+        }
+    }
+
+    impl Lanes {
+        /// The lanes' total as `value + tail` with a bound on its distance
+        /// from the exact sum, or `None` under the first pass's fallback
+        /// conditions (a NaN or infinity, `P̃ > HIGH`, an inexact Dekker
+        /// residual, or a tail beyond `HIGH`). `value + tail = S + q` exactly,
+        /// so the distance is `|τ - q| ≤ (n + 16)²·u²·(1 + 2^-16)·P̃`, plus
+        /// `n·Q` for fused residuals (see "Residuals below LOW"); the bound
+        /// returned is `2·(n + 16)²·u²·P̃`, whose factor two covers the
+        /// roundings of computing it, plus `2^-1000 ≥ n·Q` for fused
+        /// residuals.
+        #[inline(always)]
+        fn parts<const FUSED: bool>(self, terms: usize) -> Option<(f64, f64, f64)> {
+            let Self {
+                sums,
+                tails,
+                magnitudes,
+                exact,
+            } = self;
+            let magnitude = (magnitudes[0] + magnitudes[1]) + (magnitudes[2] + magnitudes[3]);
+            let exact = exact[0] & exact[1] & exact[2] & exact[3];
+            // NaN fails the comparison.
+            let valid = (magnitude <= HIGH) & exact;
+            if !valid {
+                return None;
+            }
+            let mut tail = (tails[0] + tails[1]) + (tails[2] + tails[3]);
+            let mut sum = sums[0];
+            for &lane in &sums[1..] {
+                let (next, error) = two_sum(sum, lane);
+                sum = next;
+                tail += error;
+            }
+            // NaN fails the comparison.
+            let finite = tail.abs() <= HIGH;
+            if !finite {
+                return None;
+            }
+            let (mut value, remainder) = two_sum(sum, tail);
+            if value == 0.0 && sum == 0.0 {
+                // Both zero, so the tail is too: an exact zero, where `sum`
+                // keeps the IEEE sign of the lanes (`-0` only when every term
+                // is a negative zero) that a `+0` tail would overwrite. The
+                // rule of `Replay::finish`.
+                value = sum;
+            }
+            let count = terms as f64 + 16.0;
+            let mut bound = ((count * count) * BOUND_SCALE) * magnitude;
+            if FUSED {
+                // `n·Q ≤ 2^-1042` for `n ≤ 2^32`, covered by a normal
+                // constant: arithmetic on subnormals costs a microcode assist
+                // on x86.
+                bound += FUSED_SLACK;
+            }
+            Some((value, remainder, bound))
         }
     }
 
@@ -617,6 +676,87 @@ pub(super) mod binary64 {
     ) -> Option<f64> {
         dot::<FUSED>(left, right)
     }
+
+    /// `Σ left[i]·right[i]` as `(value, tail, bound)` from the first pass of
+    /// [`dot`], or `None` where that pass falls back. Equal lengths.
+    #[inline(always)]
+    fn dot_parts<const FUSED: bool>(left: &[f64], right: &[f64]) -> Option<(f64, f64, f64)> {
+        if left.len() > MAX_TERMS {
+            return None;
+        }
+        let mut lanes = Lanes::new();
+        let (left_chunks, left_rest) = left.as_chunks::<LANES>();
+        let (right_chunks, right_rest) = right.as_chunks::<LANES>();
+        for (&a, &b) in left_chunks.iter().zip(right_chunks) {
+            lanes.products::<FUSED>(a, b);
+        }
+        if !left_rest.is_empty() {
+            lanes.products::<FUSED>(padded(left_rest, -0.0), padded(right_rest, 0.0));
+        }
+        lanes.parts::<FUSED>(left.len())
+    }
+
+    /// The compensated dot product with hardware fused multiply-add residuals.
+    #[cfg(all(feature = "std", any(target_feature = "fma", target_arch = "aarch64")))]
+    #[inline]
+    pub(in crate::impls) fn compensated_dot(
+        left: &[f64],
+        right: &[f64],
+    ) -> Option<(f64, f64, f64)> {
+        dot_parts::<true>(left, right)
+    }
+
+    /// The compensated dot product, with fused multiply-add residuals when
+    /// the running CPU has them.
+    #[cfg(all(feature = "std", target_arch = "x86_64", not(target_feature = "fma")))]
+    #[inline]
+    pub(in crate::impls) fn compensated_dot(
+        left: &[f64],
+        right: &[f64],
+    ) -> Option<(f64, f64, f64)> {
+        if std::is_x86_feature_detected!("fma") {
+            // SAFETY: the running CPU supports FMA, the only feature enabled.
+            unsafe { compensated_dot_x86(left, right) }
+        } else {
+            dot_parts::<false>(left, right)
+        }
+    }
+
+    /// [`dot_parts`] compiled with FMA.
+    ///
+    /// # Safety
+    /// The running CPU must support FMA.
+    #[cfg(all(feature = "std", target_arch = "x86_64", not(target_feature = "fma")))]
+    #[target_feature(enable = "fma")]
+    unsafe fn compensated_dot_x86(left: &[f64], right: &[f64]) -> Option<(f64, f64, f64)> {
+        dot_parts::<true>(left, right)
+    }
+
+    /// The compensated dot product with Veltkamp residuals.
+    #[cfg(not(all(
+        feature = "std",
+        any(
+            target_feature = "fma",
+            target_arch = "aarch64",
+            target_arch = "x86_64"
+        )
+    )))]
+    #[inline]
+    pub(in crate::impls) fn compensated_dot(
+        left: &[f64],
+        right: &[f64],
+    ) -> Option<(f64, f64, f64)> {
+        dot_parts::<false>(left, right)
+    }
+
+    /// Both residual strategies, for the tests.
+    #[cfg(test)]
+    pub(in crate::impls) fn compensated_dot_with<const FUSED: bool>(
+        left: &[f64],
+        right: &[f64],
+    ) -> Option<(f64, f64, f64)> {
+        dot_parts::<FUSED>(left, right)
+    }
 }
 
 pub(super) mod binary32 {
@@ -812,6 +952,64 @@ pub(super) mod binary32 {
             Verdict::Replay => replay::<true>(left, right),
             Verdict::Fallback => None,
         }
+    }
+
+    /// `Σ left[i]·right[i]` as `(value, tail, bound)`: the exact `f64`
+    /// products summed in lanes to `S` with `|S - x| ≤ 2·(n + 8)·u·P̃`, then
+    /// `value = S as f32` and `tail` the `f32` rounding of `S - value` (exact
+    /// in `f64`, as `value` lies within a factor two of `S` or is zero). The
+    /// bound adds the tail's rounding, at most `2^-24·|tail|` or half the
+    /// least subnormal, with margins for its own roundings. `None` when `S`,
+    /// `value` or the bound is not finite in `f32`. Equal lengths.
+    #[inline]
+    pub(in crate::impls) fn compensated_dot(
+        left: &[f32],
+        right: &[f32],
+    ) -> Option<(f32, f32, f32)> {
+        if left.len() > MAX_TERMS {
+            return None;
+        }
+        let mut sums = [-0.0; WIDE];
+        let mut magnitudes = [0.0; WIDE];
+        let (left_chunks, left_rest) = left.as_chunks::<WIDE>();
+        let (right_chunks, right_rest) = right.as_chunks::<WIDE>();
+        for (a, b) in left_chunks.iter().zip(right_chunks) {
+            for lane in 0..WIDE {
+                let product = f64::from(a[lane]) * f64::from(b[lane]);
+                sums[lane] += product;
+                magnitudes[lane] += product.abs();
+            }
+        }
+        for (lane, (&a, &b)) in left_rest.iter().zip(right_rest).enumerate() {
+            let product = f64::from(a) * f64::from(b);
+            sums[lane] += product;
+            magnitudes[lane] += product.abs();
+        }
+        let total = |lanes: [f64; WIDE]| {
+            ((lanes[0] + lanes[1]) + (lanes[2] + lanes[3]))
+                + ((lanes[4] + lanes[5]) + (lanes[6] + lanes[7]))
+        };
+        let (sum, magnitude) = (total(sums), total(magnitudes));
+        // NaN fails the comparison; finite `f32` terms never overflow `f64`.
+        let finite = magnitude <= f64::MAX;
+        if !finite {
+            return None;
+        }
+        let value = sum as f32;
+        if !value.is_finite() {
+            return None;
+        }
+        let difference = sum - f64::from(value);
+        let tail = difference as f32;
+        let bound = ((left.len() as f64 + 9.0) * BOUND_SCALE) * magnitude
+            + (difference - f64::from(tail)).abs() * ABOVE;
+        // Rounded up to `f32`, so the `f32` bound is never below the `f64` one;
+        // one beyond `f32` leaves the row to the exact path.
+        let mut rounded = bound as f32;
+        if f64::from(rounded) < bound {
+            rounded = rounded.next_up();
+        }
+        rounded.is_finite().then_some((value, tail, rounded))
     }
 
     /// The certified `Σ values[i]`, or `None`. A nonzero length.

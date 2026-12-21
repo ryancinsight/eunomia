@@ -5,7 +5,9 @@ use alloc::{vec, vec::Vec};
 
 use super::{binary32, binary64};
 use crate::convert::Ieee;
-use crate::ops::{dot_digits, dot_pieces, exact_dot, exact_sum, sum_pieces, window_digits};
+use crate::ops::{
+    dot_digits, dot_pieces, exact_dot, exact_dot_remainder, exact_sum, sum_pieces, window_digits,
+};
 
 /// The exact accumulator for binary64 dot products: through its narrow
 /// window when `WINDOWED`, the full width alone (the reference) otherwise.
@@ -720,6 +722,108 @@ fn binary32_totals_below_the_least_subnormal_keep_their_sign() {
         let exact = exact32_with::<false>(&left, &right);
         if let Some(result) = binary32::certified_dot(&left, &right) {
             assert_eq!(result.to_bits(), exact.to_bits(), "{left:?}·{right:?}");
+        }
+    }
+}
+
+/// `|x - value - tail| ≤ bound`, checked through the accumulator: the
+/// residual `x - value - tail` rounded once is at most `bound` in magnitude
+/// whenever the exact residual is (rounding is monotone and `bound` is a
+/// float).
+fn within64(left: &[f64], right: &[f64], (value, tail, bound): (f64, f64, f64)) -> bool {
+    let mut extended_left = left.to_vec();
+    let mut extended_right = right.to_vec();
+    extended_left.extend([value, tail]);
+    extended_right.extend([-1.0, -1.0]);
+    exact64(&extended_left, &extended_right).abs() <= bound
+}
+
+#[test]
+fn binary64_compensated_parts_bound_the_exact_value() {
+    let mut tight = 0_usize;
+    for (case, (left, right)) in cases(0xC0DE, 20_000).enumerate() {
+        for parts in [
+            binary64::compensated_dot_with::<false>(&left, &right),
+            #[cfg(feature = "std")]
+            binary64::compensated_dot_with::<true>(&left, &right),
+            binary64::compensated_dot(&left, &right),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            assert!(
+                within64(&left, &right, parts),
+                "{left:?}·{right:?}: {parts:?}"
+            );
+            // `value` is the double-word's rounded head.
+            assert_eq!(parts.0, parts.0 + parts.1, "{left:?}·{right:?}: {parts:?}");
+        }
+        if case % 5 == 0 {
+            if let Some((value, _, bound)) = binary64::compensated_dot(&left, &right) {
+                // Ordinary data: the bound is far below an ulp of the value.
+                tight += usize::from(bound <= value.abs() * f64::EPSILON * f64::EPSILON * 1e6);
+            }
+        }
+    }
+    assert!(tight >= 3_900, "{tight}");
+}
+
+#[test]
+fn binary32_compensated_parts_bound_the_exact_value() {
+    for (left, right) in cases(0xC0D3, 20_000) {
+        let narrow =
+            |values: &[f64]| -> Vec<f32> { values.iter().map(|&value| value as f32).collect() };
+        let (left, right) = (narrow(&left), narrow(&right));
+        if let Some((value, tail, bound)) = binary32::compensated_dot(&left, &right) {
+            let mut extended_left = left.clone();
+            let mut extended_right = right.clone();
+            extended_left.extend([value, tail]);
+            extended_right.extend([-1.0, -1.0]);
+            assert!(
+                exact32(&extended_left, &extended_right).abs() <= bound,
+                "{left:?}·{right:?}: {value:?} {tail:?} {bound:?}"
+            );
+        }
+    }
+}
+
+/// The remainder kernel is the accumulator over the row extended by
+/// `subtrahend·(-1)`, bit for bit, for the rounded dot and for other values.
+#[test]
+fn exact_remainder_matches_the_extended_row() {
+    const DIGITS: usize = dot_digits(11, 52);
+    const PIECES: usize = dot_pieces(52);
+    for (case, (left, right)) in cases(0xBEEF, 4_000).enumerate() {
+        let value = exact64(&left, &right);
+        if !value.is_finite() {
+            continue;
+        }
+        for subtrahend in [value, value * 0.75, -value, 1.0, 0.0] {
+            let remainder = f64::from_bits(exact_dot_remainder::<
+                Ieee,
+                11,
+                52,
+                DIGITS,
+                PIECES,
+                { window_digits(DIGITS, PIECES) },
+                f64,
+            >(
+                &left, &right, subtrahend.to_bits(), f64::to_bits
+            ));
+            let mut extended_left = left.clone();
+            let mut extended_right = right.clone();
+            extended_left.push(subtrahend);
+            extended_right.push(-1.0);
+            let expected = exact64_with::<false>(&extended_left, &extended_right);
+            // Exact zeros differ only in sign conventions, which the callers
+            // never rely on.
+            if expected != 0.0 || remainder != 0.0 {
+                assert_eq!(
+                    remainder.to_bits(),
+                    expected.to_bits(),
+                    "case {case}: {subtrahend}"
+                );
+            }
         }
     }
 }

@@ -5,7 +5,9 @@
 //! every `Complex<RealField>` (the complex case) — so the field surface is
 //! defined once per case and fully monomorphizes.
 
-use crate::traits::{ComplexField, FloatElement, NumericElement, RealField};
+use super::compensated::{dot32, dot64};
+use crate::layout::cast_slice;
+use crate::traits::{CompensatedDot, ComplexField, FloatElement, NumericElement, RealField};
 use crate::types::Complex;
 use crate::types::{F32, F64};
 
@@ -41,6 +43,16 @@ impl RealField for f32 {
     #[inline]
     fn next_down(self) -> Self {
         f32::next_down(self)
+    }
+    #[inline]
+    fn compensated_dot(left: &[Self], right: &[Self]) -> CompensatedDot<Self> {
+        assert_eq!(
+            left.len(),
+            right.len(),
+            "compensated_dot: the slices must have equal lengths"
+        );
+        let (value, tail, bound) = dot32(left, right);
+        CompensatedDot { value, tail, bound }
     }
 }
 
@@ -85,6 +97,16 @@ impl RealField for f64 {
     fn bessel_j1(self) -> Self {
         libm::j1(self)
     }
+    #[inline]
+    fn compensated_dot(left: &[Self], right: &[Self]) -> CompensatedDot<Self> {
+        assert_eq!(
+            left.len(),
+            right.len(),
+            "compensated_dot: the slices must have equal lengths"
+        );
+        let (value, tail, bound) = dot64(left, right);
+        CompensatedDot { value, tail, bound }
+    }
 }
 
 /// `F32` is transparent over `f32`, so its field is the `f32` field exactly.
@@ -120,6 +142,20 @@ impl RealField for F32 {
     #[inline]
     fn next_down(self) -> Self {
         F32(f32::next_down(self.0))
+    }
+    #[inline]
+    fn compensated_dot(left: &[Self], right: &[Self]) -> CompensatedDot<Self> {
+        assert_eq!(
+            left.len(),
+            right.len(),
+            "compensated_dot: the slices must have equal lengths"
+        );
+        let (value, tail, bound) = dot32(cast_slice(left), cast_slice(right));
+        CompensatedDot {
+            value: F32(value),
+            tail: F32(tail),
+            bound: F32(bound),
+        }
     }
 }
 
@@ -165,6 +201,20 @@ impl RealField for F64 {
     #[inline]
     fn bessel_j1(self) -> Self {
         F64(libm::j1(self.0))
+    }
+    #[inline]
+    fn compensated_dot(left: &[Self], right: &[Self]) -> CompensatedDot<Self> {
+        assert_eq!(
+            left.len(),
+            right.len(),
+            "compensated_dot: the slices must have equal lengths"
+        );
+        let (value, tail, bound) = dot64(cast_slice(left), cast_slice(right));
+        CompensatedDot {
+            value: F64(value),
+            tail: F64(tail),
+            bound: F64(bound),
+        }
     }
 }
 
