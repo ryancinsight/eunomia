@@ -6,11 +6,11 @@
 //!   sequential rounded baseline (not correctly rounded);
 //! - `fused`: `fused_dot` on well-conditioned data, which the certified
 //!   error-free kernel places (the fast path);
-//! - `compensated`, `compensated_ill`: `compensated_dot` on the same data,
-//!   one pass of the certified kernel with no accumulator;
 //! - `fused_ill`: `fused_dot` on `GenDot` data with condition number about
 //!   `2^100` (`2^40` for `f32`), where the certificate fails and the exact long
 //!   accumulator runs (the certificate's cost included).
+//! - `compensated`, `compensated_ill`: `compensated_dot` on the `fused` and
+//!   `fused_ill` data, one pass of the certified kernel with no accumulator;
 //!
 //! A second group per format measures the fixed cost on short rows
 //! (`n ∈ {1, 2, 3, 4, 8}`), where a consumer such as first-order uncertainty

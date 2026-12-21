@@ -108,3 +108,37 @@ fn a_caller_can_certify_the_rounding() {
     };
     assert_eq!(rounded, 1.0 + f64::EPSILON);
 }
+
+#[test]
+fn the_fallback_bound_covers_a_remainder_rounded_by_half_an_ulp() {
+    // The 2^1023 product sends the row to the exact path; the remainder
+    // 1 + 2^-53 + 2^-80 rounds to 1 + 2^-52, an error just under half an ulp.
+    let left = [2.0f64.powi(1000), 1.0, 2.0f64.powi(-53), 2.0f64.powi(-80)];
+    let right = [2.0f64.powi(23), 1.0, 1.0, 1.0];
+    let dot = f64::compensated_dot(&left, &right);
+    assert_eq!(
+        (dot.value, dot.tail),
+        (2.0f64.powi(1023), 1.0 + f64::EPSILON)
+    );
+    assert!(holds(&left, &right));
+}
+
+#[test]
+fn an_f32_bound_beyond_range_takes_the_exact_path() {
+    // Terms of ±2^254 cancel to 1: the f64 sum is exact but its bound is not
+    // an f32, so the exact path answers with a tight bound.
+    let big = 2.0f32.powi(127);
+    let dot = f32::compensated_dot(&[big, -big, 1.0], &[big, big, 1.0]);
+    assert_eq!((dot.value, dot.tail), (1.0, 0.0));
+    assert!(dot.bound.is_finite() && dot.bound < f32::EPSILON);
+}
+
+#[test]
+fn exact_zeros_keep_the_ieee_sign() {
+    let dot = f64::compensated_dot(&[-0.0, -0.0], &[1.0, 2.0]);
+    assert_eq!(dot.value.to_bits(), (-0.0f64).to_bits());
+    let dot = f64::compensated_dot(&[1.0, -1.0], &[1.0, 1.0]);
+    assert_eq!(dot.value.to_bits(), 0.0f64.to_bits());
+    let dot = f32::compensated_dot(&[-0.0, -0.0], &[1.0, 2.0]);
+    assert_eq!(dot.value.to_bits(), (-0.0f32).to_bits());
+}

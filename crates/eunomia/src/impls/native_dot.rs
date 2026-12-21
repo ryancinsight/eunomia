@@ -384,7 +384,13 @@ pub(super) mod binary64 {
             if !finite {
                 return None;
             }
-            let (value, remainder) = two_sum(sum, tail);
+            let (mut value, remainder) = two_sum(sum, tail);
+            if value == 0.0 && remainder == 0.0 {
+                // An exact zero: `sum` keeps the IEEE sign of the lanes
+                // (`-0` only when every term is a negative zero), which a
+                // `+0` tail would otherwise overwrite.
+                value = sum;
+            }
             let count = terms as f64 + 16.0;
             let mut bound = ((count * count) * BOUND_SCALE) * magnitude;
             if FUSED {
@@ -952,8 +958,8 @@ pub(super) mod binary32 {
     /// `value = S as f32` and `tail` the `f32` rounding of `S - value` (exact
     /// in `f64`, as `value` lies within a factor two of `S` or is zero). The
     /// bound adds the tail's rounding, at most `2^-24·|tail|` or half the
-    /// least subnormal, with margins for its own roundings. `None` when `S`
-    /// or `value` is not finite. Equal lengths.
+    /// least subnormal, with margins for its own roundings. `None` when `S`,
+    /// `value` or the bound is not finite in `f32`. Equal lengths.
     #[inline]
     pub(in crate::impls) fn compensated_dot(
         left: &[f32],
@@ -996,12 +1002,13 @@ pub(super) mod binary32 {
         let tail = difference as f32;
         let bound = ((left.len() as f64 + 9.0) * BOUND_SCALE) * magnitude
             + (difference - f64::from(tail)).abs() * ABOVE;
-        // Rounded up to `f32`, so the `f32` bound is never below the `f64` one.
+        // Rounded up to `f32`, so the `f32` bound is never below the `f64` one;
+        // one beyond `f32` leaves the row to the exact path.
         let mut rounded = bound as f32;
         if f64::from(rounded) < bound {
             rounded = rounded.next_up();
         }
-        Some((value, tail, rounded))
+        rounded.is_finite().then_some((value, tail, rounded))
     }
 
     /// The certified `Σ values[i]`, or `None`. A nonzero length.

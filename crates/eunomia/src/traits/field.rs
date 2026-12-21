@@ -12,16 +12,18 @@ use core::ops::{Add, Div, Mul, Neg, Sub};
 
 /// A dot product as the unevaluated sum `value + tail`, with `bound` on its
 /// distance from the exact value: `|Σ left[i]·right[i] - value - tail| ≤
-/// bound`. See [`RealField::compensated_dot`].
+/// bound`, which is the only guarantee. See [`RealField::compensated_dot`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct CompensatedDot<T> {
-    /// The leading part, within a few units in the last place of the exact
-    /// value (not necessarily its correct rounding).
+    /// The rounded head of the double word. It is close to the exact value
+    /// only for a well-conditioned row: under cancellation it can be far
+    /// from it, by up to `|tail| + bound`.
     pub value: T,
-    /// The trailing part: about the error of `value`.
+    /// The computed correction to `value`.
     pub tail: T,
-    /// A bound on `|exact - value - tail|`; `+∞` when `value` is not finite.
+    /// A bound on `|exact - value - tail|`; `+∞` when no finite bound is
+    /// available (always when `value` is not finite).
     pub bound: T,
 }
 
@@ -90,10 +92,19 @@ pub trait RealField: FloatElement + PartialOrd + Neg<Output = Self> {
     /// handed back instead of certified, so it costs one pass and never takes
     /// the long accumulator for cancellation. Where that pass cannot run
     /// (non-finite or out-of-range terms, or with Dekker's residuals a product
-    /// whose residual is not exact) `value` is the correctly rounded dot,
-    /// `tail` the correctly rounded remainder, and `bound` half an ulp of
-    /// `tail`. When `value` is not finite, `tail` is zero and `bound` is
-    /// `+∞`; empty slices give zeros.
+    /// below `2⁻⁹⁶⁸`) `value` is the correctly rounded dot, `tail` the
+    /// correctly rounded remainder, and `bound` is `|tail|·ε` plus the least
+    /// subnormal, between half an ulp and about one ulp of `tail`. When
+    /// `value` is not finite, `tail` is zero and `bound` is `+∞`; empty
+    /// slices give zeros.
+    ///
+    /// Unlike `fused_dot`, the three numbers depend on the target: `f64` uses
+    /// fused multiply-add residuals where the CPU has them (detected at run
+    /// time on `x86_64`, and only with `std`) and Dekker's otherwise, and the
+    /// two take the exact path on different rows. With fused residuals the
+    /// bound includes the constant `2⁻¹⁰⁰⁰`, which covers residuals that
+    /// underflow, so a rounding cannot be certified from it below about
+    /// `2⁻⁹⁴⁷`. Every result satisfies the bound.
     ///
     /// A caller can decide a correctly rounded result from it: when
     /// `|tail| + bound` is below half the gap from `value` to its neighbours,
@@ -119,7 +130,9 @@ pub trait RealField: FloatElement + PartialOrd + Neg<Output = Self> {
     #[track_caller]
     fn compensated_dot(left: &[Self], right: &[Self]) -> CompensatedDot<Self> {
         let value = <Self as crate::traits::RealElement>::fused_dot(left, right);
-        let bound = if value.is_finite() {
+        let bound = if left.is_empty() {
+            <Self as NumericElement>::ZERO
+        } else if value.is_finite() {
             // A correct rounding: within half an ulp of `value`.
             value.abs() * Self::EPSILON + <Self as NumericElement>::ZERO.next_up()
         } else {

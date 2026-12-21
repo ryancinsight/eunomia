@@ -15,15 +15,15 @@ All notable changes to Eunomia are documented here.
   `F32`) handed back instead of certified, so ill-conditioned rows cost one
   pass instead of the long accumulator: about 20 ns at 16 terms and 0.8 µs
   at 1024 for `f64`, where `fused_dot` on `GenDot` data with condition
-  number 10^32 takes 0.13 µs and 5 µs. Where that pass cannot run the value
-  and the tail are the correctly rounded dot and remainder. Callers can
-  certify a correct rounding from it (when `|tail| + bound` is inside half
-  the gap at `value`) or carry the double word into a following
-  contraction, which is how Tyche's dense `J C Jᵀ` gets correct rounding in
-  `O(m n² + m² n)`.
-- The bound's absolute term for fused residuals is the normal constant
-  `2^-1000`, because arithmetic on subnormals costs a microcode assist on
-  x86.
+  number about 2^100 takes 0.13 µs and 5 µs. Where that pass cannot run the
+  value and the tail are the correctly rounded dot and remainder, from the
+  accumulator directly. Callers can certify a correct rounding from it (when
+  `|tail| + bound` is inside half the gap at `value`) or carry the double
+  word into a following contraction, which is how Tyche's dense `J C Jᵀ`
+  gets correct rounding in `O(m n² + m² n)`. Unlike `fused_dot`, the results
+  depend on whether the CPU has fused multiply-add; with it the bound
+  includes a constant `2^-1000` (a normal number, since subnormal arithmetic
+  costs a microcode assist on x86) covering residuals that underflow.
 
 ## [0.13.10] - 2026-12-21
 

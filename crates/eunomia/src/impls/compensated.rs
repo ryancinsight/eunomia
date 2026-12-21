@@ -4,8 +4,35 @@
 
 use super::native_dot::{binary32, binary64};
 use crate::convert::Ieee;
-use crate::ops::{dot_digits, dot_pieces, exact_dot_remainder, window_digits};
-use crate::traits::RealElement;
+use crate::ops::{dot_digits, dot_pieces, exact_dot, exact_dot_remainder, window_digits};
+
+/// `Σ left[i]·right[i]`, exact, rounded once to `f64`: the accumulator
+/// directly, as the certified pass has already failed.
+fn exact64(left: &[f64], right: &[f64]) -> f64 {
+    f64::from_bits(exact_dot::<
+        Ieee,
+        11,
+        52,
+        { dot_digits(11, 52) },
+        { dot_pieces(52) },
+        { window_digits(dot_digits(11, 52), dot_pieces(52)) },
+        f64,
+    >(left, right, f64::to_bits))
+}
+
+/// `Σ left[i]·right[i]`, exact, rounded once to `f32`.
+fn exact32(left: &[f32], right: &[f32]) -> f32 {
+    let bits = exact_dot::<
+        Ieee,
+        8,
+        23,
+        { dot_digits(8, 23) },
+        { dot_pieces(23) },
+        { window_digits(dot_digits(8, 23), dot_pieces(23)) },
+        f32,
+    >(left, right, |value: f32| u64::from(value.to_bits()));
+    f32::from_bits(u32::try_from(bits).expect("invariant: encoding fits storage"))
+}
 
 /// `Σ left[i]·right[i] - value`, exact, rounded once to `f64`.
 fn remainder64(left: &[f64], right: &[f64], value: f64) -> f64 {
@@ -45,7 +72,7 @@ pub(super) fn dot64(left: &[f64], right: &[f64]) -> (f64, f64, f64) {
     if let Some(parts) = binary64::compensated_dot(left, right) {
         return parts;
     }
-    let value = f64::fused_dot(left, right);
+    let value = exact64(left, right);
     if !value.is_finite() {
         return (value, 0.0, f64::INFINITY);
     }
@@ -64,7 +91,7 @@ pub(super) fn dot32(left: &[f32], right: &[f32]) -> (f32, f32, f32) {
     if let Some(parts) = binary32::compensated_dot(left, right) {
         return parts;
     }
-    let value = f32::fused_dot(left, right);
+    let value = exact32(left, right);
     if !value.is_finite() {
         return (value, 0.0, f32::INFINITY);
     }
