@@ -1,6 +1,6 @@
 [package]
 name = "eunomia"
-version = "0.13.8"
+version = "0.13.9"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -61,6 +61,12 @@ harness = false
 
 [[bench]]
 name = "complex_product"
+harness = false
+
+# Correctly rounded dot products (#316): the certified fast path against the
+# naive sequential sum, and the exact long accumulator on ill-conditioned data.
+[[bench]]
+name = "fused_dot"
 harness = false
 
 [lints]

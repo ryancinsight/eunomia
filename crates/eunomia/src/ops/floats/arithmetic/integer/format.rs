@@ -42,6 +42,11 @@ impl<const LIMBS: usize> Significand<LIMBS> {
         Self::shifted(u128::from(value), shift)
     }
 
+    /// The magnitude whose little-endian 64-bit words are `words`.
+    pub(super) const fn from_words(words: [u64; LIMBS]) -> Self {
+        Self(words)
+    }
+
     pub(super) fn from_u128(value: u128) -> Self {
         Self::shifted(value, 0)
     }

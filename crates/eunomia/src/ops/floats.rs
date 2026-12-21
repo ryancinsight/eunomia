@@ -5,6 +5,9 @@
 
 mod arithmetic;
 
-pub(crate) use arithmetic::{finite_complex_quotient, floor, fused_limbs, fused_sum};
+pub(crate) use arithmetic::{
+    dot_digits, dot_pieces, exact_dot, exact_sum, finite_complex_quotient, floor, fused_limbs,
+    fused_sum, sum_pieces,
+};
 
 pub use arithmetic::positive_scaled_product_ratio;

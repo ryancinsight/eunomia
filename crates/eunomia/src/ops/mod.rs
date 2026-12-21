@@ -1,6 +1,9 @@
 mod floats;
 
-pub(crate) use floats::{finite_complex_quotient, floor, fused_limbs, fused_sum};
+pub(crate) use floats::{
+    dot_digits, dot_pieces, exact_dot, exact_sum, finite_complex_quotient, floor, fused_limbs,
+    fused_sum, sum_pieces,
+};
 mod ints;
 
 pub use floats::positive_scaled_product_ratio;
