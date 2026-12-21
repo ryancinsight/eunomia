@@ -36,7 +36,7 @@ impl Sequence {
 /// `docs/design/incomplete-gamma-beta.md`. The assertion allows a quarter
 /// more, so a change that makes any loop materially slower fails here.
 const GAMMA_SERIES_BOUND: u32 = 74;
-const GAMMA_FRACTION_BOUND: u32 = 94;
+const GAMMA_FRACTION_BOUND: u32 = 95;
 const GAMMA_SMALL_A_BOUND: u32 = 19;
 const BETA_TERMS_BOUND: u32 = 113;
 const INVERSE_STEPS_BOUND: u32 = 14;
@@ -214,6 +214,49 @@ fn extreme_parameters_give_finite_probabilities() {
                     (0.0..=1.0).contains(&i) && (0.0..=1.0).contains(&ic),
                     "I({a}, {b}, {x}) = {i}, {ic}"
                 );
+            }
+        }
+    }
+}
+
+#[test]
+fn inverses_at_extreme_parameters_stay_in_range() {
+    let parameters = [
+        f64::from_bits(1),
+        1e-300,
+        1e-20,
+        1e-3,
+        1.0,
+        1e3,
+        1e15,
+        1e100,
+        1e300,
+        f64::MAX,
+    ];
+    let targets = [
+        f64::from_bits(1),
+        1e-300,
+        1e-20,
+        0.25,
+        0.5,
+        0.75,
+        1.0 - 1e-16,
+    ];
+    for &a in &parameters {
+        for &t in &targets {
+            for (p, q) in [(t, 0.5 + (0.5 - t)), (0.5 + (0.5 - t), t)] {
+                let (x, steps) = inverse::gamma_inverse(a, p, q);
+                assert!(
+                    x >= 0.0 && !x.is_nan() && steps <= inverse::ITERATION_CAP,
+                    "{a} {p} {q}: {x}"
+                );
+                for &b in &parameters {
+                    let (x, steps) = inverse::beta_inverse(a, b, p, q);
+                    assert!(
+                        (0.0..=1.0).contains(&x) && steps <= inverse::ITERATION_CAP,
+                        "{a} {b} {p} {q}: {x}"
+                    );
+                }
             }
         }
     }

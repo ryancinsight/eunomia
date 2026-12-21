@@ -88,8 +88,11 @@ pub(crate) fn ibeta_inv(a: f64, b: f64, p: f64) -> f64 {
     if !beta_parameters_valid(a, b, p) {
         return f64::NAN;
     }
-    if p == 0.0 || p == 1.0 {
-        return p;
+    if p == 0.0 {
+        return 0.0;
+    }
+    if p == 1.0 {
+        return 1.0;
     }
     inverse::beta_inverse(a, b, p, 0.5 + (0.5 - p)).0
 }
@@ -99,8 +102,11 @@ pub(crate) fn ibetac_inv(a: f64, b: f64, q: f64) -> f64 {
     if !beta_parameters_valid(a, b, q) {
         return f64::NAN;
     }
-    if q == 0.0 || q == 1.0 {
-        return 1.0 - q;
+    if q == 0.0 {
+        return 1.0;
+    }
+    if q == 1.0 {
+        return 0.0;
     }
     inverse::beta_inverse(a, b, 0.5 + (0.5 - q), q).0
 }

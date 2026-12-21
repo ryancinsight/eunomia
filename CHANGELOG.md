@@ -39,7 +39,7 @@ All notable changes to Eunomia are documented here.
   - Release `f64` timings (x86-64, no `fma` target feature): forward gamma
     145 to 370 ns, forward beta 110 ns to 1.6 us, `ln_beta` 90 ns, inverses
     0.25 to 3.8 us. No allocation; every loop has a cap and a measured
-    worst case (94 terms for the gamma fraction, 113 for the beta series,
+    worst case (95 terms for the gamma fraction, 113 for the beta series,
     14 Halley steps).
 
 ## [0.13.11] - 2026-12-21

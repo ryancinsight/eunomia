@@ -209,7 +209,7 @@ parameter range) are asserted to stay within a quarter above:
 | Loop | Cap | Measured max |
 | --- | --- | --- |
 | gamma series (forward pass; the backward pass repeats it) | 500 | 74 |
-| gamma continued fraction (forward pass; backward to depth + 4) | 500 | 94 |
+| gamma continued fraction (forward pass; backward to depth + 4) | 500 | 95 |
 | small-`a` series | 500 | 19 |
 | beta `bpser`, `apser`, `fpser`, `bfrac` (depth) | 1000; 2000 for `bfrac` | 113 (`bpser` on the complement), 67 for `bfrac` |
 | inverse Halley steps | 100 | 14 |
