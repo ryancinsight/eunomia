@@ -78,6 +78,7 @@ jobs:
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           components: clippy, rustfmt
+          targets: wasm32-unknown-unknown
 
       # Shared-key rust-cache so the feature-matrix build is warm across PRs
       # instead of rebuilding from scratch each time. One entry is written from
@@ -129,6 +130,16 @@ jobs:
             cargo check --locked --workspace --all-targets $features
             echo "::endgroup::"
           done
+
+      # A 32-bit `usize` is part of the supported surface: wasm32 consumers
+      # (Metis's browser build) compile eunomia. `const MAX_TERMS: usize =
+      # 1 << 32` overflowed there in 0.13.9 to 0.13.11 and nothing here
+      # caught it, because every other check builds for 64-bit Linux.
+      - name: Check a 32-bit target
+        run: |
+          set -euo pipefail
+          cargo check --locked -p eunomia --target wasm32-unknown-unknown
+          cargo check --locked -p eunomia --target wasm32-unknown-unknown --no-default-features
 
       - name: Lint all affected targets
         run: cargo clippy --locked --workspace --all-targets --features rkyv,serde -- -D warnings
