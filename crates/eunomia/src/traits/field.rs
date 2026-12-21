@@ -64,6 +64,34 @@ pub trait RealField: FloatElement + PartialOrd + Neg<Output = Self> {
     /// Whether `self` carries a positive sign bit (`+0`, `+∞`, positive finite).
     fn is_sign_positive(self) -> bool;
 
+    /// The least value greater than `self` (IEEE 754 `nextUp`).
+    ///
+    /// `-0` and `+0` both step to the least positive subnormal, the largest
+    /// finite value steps to `+∞`, `+∞` stays `+∞`, `-∞` steps to the lowest
+    /// finite value, and `NaN` stays `NaN`.
+    ///
+    /// ```
+    /// use eunomia::RealField;
+    ///
+    /// assert_eq!(RealField::next_up(1.0_f32), 1.0 + f32::EPSILON);
+    /// assert_eq!(RealField::next_up(0.0_f64), f64::from_bits(1));
+    /// ```
+    fn next_up(self) -> Self;
+
+    /// The greatest value less than `self` (IEEE 754 `nextDown`).
+    ///
+    /// The mirror of [`next_up`](Self::next_up): `x.next_down() ==
+    /// -(-x).next_up()`. A typical use is the largest value strictly below an
+    /// exclusive upper bound.
+    ///
+    /// ```
+    /// use eunomia::RealField;
+    ///
+    /// assert_eq!(RealField::next_down(1.0_f64), 1.0 - f64::EPSILON / 2.0);
+    /// assert_eq!(RealField::next_down(0.0_f32), -f32::from_bits(1));
+    /// ```
+    fn next_down(self) -> Self;
+
     /// Whether `self` carries a negative sign bit.
     #[inline]
     fn is_sign_negative(self) -> bool {

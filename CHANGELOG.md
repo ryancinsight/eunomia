@@ -4,6 +4,16 @@ All notable changes to Eunomia are documented here.
 
 ## [Unreleased]
 
+## [0.13.8] - 2026-12-21
+
+### Added
+
+- [patch] `RealField::next_up` and `RealField::next_down`: IEEE 754
+  `nextUp`/`nextDown` for `f32`, `f64`, `F32` and `F64`, forwarding to
+  `core`. First consumer: Tyche's exclusive upper sampling bound (tyche #218),
+  which needs the largest `T` below `upper` for a generic scalar. Required
+  methods on the sealed trait, so a compatible addition.
+
 ## [0.13.7] - 2026-12-21
 
 ### Added
