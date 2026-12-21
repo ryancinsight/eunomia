@@ -41,6 +41,7 @@
 //! the per-component path runs both certificates and the exact kernel as
 //! before. The result is the correctly rounded product either way, so it is
 //! the same bits on every target and with or without fused multiply-add.
+
 #![allow(
     clippy::needless_bitwise_bool,
     clippy::manual_range_contains,
