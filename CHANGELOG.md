@@ -28,19 +28,27 @@ All notable changes to Eunomia are documented here.
     tail probabilities down to the smallest normal numbers.
   - The prefactors `x^a e^-x / Gamma(a)` and `x^a y^b / B(a, b)` come from a
     double-word exponent, so deep tails near `1e-300` stay within a few ulps
-    rather than losing the hundreds an exponent near 700 would cost.
+    rather than losing the hundreds an exponent near 700 would cost; the
+    gamma prefactor and the large-parameter beta prefactor are double words
+    themselves, rounded once with the sum or fraction they multiply.
+    `apser` (a parameter below `2.2e-16` times the other) keeps the second
+    order in that parameter, with `ln x + psi(b)` as a double word, and
+    parameters whose sum overflows give the distribution's step.
     Measured against 50-digit mpmath references at exact binary inputs:
-    at most 4.95 ulps for `P`/`Q` and 4.79 for `I_x`/`1 - I_x` on the
-    fixtures (about 4 and 8 on further random points), roots within 4 and
-    8 ulps scaled by their conditioning; `f32` results within 0.495 `f32`
-    ulps. These are measured, not derived, bounds.
+    at most 3.08 ulps for `P`/`Q` and 4.79 for `I_x`/`1 - I_x` on the
+    fixtures (3.62 and 7.15 on 20 000 further random points), 1.83 in the
+    `apser` region, `ln_beta` within 3.04 ulps (5.42 units of `2^-53` near
+    its zeros), roots within 2.51 and 3.92 ulps scaled by their
+    conditioning; `f32` results within 0.495 `f32` ulps (the tests assert
+    half an ulp plus `1e-6` for the `f64` error). These are measured, not
+    derived, bounds.
   - `f64` and `F64` evaluate natively; `f32`, `F32` and the reduced formats
     widen exactly, evaluate in `f64` and round once.
   - Release `f64` timings (x86-64, no `fma` target feature): forward gamma
-    145 to 370 ns, forward beta 110 ns to 1.6 us, `ln_beta` 90 ns, inverses
-    0.25 to 3.8 us. No allocation; every loop has a cap and a measured
-    worst case (95 terms for the gamma fraction, 113 for the beta series,
-    14 Halley steps).
+    160 to 550 ns, forward beta 105 ns to 1.3 us (`apser` 250 to 510 ns),
+    `ln_beta` 60 ns, inverses 0.25 to 3.3 us. No allocation; every loop has
+    a cap and a measured worst case (the gamma fraction's depth, at most 112,
+    is known in advance; 113 terms for the beta series, 14 Halley steps).
 
 ## [0.13.11] - 2026-12-21
 

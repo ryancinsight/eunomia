@@ -20,9 +20,15 @@ fn incomplete_benchmarks(c: &mut Criterion) {
     group.warm_up_time(Duration::from_millis(200));
     group.measurement_time(Duration::from_secs(1));
 
-    let gamma_cases: [(&str, f64, f64); 7] = [
+    let gamma_cases: [(&str, f64, f64); 11] = [
         ("p_series_a2.5_x1.5", 2.5, 1.5),
         ("q_fraction_a2.5_x9", 2.5, 9.0),
+        // The fraction's slowest end, x just above 1.1 (112 levels); for
+        // a <= 0.3 the small-a form takes it.
+        ("q_fraction_a0.5_x1.1", 0.5, 1.1),
+        ("q_small_a_a0.05_x1.1", 0.05, 1.1),
+        ("q_fraction_a0.05_x1.8", 0.05, 1.8),
+        ("q_fraction_a100_x141", 100.0, 141.0),
         ("q_small_a_a0.01_x0.8", 0.01, 0.8),
         ("q_deep_tail_a3_x700", 3.0, 700.0),
         ("temme_a50_x55", 50.0, 55.0),
@@ -35,8 +41,10 @@ fn incomplete_benchmarks(c: &mut Criterion) {
         });
     }
 
-    let beta_cases: [(&str, f64, f64, f64); 7] = [
+    let beta_cases: [(&str, f64, f64, f64); 9] = [
         ("bpser_a0.5_b0.7_x0.3", 0.5, 0.7, 0.3),
+        ("apser_a1e-17_b1e6_x1e-6", 1e-17, 1e6, 1e-6),
+        ("apser_a1e-20_b0.5_x0.3", 1e-20, 0.5, 0.3),
         ("bfrac_a2.5_b3.5_x0.2", 2.5, 3.5, 0.2),
         ("bup_bgrat_a30_b20.5_x0.8", 30.0, 20.5, 0.8),
         ("bgrat_a500_b0.5_x0.99", 500.0, 0.5, 0.99),

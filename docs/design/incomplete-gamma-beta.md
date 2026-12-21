@@ -49,9 +49,15 @@ about 700 ulps however accurate each term is. Instead:
   `lambda = a - (a + b) x` come from error-free sums and products,
   `t - ln(1 + t)` from `t z - 2 z^3 sum z^(2j)/(2j + 3)`, `z = t/(2 + t)`, for
   `|t| <= 1/2` (leading terms in double words) and from a double-word
-  logarithm (`2 atanh` of the reduced argument) elsewhere. The result is
-  `exp(-hi) (1 - lo)`, applied in two halves when `exp(-hi)` would underflow
-  before the scale is applied.
+  logarithm (`2 atanh` of the reduced argument) elsewhere.
+- The gamma prefactor and the beta prefactor for `max(a, b) >= 10` are
+  double words too: `m exp(-hi) (1 - lo)` with the scale `m` a double word,
+  rounded once together with the sum or fraction they multiply (a rounding
+  per factor and product added up to two ulps more). A scale beyond
+  `2^±300` is normalised and `k ln 2` is taken out of an exponent beyond
+  550, so the double-word products never overflow or form subnormal
+  residuals (a microcode assist each on x86, 300 ns measured at `Q(3, 700)`),
+  and a deep tail is computed like any other; `2^-k` is applied last.
 - The remaining factor never forms `Gamma(a + b)` from the rounded sum
   `a + b` (whose rounding costs `psi(a + b) (a + b)` half-ulps): for a
   parameter of at least 10 it is a Stirling remainder `D(x) = ln Gamma(x) -
@@ -60,8 +66,9 @@ about 700 ulps however accurate each term is. Instead:
   multiplies its exact factors `a - j` as a double word on top of the Taylor
   series of `1/Gamma(1 + a)` (DLMF 5.7.1). `1/Gamma(a + b)` for small sums is
   corrected by `psi(s) e` for the residual `e` of the rounded sum `s`.
-- For `a < 10`, `x < 700` the gamma prefactor is the product of
-  exact-argument `pow`, `exp` and `1/Gamma(a)` directly, which rounds less.
+- For `a < 10`, `x < 700` (above `1e-250`) the gamma prefactor is the
+  double-word product of exact-argument `pow`, `exp` and a double-word
+  `1/Gamma(a)`, which rounds less.
 - The argument pair `(x, y)` keeps track of which one is the exact input,
   so `y^b` for a large `b` is `pow` of the rounded `1 - x` times
   `(1 + residual/y)^b`, never the power of a rounded value.
@@ -72,20 +79,39 @@ Method selection follows `DiDonato` and Morris (1986) as refined in Boost.Math:
 
 | Region | Method | Returns |
 | --- | --- | --- |
-| `x < 0.5`, `a > -0.4/ln x`; `0.5 <= x < 1.1`, `a > 0.75 x`; `x >= 1.1`, `x - 1/(3x) < a` (outside the Temme region) | power series DLMF 8.7.1, nested from the inside out | `P` |
-| `x < 1.1` otherwise (`a < 0.83`) | Temme's small-`a` form, `Q = -a (G + S + a G S)` | `Q` |
-| `x >= 1.1`, `x - 1/(3x) >= a` | Legendre's continued fraction DLMF 8.9.2 | `Q` |
+| `x < 0.5`, `a > min(-0.75/ln x, x + 0.3)`; `0.5 <= x < 1.1`, `a > x + 0.3`; `x >= 1.1`, `x - 1/(3x) < a` (outside the Temme region) | power series DLMF 8.7.1, nested from the inside out | `P` |
+| `x < 1.1` otherwise (`a < 1.4`); `1.1 <= x < 1.5`, `a <= 0.3` | Temme's small-`a` form, `Q = -a (G + S + a G S)` | `Q` |
+| `x >= 1.1`, `x - 1/(3x) >= a` otherwise | Legendre's continued fraction DLMF 8.9.2 | `Q` |
 | `a > 20`, `abs(x - a) < 0.4 a` | Temme's uniform expansion DLMF 8.12.3-4 | the tail on `x`'s side of `a` |
 
-The other tail is `1 - ` the returned one, which the selection keeps at least
-about 0.3.
+The other tail is `1 - ` the returned one. Below `x = 1.1` the switch sits
+within 0.05 of the median `P(a, x) = 1/2`, so that tail is at least about
+0.45 (Boost's `a > -0.4/ln x` and `a > 0.75 x` left a `Q = 1 - P` down to
+0.24, 10 ulps measured at `a = 0.4615`, `x = 0.6117`); above it, at least
+0.3.
 
 - The series and the fraction were first summed forward. A running product of
   rounded ratios carried about `n/4` ulps into the dominant terms (4.5 ulps
   measured at `a = 5.4`, `x = 4.07`) and Lentz's forward fraction about `n/2`
-  (40 ulps at `a = 0.05`, `x = 1.8`). Each now uses a forward pass only to
-  find its length and evaluates backward, where each level damps the error of
-  the one inside it.
+  (40 ulps at `a = 0.05`, `x = 1.8`). Both are now evaluated backward, where
+  each level damps the error of the one inside it. The series still finds its
+  length in a forward pass (a pass costs one division per term, without a
+  dependence between them). The fraction's backward evaluation has a division
+  per level in its dependence chain, so a forward pass doubled its cost; its
+  depth is now known in advance: the tail at depth `n` is damped by about
+  `exp(-4 sqrt(n x))` on its way up, with a slower start near the transition,
+  and `max((1.7 + 9.3/sqrt x)^2, min(24, 13 sqrt(a/(x - a)) + 3))` (the
+  second term scaled by `(200/a)^(1/4)`, plus one, above `a = 200`) is fitted
+  to the smallest depths with a truncation below `2^-57`, computed at 30
+  digits on a grid over the region, with a level to spare
+  (`generate_incomplete_gamma_beta.py --fraction-depths` recomputes them).
+  The unit tests check on random points that a deeper evaluation changes the
+  value by no more than its rounding. `Q(0.05, 1.8)` went from 857 to 400 ns.
+- The fraction is slowest for small `a` just above `x = 1.1` (112 levels); for
+  `a <= 0.3`, `x < 1.5` the small-`a` form, about 20 terms, takes over and
+  measures as accurate (at most 2.1 ulps where the fraction reached 2.8). For
+  larger `a` its rounded `O(a)` terms beside a cancelling sum reach 6 ulps
+  there, so the fraction stays.
 - In the small-`a` form `G + S -> -E_1(x)` as `a -> 0`, which is five times
   smaller than its terms near `x = 1`; Euler's constant, `ln x` and the first
   four terms of `S` are double words (10 ulps measured before, 2 after).
@@ -111,6 +137,27 @@ Morris, ACM TOMS 708, 1992, as maintained in R's `toms708.c`): `bpser`
 `apser` and `fpser` (vanishing parameters). Changes from `BRATIO`:
 
 - the prefactor above, for every method;
+- `apser` (`a < 2.2e-16 min(1, b)`, `b x <= 1`) keeps the second order in
+  `a`. With `c = ln x + psi(b) + gamma + J`, `T_j = (1 - b)_j x^j / j!`,
+  `J = sum T_j / j` and `K = sum T_j / j^2`, expanding `x^a`, `1/B(a, b)` and
+  `int_0^x t^(a-1) ((1 - t)^(b-1) - 1) dt` in `a` gives `1 - I_x = w - w^2/2 +
+  a^2 (J^2/2 + K - (psi'(b) - zeta(2))/2)`, `w = -a c`. `BRATIO` returns `w`,
+  whose dropped `a c^2/2` is a relative error of up to 460 ulps at
+  `a = 2.2e-16`, `x = 1e-300` (`I_x(a, 1) = x^a`); the next order is below
+  `(a c)^2 < 3e-26`. `c` is a double word: `ln x` and `psi(b)` cancel to
+  `|c| >= 0.19` near `b x = 1`, where the crate's `f64` `digamma`, the
+  rounded `b x` and the first terms of `J` cost up to 78 ulps measured
+  (`a = 1e-87`, `b = 7262`). So `psi(b) - ln z` comes from the recurrence to
+  `z = b + n >= 10` and the asymptotic series with double-word reciprocals,
+  `ln x + ln z` is one double-word logarithm of `x z` (of the exact
+  `b x` from 10 on), and the first four terms of `J` are double words;
+- where `a + b` overflows (both parameters above `2^970`), every expansion
+  would form it; the distribution's width `sqrt(a b/(a + b)^3)` is then below
+  `2^-480`, far inside the spacing of `x` near the mean `a/(a + b)`, which no
+  representable `x` approaches closer than about `2^-110` unless it equals
+  it, so the function is evaluated, and inverted, at `a/4`, `b/4`, which
+  keeps the mean and gives the same 0, 1/2 or 1 (`I_(1/2)(9e307, 9e307)` was
+  0 and its complement 1);
 - `bup` multiplies its growing terms as double words (34 ulps measured before
   at 25 terms) and carries the sum's binary exponent into the prefactor, so a
   prefactor that alone underflows (`b = 51849` far below its mean) still gives
@@ -162,42 +209,54 @@ root near 0 keeps its relative accuracy; the estimates are
 the fixtures: references at exact binary64 inputs to about 50 digits, stored
 as `hi + lo`. `P`/`Q` come from mpmath's `gammainc` for the smaller tail, or
 from Kummer's series at a precision that keeps the complement; `I_x` from an
-80-digit evaluation of DLMF 8.17.22 on the side of `(a + 1)/(a + b + 2)` where
-it converges (mpmath's `betainc` takes minutes at `10^6`), cross-checked
-against `betainc` on a sample (agreement 1.3e-51); inverse roots from
-bisection in `ln v` at 25 digits and Newton steps at 80. The fixtures cover
-`a` from 1e-3 to 3e8 for the gamma function and `a, b` from 1e-3 to 1e6 for
-the beta function, centre, transition and tails to about 1e-300 (628 gamma
-rows, 1317 beta rows, 105 `ln_beta` pairs up to `1e300`, 154 gamma and 360
-beta inverse targets).
+80-digit evaluation of DLMF 8.17.22 (more digits for a parameter below
+`1e-10`, whose complement is about that parameter) on the side of
+`(a + 1)/(a + b + 2)` where it converges (mpmath's `betainc` takes minutes at
+`10^6`), cross-checked against `betainc` on a sample (agreement 1.3e-51) and,
+for the `apser` rows, against the closed forms `I_x(a, 1) = x^a` and
+`I_x(a, 2) = x^a (1 + a (1 - x))`; inverse roots from bisection in `ln v` at
+25 digits and Newton steps at 80. The fixtures cover `a` from 1e-3 to 3e8 for
+the gamma function and `a, b` from 1e-300 to 1e6 for the beta function,
+centre, transition and tails to about 1e-300: fixed grids, both sides of each
+method switch, the `apser` closed forms with `a` from `1e-20` to `2.2e-16`
+(and `1e-300`) and `x` down to `1e-300`, pairs whose sum `a + b` is not a
+binary64 value (so `1/Gamma(a + b)` needs its correction; removing it fails
+the beta test at 25 ulps), and seeded random points off the grids (400 gamma,
+600 beta, 150 `ln_beta`): 1109 gamma rows, 2043 beta rows, 255 `ln_beta`
+pairs up to `1e300`, 154 gamma and 360 beta inverse targets.
 
 Measured maxima on the fixtures, in ulps of the result (a reference below the
-normal range is only required to underflow):
+normal range is only required to underflow), and on further random points
+not in the fixtures (12 000 gamma, 8 000 beta and 18 000 `ln_beta` points,
+6 000 in the `apser` region, 600 inverse targets; the sweeps are the
+generator's random draws with other seeds, checked against the same
+references):
 
-| Function | Region | max ulps |
-| --- | --- | --- |
-| `gamma_p` | `a < 1`; `1 <= a <= 20`; Temme region; `a > 20` elsewhere | 1.68; 2.12; 1.40; 2.61 |
-| `gamma_q` | same | 4.95; 3.46; 1.66; 2.25 |
-| `ibeta` | by parameter size (ten regions in `incomplete.rs`) | 1.63 to 4.05 |
-| `ibetac` | same | 1.87 to 4.79 |
-| `ln_beta` | `abs(ln B) >= 1`; near a zero (units of `2^-53`) | 1.24; 1.69 |
-| `gamma_p_inv`, `gamma_q_inv` | ulps of the root over `max(1, conditioning)` | 1.68; 3.97 |
-| `ibeta_inv`, `ibetac_inv` | same | 7.64; 7.64 |
-| `f32`, all forward functions | `f32` ulps on 535 binary32-input values | 0.495 |
+| Function | Region | fixtures | random points |
+| --- | --- | --- | --- |
+| `gamma_p` | `a < 1`; `1 <= a <= 20`; Temme region; `a > 20` elsewhere | 1.93; 1.78; 1.47; 1.84 | 2.23; 3.21; 2.21; 1.86 |
+| `gamma_q` | same | 3.08; 2.91; 1.79; 1.81 | 2.89; 3.62; 3.42; 2.25 |
+| `ibeta` | by parameter size (ten regions in `incomplete.rs`) | 2.31 to 4.41 | 1.68 to 7.15 |
+| `ibetac` | same | 1.88 to 4.79 | 1.36 to 6.01 |
+| `ibetac` | `apser`, `a < 2.2e-16 min(1, b)` | 1.34 | 1.83 |
+| `ln_beta` | `abs(ln B) >= 1`; near a zero (units of `2^-53`) | 1.47; 3.70 | 3.04; 5.42 |
+| `gamma_p_inv`, `gamma_q_inv` | ulps of the root over `max(1, conditioning)` | 1.26; 1.24 | 2.25; 1.59 |
+| `ibeta_inv`, `ibetac_inv` | same | 2.51; 1.72 | 2.66; 3.92 |
+| `f32`, all forward functions | `f32` ulps on 541 binary32-input values | 0.495 | |
 
 The conditioning of a root is `abs(t / (x T'(x)))`; for small `a` the lower
 tail is close to `x^a`, so the root is `t^(1/a)` and inherits `1/a` times the
-target's error. The worst inverse row (`a = 1e-3`, `b = 1/2`, `t = 1/2`) is the
-forward function's few ulps at a root near `1e-301`.
+target's error.
 
-The test bounds are these maxima rounded up plus one ulp: regression bounds,
-not derived error bounds. Nothing here is a proof; the only analytic bounds
-are the series truncations (the coefficient tables' checks, the `2^-61` to
-`2^-70` remainders stated on the double-word series). On further random
-points (not in the fixtures; 2882 for the gamma function, 5000 for the beta
-function) the worst errors were about 4 ulps for `P`/`Q` and 8 ulps for
-`I_x`/`1 - I_x`, the latter at `bfrac` near the
-median with one parameter below 10 and at `bgrat` with `b` near 0.005.
+The test bounds are the fixtures' maxima rounded up plus one ulp: regression
+bounds, not derived error bounds; the single-precision bound is half an
+`f32` ulp plus `1e-6` for the `f64` error, which a rounding of a result
+within a few `f64` ulps cannot exceed. Nothing here is a proof; the only
+analytic bounds are the series truncations (the coefficient tables' checks,
+the `2^-61` to `2^-70` remainders stated on the double-word series). The
+random points' worst `I_x` errors are at `bpser` with both parameters near 10
+and `x` near 0 (7.15 ulps at `a = 9.449`, `b = 10.18`, `x = 3.96e-5`) and at
+`bup` and `bgrat` with one parameter below 1 (6.0 ulps).
 
 ## Work
 
@@ -209,8 +268,8 @@ parameter range) are asserted to stay within a quarter above:
 | Loop | Cap | Measured max |
 | --- | --- | --- |
 | gamma series (forward pass; the backward pass repeats it) | 500 | 74 |
-| gamma continued fraction (forward pass; backward to depth + 4) | 500 | 95 |
-| small-`a` series | 500 | 19 |
+| gamma continued fraction (backward from `fraction_depth`) | 112 by construction | 112 |
+| small-`a` series | 500 | 21 |
 | beta `bpser`, `apser`, `fpser`, `bfrac` (depth) | 1000; 2000 for `bfrac` | 113 (`bpser` on the complement), 67 for `bfrac` |
 | inverse Halley steps | 100 | 14 |
 
@@ -218,28 +277,38 @@ Fixed loops: Temme's gamma expansion 12 terms, `bup` at most 40 terms,
 `bgrat` at most 30 terms (O(n^2) coefficient recursion), `basym` at most 20.
 Release timings on the development machine (x86-64 without the `fma` target
 feature, so double-word products use Dekker's split; `cargo bench -p eunomia
---bench incomplete_gamma_beta`): forward gamma 145 to 370 ns, forward beta
-110 ns (`bpser`) to 1.6 us (`bup` plus `bpser` with 29 double-word terms),
-`ln_beta` 90 ns, inverses 0.25 to 3.8 us.
+--bench incomplete_gamma_beta`): forward gamma 160 to 550 ns (the fraction at
+`a = 0.5`, `x = 1.1`, 112 levels; it was 1.3 us with a forward pass, and
+`Q(0.05, 1.8)` went from 857 to 400 ns), forward beta 105 ns (`bpser`) to
+1.3 us (`bup` plus `bgrat`), `apser` 250 to 510 ns, `ln_beta` 60 ns, inverses
+0.25 to 3.3 us. The double-word prefactors cost the plain series about
+15 ns (145 to 160 ns) and the large-parameter beta paths about 5 to 10%.
 
 ## Limits
 
 - The accuracy figures are measurements on fixtures and random samples, not
   proofs; regions between the sampled points can be worse.
-- `bfrac` near the median with one parameter below 10 reaches about 7 ulps.
+- The beta function's power series, finite sums and incomplete-gamma
+  expansion still multiply several rounded factors: up to 7.15 ulps measured
+  at `bpser` with both parameters near 10 and `x` near 0, and 6 ulps at `bup`
+  and `bgrat` with one parameter below 1.
 - In the `a, b <= 1` and `min(a, b) <= 1` regions where `BRATIO` computes an
   `I_x` up to 0.7 directly (`(x b)^a <= 0.7`), the complement (at least 0.3)
-  carries up to about 2.4 times that error (7 ulps measured).
-- For a parameter below `2.2e-16` times the other (`apser`), the complement
-  is `-a (ln x + psi(b) + gamma + ...)`, and `ln x + psi(b) + gamma` cancels;
-  its accuracy is then that of the crate's `digamma`, up to 35 ulps measured
-  at `a = 1e-300`, `b = 2`, `x = 1/2` and 10 at `a = 1e-17`, `b = 1e6`.
-  The fixtures do not go below `a = 1e-3`.
+  carries up to about 2.4 times that error (up to 4.8 ulps measured).
+- For `max(a, b) < 10` the beta prefactor and `ln_beta` take `a b B(a, b)`
+  from a product of rounded gamma factors. As double words they measured up
+  to 1.5 ulps better, but cost 75 to 170 ns more (more than the whole of
+  `bpser`), so they are not used: `ln_beta` near its zeros reaches 5.4 units
+  of `2^-53` (absolute), and 3 ulps elsewhere where `ln Gamma(a) - a ln b`
+  cancels against the excess term for a parameter just above 10.
 - Results below the normal range lose precision gradually.
 - `ln_beta` near its zeros (`B(a, b)` near 1) is accurate absolutely, not
   relatively.
 - An inverse's error grows with the conditioning of its root, as any
   inverse's must.
+- `apser` (about 1.8 ulps now) costs 250 to 510 ns, where `BRATIO`'s first
+  order took 50 to 120 ns: the double-word `psi`, logarithm and series terms
+  are what removes its cancellation error.
 
 Sources: DLMF 5.7.1, 5.11, 8.7.1, 8.8.5, 8.9.2, 8.12, 8.17.20, 8.17.22;
 A. R. `DiDonato` and A. H. Morris, ACM TOMS 12 (1986) 377 and TOMS 18 (1992)
