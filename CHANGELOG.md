@@ -4,8 +4,18 @@ All notable changes to Eunomia are documented here.
 
 ## [Unreleased]
 
+## [0.13.7] - 2026-12-21
+
 ### Added
 
+- [patch] `RealElement::fused_product_sum` and
+  `RealElement::fused_product_difference` expose the correctly rounded
+  two-product kernel behind `Complex::mul_correctly_rounded`:
+  `a·b ± c·d + e` is summed as if exactly and rounded once, so cancellation
+  keeps its residual and sign and an intermediate product may overflow or
+  underflow when the sum does not. Provided methods on the sealed trait; no
+  implementation changes. First consumer: Tyche's type-7 quantile
+  interpolation (tyche #224); covers the two-term case of #316.
 - [patch] `positive_scaled_product_ratio` evaluates `scale * A / (A ± B)` for a
   product of three positive finite binary64 factors over a product of four,
   with one final rounding (#323).
