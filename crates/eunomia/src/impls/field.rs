@@ -34,6 +34,14 @@ impl RealField for f32 {
     fn is_sign_positive(self) -> bool {
         f32::is_sign_positive(self)
     }
+    #[inline]
+    fn next_up(self) -> Self {
+        f32::next_up(self)
+    }
+    #[inline]
+    fn next_down(self) -> Self {
+        f32::next_down(self)
+    }
 }
 
 impl RealField for f64 {
@@ -60,6 +68,14 @@ impl RealField for f64 {
     #[inline]
     fn is_sign_positive(self) -> bool {
         f64::is_sign_positive(self)
+    }
+    #[inline]
+    fn next_up(self) -> Self {
+        f64::next_up(self)
+    }
+    #[inline]
+    fn next_down(self) -> Self {
+        f64::next_down(self)
     }
     #[inline]
     fn bessel_j0(self) -> Self {
@@ -97,6 +113,14 @@ impl RealField for F32 {
     fn is_sign_positive(self) -> bool {
         f32::is_sign_positive(self.0)
     }
+    #[inline]
+    fn next_up(self) -> Self {
+        F32(f32::next_up(self.0))
+    }
+    #[inline]
+    fn next_down(self) -> Self {
+        F32(f32::next_down(self.0))
+    }
 }
 
 /// `F64` is transparent over `f64`, so its field is the `f64` field exactly,
@@ -125,6 +149,14 @@ impl RealField for F64 {
     #[inline]
     fn is_sign_positive(self) -> bool {
         f64::is_sign_positive(self.0)
+    }
+    #[inline]
+    fn next_up(self) -> Self {
+        F64(f64::next_up(self.0))
+    }
+    #[inline]
+    fn next_down(self) -> Self {
+        F64(f64::next_down(self.0))
     }
     #[inline]
     fn bessel_j0(self) -> Self {
