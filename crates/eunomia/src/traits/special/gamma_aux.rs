@@ -40,23 +40,29 @@ pub(super) fn rgamma1pm1(a: f64) -> f64 {
     }
 }
 
-/// `Gamma(a)` for `0 < a <= 22`.
-///
-/// `Gamma(f) f = Gamma(1 + f) = 1/(1 + h(f))` for the reduced `f = a - n` in
-/// `(1/2, 3/2]`, then the factors `f + 1, ..., f + n - 1 = a - 1`, each
-/// `a - j` and so exact. At most 21 roundings.
+/// `Gamma(a) = product / g` for `1.5 < a <= 22`: `g = 1 + h(f) = 1/Gamma(1 + f)`
+/// for the reduced `f = a - n` in `(1/2, 3/2]`, and `product` the factors
+/// `f + 1, ..., f + n - 1 = a - 1` (each `a - j`, so exact) multiplied as a
+/// double word, so the result is rounded about twice rather than once per
+/// factor.
+fn gamma_parts(a: f64) -> (super::dw::Dw, f64) {
+    let f = a - libm::floor(a - 0.5);
+    let mut product = super::dw::Dw::exact(1.0);
+    let mut factor = f + 1.0;
+    while factor < a {
+        product = product.scaled(factor);
+        factor += 1.0;
+    }
+    (product, 1.0 + rgamma1pm1(f))
+}
+
+/// `Gamma(a)` for `0 < a <= 22` ([`gamma_parts`] above 3/2).
 pub(super) fn gamma_small(a: f64) -> f64 {
     if a <= 1.5 {
         return 1.0 / (a * (1.0 + rgamma1pm1(a)));
     }
-    let f = a - libm::floor(a - 0.5);
-    let mut product = 1.0 / (1.0 + rgamma1pm1(f));
-    let mut factor = f + 1.0;
-    while factor < a {
-        product *= factor;
-        factor += 1.0;
-    }
-    product
+    let (product, g) = gamma_parts(a);
+    product.hi / g + product.lo / g
 }
 
 /// `1/Gamma(a)` for `0 < a <= 22`, without overflow for tiny `a`.
@@ -64,7 +70,8 @@ pub(super) fn rgamma_small(a: f64) -> f64 {
     if a <= 1.5 {
         a * (1.0 + rgamma1pm1(a))
     } else {
-        1.0 / gamma_small(a)
+        let (product, g) = gamma_parts(a);
+        g / product.hi * (1.0 - product.lo / product.hi)
     }
 }
 

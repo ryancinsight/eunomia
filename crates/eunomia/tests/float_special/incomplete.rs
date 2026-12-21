@@ -83,12 +83,12 @@ fn gamma_region(a: f64, x: f64) -> &'static str {
 
 #[test]
 fn incomplete_gamma_matches_mpmath_at_exact_binary_inputs() {
-    // Measured: P 1.68, 4.12, 1.40, 2.61; Q 4.52, 3.46, 1.66, 2.25 ulps.
+    // Measured: P 1.68, 2.12, 1.40, 2.61; Q 4.95, 3.46, 1.66, 2.25 ulps.
     let mut p_worst = Worst::new(
         "gamma_p",
         &[
             ("a < 1", 3.0),
-            ("1 <= a <= 20", 6.0),
+            ("1 <= a <= 20", 4.0),
             ("a > 20, |x - a| < 0.4a", 3.0),
             ("a > 20, far from a", 4.0),
         ],
@@ -195,8 +195,8 @@ fn incomplete_beta_matches_mpmath_at_exact_binary_inputs() {
 
 #[test]
 fn ln_beta_matches_mpmath_including_one_large_argument() {
-    // Measured: 1.24 ulps; 3.65 units of 2^-53 near a zero.
-    let mut worst = Worst::new("ln_beta", &[("relative", 3.0), ("absolute near 0", 5.0)]);
+    // Measured: 1.24 ulps; 1.69 units of 2^-53 near a zero.
+    let mut worst = Worst::new("ln_beta", &[("relative", 3.0), ("absolute near 0", 3.0)]);
     for row in &fixtures::LN_BETA {
         let [a, b, hi, lo] = *row;
         let value = FloatElement::ln_beta(a, b);
