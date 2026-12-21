@@ -2,7 +2,7 @@ mod floats;
 
 pub(crate) use floats::{
     dot_digits, dot_pieces, exact_dot, exact_sum, finite_complex_quotient, floor, fused_limbs,
-    fused_sum,
+    fused_sum, sum_pieces,
 };
 mod ints;
 

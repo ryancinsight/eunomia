@@ -92,12 +92,6 @@
 //! (`f32`); and a result too close to a midpoint for the bound, which covers
 //! every tie.
 
-#![allow(
-    clippy::needless_bitwise_bool,
-    reason = "the per-term range test combines comparisons without branches, \
-              so the lanes stay straight-line code"
-)]
-
 /// Interleaved accumulation lanes: four independent two-sum chains hide the
 /// latency of the dependent additions.
 const LANES: usize = 4;
@@ -139,6 +133,15 @@ pub(super) mod binary64 {
     /// conditions of the module documentation; an overflowing split is NaN.
     #[inline(always)]
     fn residual<const FUSED: bool>(a: f64, b: f64, h: f64) -> f64 {
+        // A fused residual needs `mul_add`, which only exists with `std`;
+        // without it Dekker's split would run but `products` would skip its
+        // exactness test, so refuse to build that combination at all.
+        const {
+            assert!(
+                !FUSED || cfg!(feature = "std"),
+                "fused residuals require the std feature"
+            );
+        };
         #[cfg(feature = "std")]
         if FUSED {
             return a.mul_add(b, -h);
@@ -186,6 +189,11 @@ pub(super) mod binary64 {
 
         /// Add the products `aₖ·bₖ`, one per lane.
         #[inline(always)]
+        #[expect(
+            clippy::needless_bitwise_bool,
+            reason = "the per-term range test combines comparisons without branches, \
+                      so the lanes stay straight-line code"
+        )]
         fn products<const FUSED: bool>(&mut self, a: [f64; LANES], b: [f64; LANES]) {
             let mut h = [0.0; LANES];
             let mut l = [0.0; LANES];
@@ -371,6 +379,10 @@ pub(super) mod binary32 {
 
     /// Sum the exact `f64` terms in lanes, then certify the `f32` rounding.
     #[inline(always)]
+    #[expect(
+        clippy::needless_bitwise_bool,
+        reason = "both range comparisons are cheap and evaluated without a branch"
+    )]
     fn certify(terms: usize, sums: [f64; WIDE], magnitudes: [f64; WIDE]) -> Option<f32> {
         let total = |lanes: [f64; WIDE]| {
             ((lanes[0] + lanes[1]) + (lanes[2] + lanes[3]))

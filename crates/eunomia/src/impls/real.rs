@@ -4,7 +4,9 @@ use super::native_dot;
 use super::native_fused::{binary32, binary64, product};
 use crate::convert::{Finite, Ieee};
 use crate::layout::cast_slice;
-use crate::ops::{dot_digits, dot_pieces, exact_dot, exact_sum, fused_limbs, fused_sum};
+use crate::ops::{
+    dot_digits, dot_pieces, exact_dot, exact_sum, fused_limbs, fused_sum, sum_pieces,
+};
 use crate::traits::{private::ComplexComponent, NumericElement, RealElement};
 use crate::types::{Bf16, Bf4, Bf8, F16, F32, F4, F64, F8, I16, I32, I8};
 
@@ -249,7 +251,7 @@ macro_rules! impl_float_component {
                     $exponent,
                     $fraction,
                     { dot_digits($exponent, $fraction) },
-                    { dot_pieces($fraction) },
+                    { sum_pieces($fraction) },
                     $ty,
                 >(values, |value: $ty| u64::from($encode(value)))
                 .try_into()

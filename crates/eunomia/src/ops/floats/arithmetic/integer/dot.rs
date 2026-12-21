@@ -51,7 +51,7 @@ use super::format::{decode_wide, infinity_wide, nan_wide, round_pack_wide, Class
 /// Signed radix-`2^32` limbs for the exact dot product of format `E`, `M`.
 ///
 /// For binary64 this is 135 limbs (1080 bytes), for binary32 21, and for
-/// bfloat16 19.
+/// bfloat16 20.
 pub(crate) const fn dot_digits(exponent_bits: u32, fraction_bits: u32) -> usize {
     // Largest product offset, in bits above `2^(2·q_min)`: twice the span of
     // finite quantum exponents.
@@ -62,6 +62,12 @@ pub(crate) const fn dot_digits(exponent_bits: u32, fraction_bits: u32) -> usize 
 /// 32-bit pieces of a `(2M + 2)`-bit product shifted by under 32 bits.
 pub(crate) const fn dot_pieces(fraction_bits: u32) -> usize {
     (2 * fraction_bits as usize + 33).div_ceil(32)
+}
+
+/// 32-bit pieces of a lone `(M + 1)`-bit significand shifted by under 32 bits:
+/// a sum adds fewer limbs per term than a dot product.
+pub(crate) const fn sum_pieces(fraction_bits: u32) -> usize {
+    (fraction_bits as usize + 32).div_ceil(32)
 }
 
 /// Terms per block between carry resolutions. Each term adds less than `2^32`
@@ -311,6 +317,7 @@ pub(crate) fn exact_sum<
     encode: impl Fn(T) -> u64,
 ) -> u64 {
     debug_assert_eq!(DIGITS, dot_digits(E, M));
+    debug_assert_eq!(PIECES, sum_pieces(M));
     let all_ones = (1_u64 << E) - 1;
     // A value `s·2^q` sits `q - 2·q_min` bits above the accumulator's lowest
     // bit; `-q_min` of those are the fixed part of the offset.
@@ -329,7 +336,7 @@ pub(crate) fn exact_sum<
                 continue;
             }
             let offset = base + x.exponent.max(1) - 1;
-            // A lone significand fits the pieces of a product.
+            // A lone significand, shifted under 32 bits, fits `sum_pieces`.
             accumulator.add::<PIECES>(&mut range, x.negative, u128::from(x.significand), offset);
         }
         (accumulator.low, accumulator.high) = range;

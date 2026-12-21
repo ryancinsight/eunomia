@@ -5,7 +5,7 @@ use alloc::{vec, vec::Vec};
 
 use super::{binary32, binary64};
 use crate::convert::Ieee;
-use crate::ops::{dot_digits, dot_pieces, exact_dot, exact_sum};
+use crate::ops::{dot_digits, dot_pieces, exact_dot, exact_sum, sum_pieces};
 
 fn exact64(left: &[f64], right: &[f64]) -> f64 {
     f64::from_bits(exact_dot::<
@@ -24,7 +24,7 @@ fn exact_sum64(values: &[f64]) -> f64 {
         11,
         52,
         { dot_digits(11, 52) },
-        { dot_pieces(52) },
+        { sum_pieces(52) },
         f64,
     >(values, f64::to_bits))
 }
@@ -43,7 +43,7 @@ fn exact32(left: &[f32], right: &[f32]) -> f32 {
 
 fn exact_sum32(values: &[f32]) -> f32 {
     f32::from_bits(
-        exact_sum::<Ieee, 8, 23, { dot_digits(8, 23) }, { dot_pieces(23) }, f32>(values, |value| {
+        exact_sum::<Ieee, 8, 23, { dot_digits(8, 23) }, { sum_pieces(23) }, f32>(values, |value| {
             u64::from(value.to_bits())
         })
         .try_into()
@@ -128,6 +128,7 @@ fn binary64_certificate_agrees_with_the_accumulator() {
         let exact = exact64(&left, &right);
         for result in [
             binary64::certified_dot_with::<false>(&left, &right),
+            #[cfg(feature = "std")]
             binary64::certified_dot_with::<true>(&left, &right),
             binary64::certified_dot(&left, &right),
         ]
@@ -192,6 +193,7 @@ fn zero_totals_keep_the_ieee_sign_or_fall_back() {
         let dekker = binary64::certified_dot_with::<false>(&mixed, &ones);
         assert_eq!(dekker.map(f64::to_bits), Some(0.0_f64.to_bits()));
         // A fused residual cannot tell an underflow from a zero factor.
+        #[cfg(feature = "std")]
         assert_eq!(binary64::certified_dot_with::<true>(&negative, &ones), None);
         assert_eq!(
             binary64::sum(&negative).map(f64::to_bits),
@@ -207,5 +209,6 @@ fn zero_totals_keep_the_ieee_sign_or_fall_back() {
     // Products that underflow to zero are not exact zeros.
     let tiny = [1.0e-200, -1.0e-200];
     assert_eq!(binary64::certified_dot_with::<false>(&tiny, &tiny), None);
+    #[cfg(feature = "std")]
     assert_eq!(binary64::certified_dot_with::<true>(&tiny, &tiny), None);
 }
