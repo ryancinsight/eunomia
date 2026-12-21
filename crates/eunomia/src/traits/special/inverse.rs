@@ -742,17 +742,19 @@ pub(super) fn beta_inverse(a: f64, b: f64, p: f64, q: f64) -> (f64, u32) {
     // that the prefactor's exponent there exceeds 1500, the tail beyond 1/2
     // is below `e^-1500` times a prefactor of at most `sqrt(a + b)`, far
     // below the subnormal range, and the side follows from the mean
-    // `a/(a + b)` alone, which saves an evaluation.
-    let below_half = if incbeta::beta_exponent(a, b, incbeta::Arg::new(0.5)).hi >= 1500.0 {
-        a < b
-    } else {
-        let half = incbeta::evaluate(a, b, 0.5);
-        if p <= q {
-            p <= half.lower
+    // `a/(a + b)` alone, which saves an evaluation. That exponent is at
+    // most `(a + b) ln 2` (`x0, y0 <= 1`), so smaller parameters skip it.
+    let below_half =
+        if a + b > 2100.0 && incbeta::beta_exponent(a, b, incbeta::Arg::new(0.5)).hi >= 1500.0 {
+            a < b
         } else {
-            q >= half.upper
-        }
-    };
+            let half = incbeta::evaluate(a, b, 0.5);
+            if p <= q {
+                p <= half.lower
+            } else {
+                q >= half.upper
+            }
+        };
     if below_half {
         beta_inverse_half(a, b, p, q)
     } else {
