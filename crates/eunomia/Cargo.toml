@@ -69,5 +69,11 @@ harness = false
 name = "fused_dot"
 harness = false
 
+# Regularized incomplete gamma and beta functions and their inverses: typical,
+# deep-tail and large-parameter cases, one per expansion.
+[[bench]]
+name = "incomplete_gamma_beta"
+harness = false
+
 [lints]
 workspace = true

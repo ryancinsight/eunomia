@@ -1,0 +1,695 @@
+//! Regularized incomplete beta function `I_x(a, b)` and its complement.
+//!
+//! The region logic and the expansions are those of `DiDonato` and Morris,
+//! Algorithm 708 (`BRATIO`, ACM TOMS 18, 1992), as maintained in R's
+//! `toms708.c`: the power series `bpser`, the finite sum `bup`, the continued
+//! fraction `bfrac`, the asymptotic expansions `bgrat` (large `a`, `b <= 1`)
+//! and `basym` (large `a` and `b` near the mean), and `apser`/`fpser` for
+//! vanishing parameters. Each returns the tail it computes directly and the
+//! selection makes that the one which is not close to 1.
+//!
+//! What differs from `BRATIO` is the prefactor `x^a y^b / B(a, b)`: it is
+//! computed from the exponent `a phi(x/x0) + b phi(y/y0)` carried as a double
+//! word (`x0 = a/(a+b)`, [`super::dw`]), with Stirling remainders for the
+//! large parameters and exact-argument `pow` for the small ones, so it is not
+//! limited by the rounding of `a ln x + b ln y - ln B(a, b)`. The argument
+//! pair `(x, y)` keeps track of which of the two is the exact input, so that
+//! `y^b` for a large `b` is never the power of a rounded `1 - x`.
+
+use super::dw::{self, mul_add, Dw};
+use super::gamma_aux::{beta_scaled_small, erfcx, scaled_rgamma_parts, sqrt, stirling_remainder};
+use super::incgamma;
+
+/// Tolerance of the series and expansions, relative to their sum.
+const TOLERANCE: f64 = f64::EPSILON / 16.0;
+
+/// `f64::EPSILON`, the scale of `BRATIO`'s region thresholds.
+const EPS: f64 = f64::EPSILON;
+
+/// Caps on the number of terms; the counts measured over the regions where
+/// each method is selected are recorded in the design note.
+pub(super) const SERIES_CAP: u32 = 1_000;
+pub(super) const FRACTION_CAP: u32 = 2_000;
+
+/// `(x, y)` with `x + y = 1` exactly: the smaller one is an exact input and
+/// the larger is that input's rounded complement.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Arg {
+    pub(super) x: f64,
+    pub(super) y: f64,
+}
+
+impl Arg {
+    pub(super) fn new(x: f64) -> Self {
+        Self { x, y: 1.0 - x }
+    }
+
+    pub(super) fn swapped(self) -> Self {
+        Self {
+            x: self.y,
+            y: self.x,
+        }
+    }
+
+    /// `x` exactly, as a double word.
+    fn x_dw(self) -> Dw {
+        if self.x <= self.y {
+            Dw::exact(self.x)
+        } else {
+            Dw::sum(1.0, -self.y)
+        }
+    }
+
+    fn y_dw(self) -> Dw {
+        self.swapped().x_dw()
+    }
+
+    /// `ln x` from the exact one of the pair.
+    pub(super) fn ln_x(self) -> f64 {
+        if self.x <= self.y {
+            libm::log(self.x)
+        } else {
+            libm::log1p(-self.y)
+        }
+    }
+
+    /// `x^p` from the exact one of the pair: `pow` of the rounded `x` times
+    /// `(1 + lo/hi)^p` for its residual.
+    pub(super) fn pow_x(self, p: f64) -> f64 {
+        if self.x <= self.y {
+            return libm::pow(self.x, p);
+        }
+        let x = self.x_dw();
+        let correction = p * (x.lo / x.hi);
+        let factor = if correction.abs() < 1e-8 {
+            1.0 + correction
+        } else {
+            libm::exp(p * libm::log1p(x.lo / x.hi))
+        };
+        libm::pow(x.hi, p) * factor
+    }
+
+    pub(super) fn pow_y(self, p: f64) -> f64 {
+        self.swapped().pow_x(p)
+    }
+}
+
+/// `a - (a + b) x = (a + b) y - b` as a double word.
+pub(super) fn lambda(a: f64, b: f64, arg: Arg) -> Dw {
+    let s = Dw::sum(a, b);
+    Dw::exact(a).minus(s.times(arg.x_dw()))
+}
+
+/// `a (t - ln(1 + t))` with `1 + t = r = p / a`, all double words. Where
+/// `r` is too large or too small to be a double word with a full low part,
+/// `(p - a) - a (ln p - ln a)` with double-word logarithms instead: there
+/// `a ln r` is not close to `p - a`, so nothing cancels.
+fn weighted_exponent(a: f64, t: Dw, r: Dw, p: Dw) -> Dw {
+    if (RATIO_MIN..=RATIO_MAX).contains(&r.hi) {
+        dw::t_minus_log1p(t, r).scaled(a)
+    } else {
+        let log_ratio = dw::ln(p).minus(dw::ln(Dw::exact(a)));
+        p.minus(Dw::exact(a)).minus(log_ratio.scaled(a))
+    }
+}
+
+/// The range of `x/x0` (and `x/a` for the gamma prefactor) in which the
+/// ratio is a double word whose low part has not underflowed.
+pub(super) const RATIO_MIN: f64 = 1e-280;
+pub(super) const RATIO_MAX: f64 = 1e280;
+
+/// `a phi(x/x0) + b phi(y/y0)`, `phi(l) = l - 1 - ln l`, `x0 = a/(a+b)`:
+/// the exponent with `x^a y^b = x0^a y0^b exp(-E)`.
+pub(super) fn beta_exponent(a: f64, b: f64, arg: Arg) -> Dw {
+    let s = Dw::sum(a, b);
+    let px = s.times(arg.x_dw());
+    let py = s.times(arg.y_dw());
+    let l = Dw::exact(a).minus(px);
+    let ea = weighted_exponent(a, l.negated().divided(a), px.divided(a), px);
+    let eb = weighted_exponent(b, l.divided(b), py.divided(b), py);
+    ea.plus(eb)
+}
+
+/// `x0^a y0^b / B(a, b)` for `max(a, b) >= 10` as `(m, d)` with the value
+/// `m e^-d`, `s` the smaller parameter and `l` the larger:
+/// `K(s) exp(D(a + b) - D(l)) / sqrt(1 + s/l)`, `K(s) = s^s e^-s / Gamma(s)`
+/// ([`scaled_rgamma_parts`]), `D` the Stirling remainder. The rounding of
+/// `a + b` enters only through `D`, whose derivative is below `1/(12 l^2)`.
+fn central_factor(a: f64, b: f64) -> (f64, f64) {
+    let (s, l) = if a <= b { (a, b) } else { (b, a) };
+    let (multiplier, shift) = scaled_rgamma_parts(s);
+    let d = stirling_remainder(a + b) - stirling_remainder(l);
+    (multiplier / sqrt(1.0 + s / l), shift - d)
+}
+
+/// `2^scale x^a y^b / B(a, b)` (`TOMS` 708 `brcomp`, scaled).
+pub(super) fn brcomp_scaled(a: f64, b: f64, arg: Arg, scale: i32) -> f64 {
+    if arg.x == 0.0 || arg.y == 0.0 {
+        return 0.0;
+    }
+    if a.max(b) < 10.0 {
+        // 1/B = a b / (a b B), the latter from exact-argument gammas.
+        let value = (arg.pow_x(a) * a) * (arg.pow_y(b) * b) / beta_scaled_small(a, b);
+        return libm::scalbn(value, scale);
+    }
+    let (multiplier, shift) = central_factor(a, b);
+    let mut e = beta_exponent(a, b, arg).plus(Dw::exact(shift));
+    if scale != 0 {
+        let k = f64::from(scale);
+        e = e.minus(Dw::sum(k * dw::LN2_HI, k * dw::LN2_LO));
+    }
+    // Beyond 1500 (or NaN from an overflowing exponent) the value is zero.
+    if e.hi.is_nan() || e.hi >= 1500.0 {
+        return 0.0;
+    }
+    dw::exp_neg_scaled(e, multiplier)
+}
+
+pub(super) fn brcomp(a: f64, b: f64, arg: Arg) -> f64 {
+    brcomp_scaled(a, b, arg, 0)
+}
+
+/// Power series for `I_x(a, b)` (`bpser`), for `b <= 1` or `b x <= 0.7`:
+/// `x^a / (a B(a, b)) [1 + a sum_{n >= 1} (1 - b)_n x^n / (n! (a + n))]`.
+fn bpser(a: f64, b: f64, arg: Arg) -> (f64, u32) {
+    if arg.x == 0.0 {
+        return (0.0, 0);
+    }
+    // x^a / (a B(a, b)): with small parameters `b x^a / (a b B)` from
+    // exact-argument gammas; otherwise the full prefactor over `a y^b`.
+    let factor = if a.max(b) < 10.0 {
+        arg.pow_x(a) * b / beta_scaled_small(a, b)
+    } else {
+        brcomp(a, b, arg) / (a * arg.pow_y(b))
+    };
+    if factor == 0.0 || a <= 0.1 * EPS {
+        return (factor, 0);
+    }
+    let tolerance = TOLERANCE / a;
+    let mut c = 1.0;
+    let mut sum = 0.0;
+    let mut n = 0;
+    while n < SERIES_CAP {
+        n += 1;
+        let nf = f64::from(n);
+        c *= (0.5 - b / nf + 0.5) * arg.x;
+        let w = c / (a + nf);
+        sum += w;
+        if w.abs() <= tolerance {
+            break;
+        }
+    }
+    (factor * mul_add(a, sum, 1.0), n)
+}
+
+/// `I_x(a, b) - I_x(a + n, b)` (`bup`), `x^a y^b / (a B(a, b))` times
+/// `sum_{i < n} d_i`, `d_{i+1} = d_i x (a + b + i)/(a + 1 + i)`.
+///
+/// The terms can grow by many orders of magnitude, so the sum is dominated
+/// by the last of them, whose rounded running product would carry about
+/// `2n` ulps (34 ulps measured at `n = 25`). The product and the sum are
+/// double words instead. The sum is kept as a mantissa and a power of two,
+/// and the prefactor is scaled by the inverse power, so a prefactor that
+/// alone would underflow (a large `b` far below its mean) still yields the
+/// representable product.
+fn bup(a: f64, b: f64, arg: Arg, n: u32) -> f64 {
+    let s = Dw::sum(a, b);
+    let x = arg.x_dw();
+    let mut d = Dw::exact(1.0);
+    let mut sum = Dw::exact(1.0);
+    let mut exponent = 0_i32;
+    for i in 0..n.saturating_sub(1) {
+        let i = f64::from(i);
+        let numerator = s.plus(Dw::exact(i)).times(x);
+        let mut ratio = numerator.over(Dw::sum(a, 1.0 + i));
+        // Powers of two move between the running values and `exponent`
+        // exactly, so a ratio near the top of the range cannot overflow.
+        let k = libm::ilogb(ratio.hi);
+        if k > 500 {
+            ratio = scale_dw(ratio, -k);
+            sum = scale_dw(sum, -k);
+            exponent += k;
+        }
+        d = d.times(ratio);
+        sum = sum.plus(d);
+        if sum.hi > 1e150 {
+            sum = scale_dw(sum, -600);
+            d = scale_dw(d, -600);
+            exponent += 600;
+        }
+    }
+    // The prefactor takes the sum's binary exponent: with terms growing to
+    // 2^143 (measured at b = 51849 in bup's region) a prefactor of 2^-1100
+    // underflows alone but not as 2^-957.
+    let total = sum.hi + sum.lo;
+    let e = libm::ilogb(total);
+    brcomp_scaled(a, b, arg, exponent + e) * libm::scalbn(total, -e) / a
+}
+
+/// `2^k (hi + lo)`, exact unless it underflows.
+fn scale_dw(value: Dw, k: i32) -> Dw {
+    if k == 0 {
+        return value;
+    }
+    Dw {
+        hi: libm::scalbn(value.hi, k),
+        lo: libm::scalbn(value.lo, k),
+    }
+}
+
+/// `I_x(a, b)` by the continued fraction of `BRATIO` (`bfrac`), for
+/// `a, b > 1` and `lambda = a - (a + b) x >= 0`:
+/// `I_x = x^a y^b / B(a, b) / (c/c1 + alpha_1/(beta_1 + alpha_2/(beta_2 + ...)))`
+/// with `c = 1 + lambda`, `c1 = 1 + 1/a` and `alpha_n`, `beta_n` closed-form
+/// in `n` ([`bfrac_terms`]).
+///
+/// `BRATIO` takes the value from the rescaled forward convergents, which
+/// accumulate up to 9 ulps here (measured at `a = 4406`, `b = 8.6e5`); the
+/// forward pass now only finds the depth, and the value comes from a
+/// backward evaluation to that depth plus four terms.
+fn bfrac(a: f64, b: f64, arg: Arg, lambda: f64) -> (f64, u32) {
+    let brc = brcomp(a, b, arg);
+    if brc == 0.0 {
+        return (0.0, 0);
+    }
+    let c = lambda + 1.0;
+    let c1 = 1.0 / a + 1.0;
+    let mut an = 0.0;
+    let mut bn = 1.0;
+    let mut anp1 = 1.0;
+    let mut bnp1 = c / c1;
+    let mut r = c1 / c;
+    let mut depth = 0;
+    while depth < FRACTION_CAP {
+        depth += 1;
+        let (alpha, beta) = bfrac_terms(a, b, arg, lambda, depth);
+        let t = alpha * an + beta * anp1;
+        an = anp1;
+        anp1 = t;
+        let t = alpha * bn + beta * bnp1;
+        bn = bnp1;
+        bnp1 = t;
+        let r0 = r;
+        r = anp1 / bnp1;
+        if (r - r0).abs() <= TOLERANCE * r {
+            break;
+        }
+        an /= bnp1;
+        bn /= bnp1;
+        anp1 = r;
+        bnp1 = 1.0;
+    }
+    let mut tail = 0.0;
+    for n in (1..=depth + 4).rev() {
+        let (alpha, beta) = bfrac_terms(a, b, arg, lambda, n);
+        tail = alpha / (beta + tail);
+    }
+    (brc / (c / c1 + tail), depth)
+}
+
+/// `(alpha_n, beta_n)` of [`bfrac`]'s fraction, `n >= 1`.
+#[inline]
+fn bfrac_terms(a: f64, b: f64, arg: Arg, lambda: f64, n: u32) -> (f64, f64) {
+    let n = f64::from(n);
+    let x = arg.x;
+    let c = lambda + 1.0;
+    let c1 = 1.0 / a + 1.0;
+    let p = 1.0 + (n - 1.0) / a;
+    let s = a + 2.0 * n - 1.0;
+    let t = n / a;
+    // Grouped so that no intermediate overflows for parameters near the top
+    // of the range: `b x` and `e^2 w x` are small wherever this is selected.
+    let w = n * ((b - n) * x);
+    let e = a / s;
+    let alpha = p * ((p + b / a) * (e * e * (w * x)));
+    let e = (t + 1.0) / (c1 + t + t);
+    let beta = n + w / s + e * (c + n * (arg.y + 1.0));
+    (alpha, beta)
+}
+
+/// `1 - I_x(a, b)` for a vanishing `a` and `b x <= 1` (`apser`).
+fn apser(a: f64, b: f64, arg: Arg) -> (f64, u32) {
+    const EULER: f64 = 0.577_215_664_901_532_9;
+    let x = arg.x;
+    let bx = b * x;
+    let mut t = x - bx;
+    let c = if b * EPS <= 0.02 {
+        arg.ln_x() + crate::traits::digamma::evaluate(b) + EULER + t
+    } else {
+        libm::log(bx) + EULER + t
+    };
+    let tolerance = 5.0 * EPS * c.abs();
+    let mut j = 1.0;
+    let mut s = 0.0;
+    let mut n = 0;
+    while n < SERIES_CAP {
+        n += 1;
+        j += 1.0;
+        t *= x - bx / j;
+        let aj = t / j;
+        s += aj;
+        if aj.abs() <= tolerance {
+            break;
+        }
+    }
+    (-a * (c + s), n)
+}
+
+/// `I_x(a, b)` for a vanishing `b` and `x <= 1/2` (`fpser`):
+/// `x^a b / a (1 + a sum_{n >= 1} x^n / (a + n))`.
+fn fpser(a: f64, b: f64, arg: Arg) -> (f64, u32) {
+    let mut ans = 1.0;
+    if a > 1e-3 * EPS {
+        ans = arg.pow_x(a);
+        if ans == 0.0 {
+            return (0.0, 0);
+        }
+    }
+    ans *= b / a;
+    let tolerance = TOLERANCE / a;
+    let mut an = a + 1.0;
+    let mut t = arg.x;
+    let mut s = t / an;
+    let mut n = 0;
+    while n < SERIES_CAP {
+        n += 1;
+        an += 1.0;
+        t *= arg.x;
+        let c = t / an;
+        s += c;
+        if c.abs() <= tolerance {
+            break;
+        }
+    }
+    (ans * mul_add(a, s, 1.0), n)
+}
+
+/// Adds `I_x(a, b)` to `w` for a large `a` and `b <= 1` (`bgrat`,
+/// `DiDonato` and Morris's expansion in incomplete gamma functions).
+///
+/// `u = x^nu (-ln x)^b / B(a, b)`, `nu = a + (b - 1)/2`, is formed from the
+/// accurate prefactor as `x^a y^b / B * x^((b-1)/2) (-ln x / y)^b`, and the
+/// incomplete gamma term as the scaled `Gamma(b, z) e^z z^-b / Gamma(b)`, so
+/// the rounding of `z = -nu ln x` does not reach the result through `e^-z`.
+fn bgrat(a: f64, b: f64, arg: Arg, w: f64) -> f64 {
+    let bm1 = b - 0.5 - 0.5;
+    let nu = a + 0.5 * bm1;
+    let lnx = arg.ln_x();
+    let z = -nu * lnx;
+    if b * z == 0.0 {
+        return w;
+    }
+    let u = brcomp(a, b, arg) * arg.pow_x(0.5 * bm1) * libm::pow(-lnx / arg.y, b);
+    if u == 0.0 {
+        return w;
+    }
+    let q_r = incgamma::upper_scaled(b, z);
+    let v = 0.25 / (nu * nu);
+    let t2 = 0.25 * lnx * lnx;
+    let l = w / u;
+    let mut j = q_r;
+    let mut sum = j;
+    let mut t = 1.0;
+    let mut cn = 1.0;
+    let mut n2 = 0.0;
+    let mut c = [0.0; 30];
+    let mut d = [0.0; 30];
+    for n in 1..=30_usize {
+        let bp2n = b + n2;
+        j = (bp2n * (bp2n + 1.0) * j + (z + bp2n + 1.0) * t) * v;
+        n2 += 2.0;
+        t *= t2;
+        cn /= n2 * (n2 + 1.0);
+        c[n - 1] = cn;
+        let mut s = 0.0;
+        if n > 1 {
+            let mut coef = b - n as f64;
+            for i in 1..n {
+                s += coef * c[i - 1] * d[n - 1 - i];
+                coef += b;
+            }
+        }
+        d[n - 1] = bm1 * cn + s / n as f64;
+        let dj = d[n - 1] * j;
+        sum += dj;
+        if sum <= 0.0 {
+            break;
+        }
+        if dj.abs() <= TOLERANCE * (sum + l) {
+            break;
+        }
+    }
+    w + u * sum
+}
+
+/// `I_x(a, b)` for `a, b >= 100` near the mean (`basym`, Temme's uniform
+/// expansion), `lambda = a - (a + b) x >= 0`.
+fn basym(a: f64, b: f64, arg: Arg) -> f64 {
+    const NUM: usize = 20;
+    const E0: f64 = core::f64::consts::FRAC_2_SQRT_PI;
+    const E1: f64 = 0.353_553_390_593_273_8; // 2^(-3/2)
+    let f = beta_exponent(a, b, arg);
+    if f.hi.is_nan() || f.hi >= 1500.0 {
+        return 0.0;
+    }
+    let z0 = sqrt(f.hi);
+    let z = z0 / E1 * 0.5;
+    let z2 = f.hi + f.hi;
+    let (h, r0, r1, w0) = if a < b {
+        let h = a / b;
+        (h, 1.0 / (h + 1.0), (b - a) / b, 1.0 / sqrt(a * (h + 1.0)))
+    } else {
+        let h = b / a;
+        (h, 1.0 / (h + 1.0), (b - a) / a, 1.0 / sqrt(b * (h + 1.0)))
+    };
+    let mut a0 = [0.0; NUM + 1];
+    let mut b0 = [0.0; NUM + 1];
+    let mut c = [0.0; NUM + 1];
+    let mut d = [0.0; NUM + 1];
+    a0[0] = r1 * (2.0 / 3.0);
+    c[0] = a0[0] * -0.5;
+    d[0] = -c[0];
+    let mut j0 = 0.5 / E0 * erfcx(z0);
+    let mut j1 = E1;
+    let mut sum = j0 + d[0] * w0 * j1;
+    let mut s = 1.0;
+    let h2 = h * h;
+    let mut hn = 1.0;
+    let mut w = w0;
+    let mut znm1 = z;
+    let mut zn = z2;
+    let mut n = 2;
+    while n <= NUM {
+        hn *= h2;
+        a0[n - 1] = r0 * 2.0 * (h * hn + 1.0) / (n as f64 + 2.0);
+        let np1 = n + 1;
+        s += hn;
+        a0[np1 - 1] = r1 * 2.0 * s / (n as f64 + 3.0);
+        for i in n..=np1 {
+            let r = (i as f64 + 1.0) * -0.5;
+            b0[0] = r * a0[0];
+            for m in 2..=i {
+                let mut bsum = 0.0;
+                for jj in 1..m {
+                    let mmj = m - jj;
+                    bsum += (jj as f64 * r - mmj as f64) * a0[jj - 1] * b0[mmj - 1];
+                }
+                b0[m - 1] = r * a0[m - 1] + bsum / m as f64;
+            }
+            c[i - 1] = b0[i - 1] / (i as f64 + 1.0);
+            let mut dsum = 0.0;
+            for jj in 1..i {
+                dsum += d[i - jj - 1] * c[jj - 1];
+            }
+            d[i - 1] = -(dsum + c[i - 1]);
+        }
+        j0 = E1 * znm1 + (n as f64 - 1.0) * j0;
+        j1 = E1 * zn + n as f64 * j1;
+        znm1 *= z2;
+        zn *= z2;
+        w *= w0;
+        let t0 = d[n - 1] * w * j0;
+        w *= w0;
+        let t1 = d[np1 - 1] * w * j1;
+        sum += t0 + t1;
+        if t0.abs() + t1.abs() <= TOLERANCE * sum {
+            break;
+        }
+        n += 2;
+    }
+    let bcorr = stirling_remainder(a) + stirling_remainder(b) - stirling_remainder(a + b);
+    dw::exp_neg_scaled(f.plus(Dw::exact(bcorr)), E0 * sum)
+}
+
+/// The expansion [`evaluate`] used, for the tests and the design note.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Method {
+    Tiny,
+    Fpser,
+    Apser,
+    Bpser,
+    BpserComplement,
+    Bgrat,
+    BupBgrat,
+    BupBpser,
+    Bfrac,
+    Basym,
+}
+
+/// One evaluation's result: `I_x`, its complement, the expansion and the
+/// largest number of terms a data-dependent loop took (the last two are read
+/// by the work-bound tests only).
+#[derive(Clone, Copy, Debug)]
+#[cfg_attr(not(test), allow(dead_code))]
+pub(super) struct Evaluation {
+    pub(super) lower: f64,
+    pub(super) upper: f64,
+    pub(super) method: Method,
+    pub(super) terms: u32,
+}
+
+/// `I_x(a, b)` and its complement for finite `a, b > 0` and `0 < x < 1`
+/// (`BRATIO`'s selection).
+#[allow(clippy::too_many_lines)]
+pub(super) fn evaluate(a: f64, b: f64, x: f64) -> Evaluation {
+    let arg = Arg::new(x);
+    let mut terms = 0_u32;
+    let mut count = |(value, n): (f64, u32)| {
+        terms = terms.max(n);
+        value
+    };
+    if a.max(b) < EPS * 0.001 {
+        return Evaluation {
+            lower: b / (a + b),
+            upper: a / (a + b),
+            method: Method::Tiny,
+            terms: 0,
+        };
+    }
+    if a.min(b) <= 1.0 {
+        let swap = x > 0.5;
+        let (a0, b0, arg0) = if swap {
+            (b, a, arg.swapped())
+        } else {
+            (a, b, arg)
+        };
+        let x0 = arg0.x;
+        let lower = |w: f64, m| (w, 0.5 + (0.5 - w), m);
+        let upper = |w1: f64, m| (0.5 + (0.5 - w1), w1, m);
+        let (w, w1, method) = if b0 < EPS.min(EPS * a0) {
+            lower(count(fpser(a0, b0, arg0)), Method::Fpser)
+        } else if a0 < EPS.min(EPS * b0) && b0 * x0 <= 1.0 {
+            upper(count(apser(a0, b0, arg0)), Method::Apser)
+        } else {
+            let direct = if a0.max(b0) > 1.0 {
+                if b0 <= 1.0 {
+                    Some(lower(count(bpser(a0, b0, arg0)), Method::Bpser))
+                } else if x0 >= 0.29 {
+                    Some(upper(
+                        count(bpser(b0, a0, arg0.swapped())),
+                        Method::BpserComplement,
+                    ))
+                } else if x0 < 0.1 && libm::pow(x0 * b0, a0) <= 0.7 {
+                    Some(lower(count(bpser(a0, b0, arg0)), Method::Bpser))
+                } else if b0 > 15.0 {
+                    Some(upper(bgrat(b0, a0, arg0.swapped(), 0.0), Method::Bgrat))
+                } else {
+                    None
+                }
+            // `BRATIO` takes `x0^a0 <= 0.9` here, so an `I_x` up to about
+            // 0.9 was computed directly and its complement, down to 0.1,
+            // inherited ten times its relative error (26 ulps measured at
+            // a = 0.004, b = 0.74). From 0.5 on the expansions below compute
+            // that complement directly.
+            } else if a0 >= 0.2_f64.min(b0) || libm::pow(x0, a0) <= 0.5 {
+                Some(lower(count(bpser(a0, b0, arg0)), Method::Bpser))
+            } else if x0 >= 0.3 {
+                Some(upper(
+                    count(bpser(b0, a0, arg0.swapped())),
+                    Method::BpserComplement,
+                ))
+            } else {
+                None
+            };
+            direct.unwrap_or_else(|| {
+                let w1 = bup(b0, a0, arg0.swapped(), 20);
+                upper(bgrat(b0 + 20.0, a0, arg0.swapped(), w1), Method::BupBgrat)
+            })
+        };
+        let (lower, upper) = if swap { (w1, w) } else { (w, w1) };
+        return Evaluation {
+            lower,
+            upper,
+            method,
+            terms,
+        };
+    }
+    let l = lambda(a, b, arg);
+    let swap = l.hi < 0.0;
+    let (a0, b0, arg0, l) = if swap {
+        (b, a, arg.swapped(), -l.hi)
+    } else {
+        (a, b, arg, l.hi)
+    };
+    let x0 = arg0.x;
+    let (w, method) = if b0 < 40.0 {
+        if b0 * x0 <= 0.7 {
+            (count(bpser(a0, b0, arg0)), Method::Bpser)
+        } else {
+            let mut n = libm::floor(b0);
+            let mut b_frac = b0 - n;
+            if b_frac == 0.0 {
+                n -= 1.0;
+                b_frac = 1.0;
+            }
+            let w = bup(b_frac, a0, arg0.swapped(), n as u32);
+            if x0 <= 0.7 {
+                (w + count(bpser(a0, b_frac, arg0)), Method::BupBpser)
+            } else {
+                let mut w = w;
+                let mut a1 = a0;
+                if a0 <= 15.0 {
+                    w += bup(a0, b_frac, arg0, 20);
+                    a1 += 20.0;
+                }
+                (bgrat(a1, b_frac, arg0, w), Method::BupBgrat)
+            }
+        }
+    } else if (a0 > b0 && (b0 <= 100.0 || l > 0.03 * b0))
+        || (a0 <= b0 && (a0 <= 100.0 || l > 0.03 * a0))
+    {
+        (count(bfrac(a0, b0, arg0, l)), Method::Bfrac)
+    } else {
+        (basym(a0, b0, arg0), Method::Basym)
+    };
+    let w1 = 0.5 + (0.5 - w);
+    let (lower, upper) = if swap { (w1, w) } else { (w, w1) };
+    Evaluation {
+        lower,
+        upper,
+        method,
+        terms,
+    }
+}
+
+/// `(I_x(a, b), 1 - I_x(a, b))` with the domain edges of the public contract.
+pub(super) fn ibeta_pair(a: f64, b: f64, x: f64) -> (f64, f64) {
+    if a.is_nan() || b.is_nan() || x.is_nan() || a <= 0.0 || b <= 0.0 || !(0.0..=1.0).contains(&x) {
+        return (f64::NAN, f64::NAN);
+    }
+    if x == 0.0 {
+        return (0.0, 1.0);
+    }
+    if x == 1.0 {
+        return (1.0, 0.0);
+    }
+    match (a == f64::INFINITY, b == f64::INFINITY) {
+        (true, true) => (f64::NAN, f64::NAN),
+        (true, false) => (0.0, 1.0),
+        (false, true) => (1.0, 0.0),
+        (false, false) => {
+            let e = evaluate(a, b, x);
+            (e.lower, e.upper)
+        }
+    }
+}

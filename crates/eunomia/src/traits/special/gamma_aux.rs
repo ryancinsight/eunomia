@@ -1,0 +1,203 @@
+//! Gamma-function building blocks for the incomplete gamma and beta
+//! functions: `1/Gamma(1 + a) - 1`, `Gamma(a)` for small `a`, the Stirling
+//! remainder, the scaled `a^a e^-a / Gamma(a)` and `ln B(a, b)`.
+//!
+//! Nothing here forms `ln Gamma(a + b)` or `Gamma(a + b)` from a rounded sum
+//! `a + b` where that rounding would be amplified by `psi(a + b) (a + b)`:
+//! large arguments only enter through the Stirling remainder, whose
+//! derivative is tiny.
+
+use super::coefficients::{RGAMMA1P_TAYLOR, STIRLING};
+use super::dw::mul_add;
+use crate::traits::NumericElement;
+
+#[inline(always)]
+fn horner(x: f64, coefficients: &[f64]) -> f64 {
+    let mut sum = 0.0;
+    for &c in coefficients.iter().rev() {
+        sum = mul_add(sum, x, c);
+    }
+    sum
+}
+
+#[inline(always)]
+pub(super) fn sqrt(x: f64) -> f64 {
+    <f64 as NumericElement>::sqrt(x)
+}
+
+/// `1/Gamma(1 + a) - 1` for `-1/2 <= a <= 3/2`, with small relative error
+/// (the function vanishes at `a = 0` and `a = 1`).
+///
+/// On `|a| <= 1/2` the Taylor series of the entire function `1/Gamma(1 + a)`
+/// (DLMF 5.7.1); on `(1/2, 3/2]`, with `b = a - 1` exact,
+/// `1/Gamma(2 + b) - 1 = (h(b) - b)/(1 + b)`.
+pub(super) fn rgamma1pm1(a: f64) -> f64 {
+    if a > 0.5 {
+        let b = a - 1.0;
+        (b * horner(b, &RGAMMA1P_TAYLOR) - b) / a
+    } else {
+        a * horner(a, &RGAMMA1P_TAYLOR)
+    }
+}
+
+/// `Gamma(a)` for `0 < a <= 22`.
+///
+/// `Gamma(f) f = Gamma(1 + f) = 1/(1 + h(f))` for the reduced `f = a - n` in
+/// `(1/2, 3/2]`, then the factors `f + 1, ..., f + n - 1 = a - 1`, each
+/// `a - j` and so exact. At most 21 roundings.
+pub(super) fn gamma_small(a: f64) -> f64 {
+    if a <= 1.5 {
+        return 1.0 / (a * (1.0 + rgamma1pm1(a)));
+    }
+    let f = a - libm::floor(a - 0.5);
+    let mut product = 1.0 / (1.0 + rgamma1pm1(f));
+    let mut factor = f + 1.0;
+    while factor < a {
+        product *= factor;
+        factor += 1.0;
+    }
+    product
+}
+
+/// `1/Gamma(a)` for `0 < a <= 22`, without overflow for tiny `a`.
+pub(super) fn rgamma_small(a: f64) -> f64 {
+    if a <= 1.5 {
+        a * (1.0 + rgamma1pm1(a))
+    } else {
+        1.0 / gamma_small(a)
+    }
+}
+
+/// Stirling remainder `ln Gamma(x) - ((x - 1/2) ln x - x + ln(2 pi)/2)` for
+/// `x >= 10`, absolute error below `2^-60` (ten Bernoulli terms).
+pub(super) fn stirling_remainder(x: f64) -> f64 {
+    let inverse = 1.0 / x;
+    inverse * horner(inverse * inverse, &STIRLING)
+}
+
+/// `a^a e^-a / Gamma(a)` as `(m, d)` with the value `m e^-d`, so that a
+/// caller multiplying by another exponential folds `d` into its exponent and
+/// pays for one `exp`: below 10 `m = a^a / Gamma(a)` from exact-argument
+/// `pow` and [`gamma_small`], `d = a`; from 10 on `m = sqrt(a / 2 pi)` and
+/// `d` the Stirling remainder.
+pub(super) fn scaled_rgamma_parts(a: f64) -> (f64, f64) {
+    if a < 10.0 {
+        (libm::pow(a, a) * rgamma_small(a), a)
+    } else {
+        (sqrt(a / core::f64::consts::TAU), stirling_remainder(a))
+    }
+}
+
+/// `ln Gamma(a)` for `a > 0` (initial estimates of the inverses).
+pub(super) fn ln_gamma(a: f64) -> f64 {
+    if a < 10.0 {
+        ln_gamma_small(a)
+    } else {
+        (a - 0.5) * libm::log(a) - a
+            + 0.5 * libm::log(core::f64::consts::TAU)
+            + stirling_remainder(a)
+    }
+}
+
+/// `ln Gamma(a)` for `0 < a < 10`, from [`gamma_small`].
+fn ln_gamma_small(a: f64) -> f64 {
+    if a <= 1.5 {
+        -libm::log(a) - libm::log1p(rgamma1pm1(a))
+    } else {
+        libm::log(gamma_small(a))
+    }
+}
+
+/// `ln(Gamma(a + b)/Gamma(b)) - a ln b` for `b >= 10`, `a >= 0`:
+/// `(a + b - 1/2) ln(1 + a/b) - a + D(a + b) - D(b)`, `D` the Stirling
+/// remainder. Small when `b` is large against `a^2`.
+pub(super) fn ln_gamma_ratio_excess(a: f64, b: f64) -> f64 {
+    let ratio = a / b;
+    let lead = (a + b - 0.5) * libm::log1p(ratio) - a;
+    lead + (stirling_remainder(a + b) - stirling_remainder(b))
+}
+
+/// `1/Gamma(a + b)` for `a + b <= 22` from the rounded sum `s` and its exact
+/// residual `e`: `1/Gamma(s + e) = (1 - psi(s) e) / Gamma(s)` to first order.
+/// Without the correction the rounding of `s` alone costs `psi(s) s` half-ulps
+/// (up to 30 near `s = 20`).
+pub(super) fn rgamma_of_sum(a: f64, b: f64) -> f64 {
+    let (s, e) = super::dw::two_sum(a, b);
+    let correction = if e == 0.0 {
+        1.0
+    } else {
+        1.0 - crate::traits::digamma::evaluate(s) * e
+    };
+    rgamma_small(s) * correction
+}
+
+/// `Gamma(1 + a)` for `0 < a < 10` from the exact `a`.
+fn gamma_one_plus(a: f64) -> f64 {
+    if a <= 1.5 {
+        1.0 / (1.0 + rgamma1pm1(a))
+    } else {
+        a * gamma_small(a)
+    }
+}
+
+/// `a b B(a, b) = Gamma(1 + a) Gamma(1 + b) / Gamma(a + b)` for `a, b < 10`,
+/// from the exact arguments: it neither overflows nor, unless `a + b` is
+/// subnormal, underflows.
+pub(super) fn beta_scaled_small(a: f64, b: f64) -> f64 {
+    gamma_one_plus(a) * gamma_one_plus(b) * rgamma_of_sum(a, b)
+}
+
+/// `ln B(a, b)` for `a, b > 0`.
+///
+/// * both below 10: `ln(B a b) - ln a - ln b` with [`beta_scaled_small`];
+/// * the smaller below 10: `ln Gamma(a) - a ln b - w` with the excess `w` of
+///   [`ln_gamma_ratio_excess`], so `ln Gamma(b) - ln Gamma(a + b)` never
+///   cancels;
+/// * both at least 10: `(a - 1/2) ln(a/(a+b)) - b ln(1 + a/b) - ln(b)/2 +
+///   ln(2 pi)/2 + D(a) + D(b) - D(a+b)` (`TOMS` 708 `betaln`), every term of
+///   one sign.
+pub(super) fn ln_beta(a: f64, b: f64) -> f64 {
+    let (a, b) = if a <= b { (a, b) } else { (b, a) };
+    if b < 10.0 {
+        let scaled = beta_scaled_small(a, b);
+        if a >= 1e-150 {
+            libm::log(scaled / a / b)
+        } else {
+            libm::log(scaled) - libm::log(a) - libm::log(b)
+        }
+    } else if a < 10.0 {
+        ln_gamma_small(a) - (a * libm::log(b) + ln_gamma_ratio_excess(a, b))
+    } else {
+        let ratio = a / b;
+        let c = ratio / (1.0 + ratio);
+        let u = (a - 0.5) * libm::log(c);
+        let v = b * libm::log1p(ratio);
+        let w = stirling_remainder(a) + stirling_remainder(b) - stirling_remainder(a + b);
+        let constant = 0.5 * libm::log(core::f64::consts::TAU);
+        (u - v) + ((constant - 0.5 * libm::log(b)) + w)
+    }
+}
+
+/// `exp(x^2) erfc(x)` for `x >= 0`.
+///
+/// `exp` of the double word `x^2` (so the large factor carries no rounding of
+/// `x^2`) times `erfc` up to 26; beyond, the asymptotic series
+/// `(x sqrt pi)^-1 sum (-1)^k (2k - 1)!! / (2 x^2)^k` to `k = 8`, whose first
+/// omitted term is below `2^-60` there.
+pub(super) fn erfcx(x: f64) -> f64 {
+    if x < 0.5 {
+        return libm::exp(x * x) * libm::erfc(x);
+    }
+    if x < 26.0 {
+        let (square, residual) = super::dw::two_prod(x, x);
+        return libm::exp(square) * (1.0 + residual) * libm::erfc(x);
+    }
+    let inverse = 1.0 / (2.0 * x * x);
+    let mut term = 1.0;
+    let mut sum = 1.0;
+    for k in 1..=8 {
+        term *= -f64::from(2 * k - 1) * inverse;
+        sum += term;
+    }
+    sum * (0.5 * core::f64::consts::FRAC_2_SQRT_PI) / x
+}

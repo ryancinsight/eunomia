@@ -1,0 +1,620 @@
+"""Regenerate the incomplete gamma/beta coefficient tables and fixtures.
+
+Writes three files:
+
+* ``crates/eunomia/src/traits/special/coefficients.rs``: the series
+  coefficients the implementation relies on, each table derived here in exact
+  rational arithmetic (or at 60 digits) and checked numerically against mpmath
+  before it is written;
+* ``crates/eunomia/tests/float_special/incomplete_fixtures.rs``: forward
+  references P, Q, I, 1 - I and ln B at exact binary64 inputs, 50 digits;
+* ``crates/eunomia/tests/float_special/incomplete_inverse_fixtures.rs``:
+  inverse references, the exact real root rounded to binary64.
+
+Inputs are binary64 values; mpmath evaluates them exactly as binary numbers.
+The regularized incomplete beta comes from mpmath's ``betainc`` where it is
+fast, and otherwise from a 60-digit evaluation of the continued fraction
+DLMF 8.17.22 (cross-checked against ``betainc`` on a sample of rows), since
+``betainc`` takes minutes for parameters near 10^6.
+
+Run from the repository root with ``python3 scripts/generate_incomplete_gamma_beta.py``.
+``--coefficients-only`` regenerates the tables alone.
+"""
+from fractions import Fraction as Fr
+from pathlib import Path
+import math
+import sys
+
+import mpmath as mp
+
+ROOT = Path(__file__).resolve().parents[1]
+SRC = ROOT / 'crates/eunomia/src/traits/special/coefficients.rs'
+TESTS = ROOT / 'crates/eunomia/tests/float_special'
+
+
+def _rounded(expression):
+    with mp.workdps(60):
+        return float(expression())
+
+
+# `core::f64::consts`, each the binary64 value nearest the real constant.
+NAMED_CONSTANTS = {
+    _rounded(lambda: mp.pi): 'PI', _rounded(lambda: mp.e): 'E',
+    _rounded(lambda: mp.log(2)): 'LN_2', _rounded(lambda: mp.log(10)): 'LN_10',
+    _rounded(lambda: 1 / mp.sqrt(2)): 'FRAC_1_SQRT_2', _rounded(lambda: mp.sqrt(2)): 'SQRT_2',
+    _rounded(lambda: mp.pi / 2): 'FRAC_PI_2', _rounded(lambda: mp.pi / 4): 'FRAC_PI_4',
+    _rounded(lambda: 1 / mp.pi): 'FRAC_1_PI', _rounded(lambda: 2 / mp.pi): 'FRAC_2_PI',
+    _rounded(lambda: 1 / mp.log(2)): 'LOG2_E', _rounded(lambda: 1 / mp.log(10)): 'LOG10_E',
+    _rounded(lambda: 2 * mp.pi): 'TAU',
+}
+
+
+def literal(value):
+    """A Rust f64 literal that round-trips `value` exactly; a value equal to a
+    `core::f64::consts` constant is spelled as that constant (clippy rejects
+    approximate spellings of them)."""
+    value = float(value)
+    if value == 0.0:
+        return '0.0'
+    if abs(value) in NAMED_CONSTANTS:
+        return ('-' if value < 0 else '') + 'core::f64::consts::' + NAMED_CONSTANTS[abs(value)]
+    text = repr(value)
+    mantissa, separator, exponent = text.partition('e')
+    integer, dot, fraction = mantissa.partition('.')
+    sign = '-' if integer.startswith('-') else ''
+    integer = integer.lstrip('-')
+    integer = sign + format(int(integer), '_')
+    if not dot:
+        dot, fraction = '.', '0'
+    fraction = '_'.join(fraction[i:i + 3] for i in range(0, len(fraction), 3))
+    return integer + dot + fraction + separator + exponent
+
+
+# ---------------------------------------------------------------------------
+# Exact power series helpers (Fractions).
+
+ORDER = 40
+
+
+def series_mul(a, b, n=ORDER):
+    out = [Fr(0)] * n
+    for i, x in enumerate(a[:n]):
+        if x:
+            for j, y in enumerate(b[:n - i]):
+                out[i + j] += x * y
+    return out
+
+
+def series_inv(a, n=ORDER):
+    out = [Fr(0)] * n
+    out[0] = 1 / a[0]
+    for k in range(1, n):
+        out[k] = -sum(a[j] * out[k - j] for j in range(1, min(k, len(a) - 1) + 1)) / a[0]
+    return out
+
+
+def series_sqrt_unit(a, n=ORDER):
+    """sqrt of a series whose constant term is 1."""
+    out = [Fr(0)] * n
+    out[0] = Fr(1)
+    for k in range(1, n):
+        out[k] = (a[k] - sum(out[j] * out[k - j] for j in range(1, k))) / 2
+    return out
+
+
+def series_compose(f, g, n=ORDER):
+    """f(g(t)) for g with zero constant term."""
+    out = [Fr(0)] * n
+    power = [Fr(1)] + [Fr(0)] * (n - 1)
+    for k in range(n):
+        if k:
+            power = series_mul(power, g, n)
+        if f[k]:
+            for i in range(n):
+                out[i] += f[k] * power[i]
+    return out
+
+
+def stirling_gamma_star():
+    """g_k with Gamma*(a) ~ sum g_k a^-k (DLMF 5.11.3), from the exponential
+    of the Stirling series sum B_2j / (2j (2j - 1) a^(2j - 1))."""
+    n = 16
+    log_series = [Fr(0)] * n
+    for j in range(1, n // 2 + 1):
+        k = 2 * j - 1
+        if k < n:
+            log_series[k] = bernoulli(2 * j) / (2 * j * (2 * j - 1))
+    # exp of a series with zero constant term.
+    out = [Fr(0)] * n
+    out[0] = Fr(1)
+    for k in range(1, n):
+        out[k] = sum(m * log_series[m] * out[k - m] for m in range(1, k + 1)) / k
+    return out
+
+
+def bernoulli(n):
+    """The exact Bernoulli number B_n."""
+    p, q = mp.bernfrac(n)
+    return Fr(int(p), int(q))
+
+
+def temme_gamma_coefficients(count):
+    """Power series in eta of Temme's c_k(eta), DLMF 8.12.8 and 8.12.9.
+
+    lambda - 1 - ln lambda = eta^2 / 2 is inverted exactly as a series
+    mu(eta) = lambda - 1; c_0 = 1/mu - 1/eta and
+    c_k = (1/eta) c_{k-1}' + (-1)^k g_k / mu.  The 1/eta poles of the two
+    terms must cancel exactly, which checks the recurrence and the g_k."""
+    s_series = [Fr(2 * (-1) ** k, k + 2) for k in range(ORDER)]
+    ratio = series_sqrt_unit(s_series)          # eta / mu as a series in mu
+    eta_of_mu = [Fr(0)] + ratio[:ORDER - 1]
+    identity = [Fr(0), Fr(1)] + [Fr(0)] * (ORDER - 2)
+    mu = identity[:]
+    for _ in range(ORDER):
+        composed = series_compose(eta_of_mu, mu)
+        mu = [mu[i] - (composed[i] - identity[i]) for i in range(ORDER)]
+    assert series_compose(eta_of_mu, mu)[:ORDER - 1] == identity[:ORDER - 1]
+    inverse = series_inv(mu[1:] + [Fr(0)])      # eta / mu
+    g = stirling_gamma_star()
+    coefficients = [[inverse[i + 1] for i in range(ORDER - 1)]]
+    for k in range(1, count):
+        previous = coefficients[-1]
+        sign = (-1) ** k * g[k]
+        assert previous[1] + sign * inverse[0] == 0, 'Temme pole does not cancel'
+        derivative = [(j + 2) * previous[j + 2] for j in range(len(previous) - 2)]
+        pole_free = [sign * inverse[j + 1] for j in range(ORDER - 1)]
+        coefficients.append([derivative[j] + pole_free[j] for j in range(len(derivative))])
+    return coefficients
+
+
+TEMME_TERMS = 12
+TEMME_ETA = 0.48          # |eta| at sigma = -0.4 is 0.4708; at +0.4, 0.3564
+TEMME_A_MIN = 20.0
+
+
+def temme_tables():
+    full = temme_gamma_coefficients(TEMME_TERMS)
+    tables = []
+    for k, coefficients in enumerate(full):
+        tolerance = 1e-21 * TEMME_A_MIN ** k
+        magnitudes = [abs(float(c)) * TEMME_ETA ** j for j, c in enumerate(coefficients)]
+        degree = next(d for d in range(len(magnitudes)) if sum(magnitudes[d:]) < tolerance)
+        tables.append(coefficients[:degree])
+    # Numerical check of the truncated expansion against mpmath's Q.
+    mp.mp.dps = 50
+    worst = mp.mpf(0)
+    for a in [20, 20.5, 23, 40, 100, 1000, 10 ** 5]:
+        for sigma in [-0.4, -0.3, -0.1, -0.01, 0, 0.01, 0.1, 0.25, 0.4]:
+            a_m = mp.mpf(a)
+            x = a_m * (1 + mp.mpf(sigma))
+            lam = x / a_m
+            phi = lam - 1 - mp.log(lam)
+            eta = mp.sqrt(2 * phi) * (1 if lam >= 1 else -1)
+            total = mp.mpf(0)
+            for k, table in enumerate(tables):
+                total += sum(mp.mpf(c.numerator) / c.denominator * eta ** j for j, c in enumerate(table)) / a_m ** k
+            remainder = mp.exp(-a_m * phi) / mp.sqrt(2 * mp.pi * a_m) * total
+            if eta >= 0:
+                approx = mp.erfc(eta * mp.sqrt(a_m / 2)) / 2 + remainder
+                exact = mp.gammainc(a_m, x, mp.inf, regularized=True)
+            else:
+                approx = mp.erfc(-eta * mp.sqrt(a_m / 2)) / 2 - remainder
+                exact = mp.gammainc(a_m, 0, x, regularized=True)
+            # Relative to the tail the expansion returns directly.
+            tail_error = abs(approx / exact - 1)
+            worst = max(worst, tail_error)
+    assert worst < 2 ** -59, worst
+    return tables, worst
+
+
+def rgamma_taylor():
+    """1/Gamma(1 + a) = sum d_k a^k about a = 0 (an entire function)."""
+    mp.mp.dps = 60
+    coefficients = mp.taylor(lambda t: mp.rgamma(1 + t), 0, 40)
+    assert abs(coefficients[0] - 1) < mp.mpf(10) ** -55
+    keep = []
+    for k, c in enumerate(coefficients[1:], start=1):
+        keep.append(c)
+        tail = sum(abs(t) * mp.mpf(0.5) ** j for j, t in enumerate(coefficients[k + 1:], start=k + 1))
+        if tail < mp.mpf(2) ** -70:
+            break
+    # Check the truncated series in binary64-rounded coefficients on |a| <= 1/2.
+    worst = mp.mpf(0)
+    for i in range(-50, 51):
+        a = mp.mpf(i) / 100
+        if a == 0:
+            continue
+        approx = sum(mp.mpf(float(c)) * a ** k for k, c in enumerate(keep, start=1))
+        exact = mp.rgamma(1 + a) - 1
+        worst = max(worst, abs(approx / exact - 1))
+    # Rounding d_1 = Euler's constant to binary64 alone costs up to half an ulp.
+    assert worst < 2 ** -54, worst
+    return keep, worst
+
+
+def stirling_tables():
+    """B_2k / (2k (2k - 1)) for the remainder of ln Gamma beyond Stirling's
+    formula, used for x >= 10."""
+    values = []
+    for k in range(1, 11):
+        values.append(bernoulli(2 * k) / (2 * k * (2 * k - 1)))
+    mp.mp.dps = 50
+    worst = mp.mpf(0)
+    for x in [10, 10.5, 13, 20, 50, 1000, 10 ** 8]:
+        x_m = mp.mpf(x)
+        exact = mp.loggamma(x_m) - ((x_m - mp.mpf(1) / 2) * mp.log(x_m) - x_m + mp.log(2 * mp.pi) / 2)
+        approx = sum(mp.mpf(float(v)) / x_m ** (2 * k - 1) for k, v in enumerate(values, start=1))
+        worst = max(worst, abs(approx - exact))
+    assert worst < 2 ** -60, worst
+    return values, worst
+
+
+def write_coefficients():
+    temme, temme_error = temme_tables()
+    taylor, taylor_error = rgamma_taylor()
+    stirling, stirling_error = stirling_tables()
+    lines = [
+        '//! Series coefficients for the incomplete gamma and beta functions.',
+        '//!',
+        '//! Generated by `scripts/generate_incomplete_gamma_beta.py`; do not edit.',
+        '//! Each table is derived there and checked against mpmath before it is',
+        '//! written (the measured maxima are quoted on each table).',
+        '',
+        '/// Taylor coefficients `d_k`, `k >= 1`, of `1/Gamma(1 + a) = 1 + sum d_k a^k`.',
+        f'/// Truncated where the tail is below 2^-70 at |a| = 1/2; measured relative',
+        f'/// error of `1/Gamma(1 + a) - 1` on |a| <= 1/2: {mp.nstr(taylor_error, 3)}.',
+        f'pub(super) const RGAMMA1P_TAYLOR: [f64; {len(taylor)}] = [',
+    ]
+    lines += [f'    {literal(c)},' for c in taylor]
+    lines += [
+        '];',
+        '',
+        '/// `B_2k / (2k (2k - 1))`, k = 1..=10: ln Gamma(x) minus Stirling\'s formula',
+        f'/// is `sum c_k x^(1 - 2k)`; measured absolute error for x >= 10: {mp.nstr(stirling_error, 3)}.',
+        f'pub(super) const STIRLING: [f64; {len(stirling)}] = [',
+    ]
+    lines += [f'    {literal(v)}, // {v}' for v in stirling]
+    lines += [
+        '];',
+        '',
+        '/// Temme\'s `c_k(eta)`, k = 0..12, as power series in `eta` (DLMF 8.12.8-9),',
+        '/// derived in exact rational arithmetic and truncated so that each omitted',
+        f'/// tail is below 1e-21 * 20^k at |eta| <= {TEMME_ETA}. The truncated expansion',
+        '/// for a >= 20, |x - a| <= 0.4 a has measured error relative to the smaller',
+        f'/// tail of {mp.nstr(temme_error, 3)} against mpmath.',
+        'pub(super) const TEMME_GAMMA: [&[f64]; %d] = [' % len(temme),
+    ]
+    for table in temme:
+        lines.append('    &[')
+        lines += [f'        {literal(c)},' for c in table]
+        lines.append('    ],')
+    lines.append('];')
+    SRC.parent.mkdir(parents=True, exist_ok=True)
+    SRC.write_text('\n'.join(lines) + '\n')
+    print(f'coefficients: temme {temme_error}, taylor {taylor_error}, stirling {stirling_error}')
+
+
+
+# ---------------------------------------------------------------------------
+# References at exact binary64 inputs.
+
+DIGITS = 50
+
+
+def gamma_reference(a, x):
+    """(P, Q) at the exact binary64 values a, x, each to about 50 digits.
+    A tail below 10^-340 is returned as zero (it underflows in binary64)."""
+    with mp.workdps(DIGITS + 20):
+        a_m = mp.mpf(a)
+        x_m = mp.mpf(x)
+        if x_m > a_m + 1:
+            log_q = (a_m - 1) * mp.log(x_m) - x_m - mp.loggamma(a_m) - mp.log(1 - (a_m - 1) / x_m)
+            if log_q < -800:
+                return mp.mpf(1), mp.mpf(0)
+        elif x_m < a_m:
+            log_p = a_m * mp.log(x_m) - x_m - mp.loggamma(a_m + 1) - mp.log(1 - x_m / (a_m + 1))
+            if log_p < -800:
+                return mp.mpf(0), mp.mpf(1)
+        try:
+            if x_m < a_m:
+                p = mp.gammainc(a_m, 0, x_m, regularized=True)
+                return +p, +(1 - p)
+            q = mp.gammainc(a_m, x_m, mp.inf, regularized=True)
+            return +(1 - q), +q
+        except (mp.libmp.libhyper.NoConvergence, ValueError):
+            pass
+        # Kummer's series 1F1(1; a + 1; x), at a precision that keeps the
+        # complement's digits too.
+        for extra in [0, 60, 200, 400]:
+            with mp.workdps(DIGITS + 40 + extra):
+                a_m = mp.mpf(a)
+                x_m = mp.mpf(x)
+                series = mp.hyp1f1(1, a_m + 1, x_m, maxterms=10 ** 7)
+                p = mp.exp(a_m * mp.log(x_m) - x_m - mp.loggamma(a_m + 1)) * series
+                q = 1 - p
+                if q != 0 and abs(q) >= mp.mpf(10) ** (-(DIGITS + extra)):
+                    return +p, +q
+        raise RuntimeError(('gamma reference', a, x))
+
+
+def _beta_fraction(a, b, x):
+    """I_x(a, b) by DLMF 8.17.22 (modified Lentz), for x below the mean-ish
+    point (a + 1)/(a + b + 2) where it converges."""
+    tiny = mp.mpf(10) ** -400
+    eps = mp.mpf(10) ** (-(mp.mp.dps - 5))
+    f = mp.mpf(1)
+    c = f
+    d = mp.mpf(0)
+    n = 0
+    while True:
+        n += 1
+        m = n // 2
+        if n % 2:
+            term = -(a + m) * (a + b + m) * x / ((a + 2 * m) * (a + 2 * m + 1))
+        else:
+            term = m * (b - m) * x / ((a + 2 * m - 1) * (a + 2 * m))
+        d = 1 + term * d
+        d = tiny if d == 0 else d
+        c = 1 + term / c
+        c = tiny if c == 0 else c
+        d = 1 / d
+        delta = c * d
+        f *= delta
+        if abs(delta - 1) < eps:
+            break
+        if n > 10 ** 6:
+            raise RuntimeError('beta fraction')
+    log_prefactor = (a * mp.log(x) + b * mp.log1p(-x) - mp.log(a)
+                     - (mp.loggamma(a) + mp.loggamma(b) - mp.loggamma(a + b)))
+    return mp.exp(log_prefactor) / f
+
+
+def beta_reference(a, b, x):
+    """(I_x(a, b), 1 - I_x(a, b)) at exact binary64 inputs, each tail
+    computed directly from its own continued fraction."""
+    with mp.workdps(DIGITS + 30):
+        a_m, b_m, x_m = mp.mpf(a), mp.mpf(b), mp.mpf(x)
+        if x_m < (a_m + 1) / (a_m + b_m + 2):
+            lower = _beta_fraction(a_m, b_m, x_m)
+            return +lower, +(1 - lower)
+        upper = _beta_fraction(b_m, a_m, 1 - x_m)
+        return +(1 - upper), +upper
+
+
+def split(value):
+    """A 50-digit value as binary64 (hi, lo) with value ~ hi + lo."""
+    hi = float(value)
+    return hi, float(value - mp.mpf(hi))
+
+
+def gamma_points():
+    rows = []
+    parameters = [1e-3, 0.012_3, 0.1, 0.5, 0.75, 1.0, 1.5, 2.5, 7.25, 19.5, 20.5,
+                  33.0, 100.0, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 3e8]
+    for a in parameters:
+        xs = set()
+        for k in [1e-3, 0.1, 0.5, 0.6, 0.9, 0.99, 1.0, 1.01, 1.1, 1.4, 1.5, 2.0, 5.0]:
+            xs.add(a * k)
+        for m in [-37, -20, -10, -3, -1, 1, 3, 10, 20, 37]:
+            x = a + m * math.sqrt(max(a, 1.0))
+            if x > 0:
+                xs.add(x)
+        for x in [1e-300, 1e-20, 1e-5, 0.3, 0.6, 1.0, 1.05, 1.2, 2.0, 30.0, 300.0, 700.0]:
+            xs.add(x)
+        for x in sorted(xs):
+            rows.append((a, x))
+    return rows
+
+
+def beta_points():
+    parameters = [1e-3, 0.03, 0.5, 1.0, 2.5, 15.5, 39.5, 100.0, 300.0, 1e4, 1e6]
+    rows = []
+    for a in parameters:
+        for b in parameters:
+            mean = a / (a + b)
+            sd = math.sqrt(a * b / ((a + b) ** 2 * (a + b + 1)))
+            xs = set()
+            for k in [-35, -8, -2, 0, 2, 8, 35]:
+                x = mean + k * sd
+                if 0 < x < 1:
+                    xs.add(x)
+            for x in [1e-300, 1e-10, 0.01, 0.3, 0.5, 0.9, 1 - 2 ** -30]:
+                xs.add(x)
+            for x in sorted(xs):
+                rows.append((a, b, x))
+    return rows
+
+
+def ln_beta_points():
+    values = [1e-300, 1e-3, 0.5, 1.0, 3.5, 9.75, 10.0, 20.0, 1e3, 1e6, 1e10, 1e15, 1e100, 1e300]
+    return [(a, b) for i, a in enumerate(values) for b in values[i:]]
+
+
+def solve_root(tail, target, low, high):
+    """The root of ln tail(v) = ln target on [low, high] (tail monotone):
+    bisection in ln v at 25 digits, then Newton at full precision. A root
+    below `low` (one that underflows binary64) is returned as zero."""
+    with mp.workdps(25):
+        lo, hi = mp.log(low), mp.log(high)
+        increasing = tail(mp.exp(lo))[0] < target
+        if increasing != (tail(mp.exp(hi))[0] > target) or tail(mp.exp(lo))[0] == target:
+            return mp.mpf(0)
+        for _ in range(60):
+            mid = (lo + hi) / 2
+            value = tail(mp.exp(mid))[0]
+            if (value < target) == increasing:
+                lo = mid
+            else:
+                hi = mid
+        v = mp.exp((lo + hi) / 2)
+    with mp.workdps(DIGITS + 30):
+        v = mp.mpf(v)
+        for _ in range(4):
+            value, derivative = tail(v)
+            v = v - (value - target) / derivative
+            assert low / 2 < v < 2 * high, 'Newton left the bracket'
+    return v
+
+
+def gamma_inverse_points():
+    rows = []
+    for a in [1e-3, 0.1, 0.5, 1.0, 2.5, 7.25, 20.5, 100.0, 1e4, 1e6, 1e8]:
+        for t in [1e-300, 1e-100, 1e-20, 1e-5, 0.01, 0.3, 0.5]:
+            for upper in [False, True]:
+                rows.append((a, t, upper))
+    return rows
+
+
+def gamma_inverse_reference(a, t, upper):
+    a_m = mp.mpf(a)
+
+    def tail(v):
+        p, q = gamma_reference(a, v)
+        density = mp.exp((a_m - 1) * mp.log(v) - v - mp.loggamma(a_m))
+        return (q, -density) if upper else (p, density)
+
+    target = mp.mpf(t)
+    return solve_root(tail, target, mp.mpf(10) ** -330, mp.mpf(10) ** 10)
+
+
+def beta_inverse_points():
+    rows = []
+    parameters = [1e-3, 0.5, 2.5, 39.5, 1e3, 1e6]
+    for a in parameters:
+        for b in parameters:
+            for t in [1e-300, 1e-50, 1e-8, 0.05, 0.5]:
+                for upper in [False, True]:
+                    rows.append((a, b, t, upper))
+    return rows
+
+
+def beta_inverse_reference(a, b, t, upper):
+    a_m, b_m = mp.mpf(a), mp.mpf(b)
+    target = mp.mpf(t)
+    log_beta = mp.loggamma(a_m) + mp.loggamma(b_m) - mp.loggamma(a_m + b_m)
+
+    def tail_in(v, swap):
+        # v = x, or v = y = 1 - x with the parameters exchanged.
+        aa, bb = (b_m, a_m) if swap else (a_m, b_m)
+        lower, upper_value = beta_reference(float(aa), float(bb), v) if mp.mp.dps < 40 else \
+            _beta_exact(aa, bb, v)
+        density = mp.exp((aa - 1) * mp.log(v) + (bb - 1) * mp.log1p(-v) - log_beta)
+        # In y the roles of the tails exchange.
+        want_upper = upper != swap
+        return (upper_value, -density) if want_upper else (lower, density)
+
+    half_lower, half_upper = _beta_exact(a_m, b_m, mp.mpf(1) / 2)
+    below_half = (target >= half_upper) if upper else (target <= half_lower)
+    swap = not below_half
+    v = solve_root(lambda v: tail_in(v, swap), target, mp.mpf(10) ** -330, mp.mpf(1) / 2)
+    return 1 - v if swap else v
+
+
+def _beta_exact(a_m, b_m, v):
+    with mp.workdps(DIGITS + 30):
+        if v < (a_m + 1) / (a_m + b_m + 2):
+            lower = _beta_fraction(a_m, b_m, v)
+            return lower, 1 - lower
+        upper = _beta_fraction(b_m, a_m, 1 - v)
+        return 1 - upper, upper
+
+
+def write_fixtures():
+    mp.mp.dps = DIGITS
+    header = [
+        '//! Generated by `scripts/generate_incomplete_gamma_beta.py`; do not edit.',
+        '//!',
+        '//! mpmath references at exact binary64 inputs, about 50 significant',
+        '//! digits, stored as `hi + lo` so errors can be measured to a fraction of',
+        '//! an ulp. A tail below 10^-340 is stored as zero (it underflows).',
+        '',
+    ]
+    lines = header[:]
+    lines.append('/// `(a, x, P hi, P lo, Q hi, Q lo)`.')
+    rows = []
+    for a, x in gamma_points():
+        p, q = gamma_reference(a, x)
+        rows.append((a, x) + split(p) + split(q))
+    lines.append('#[rustfmt::skip]')
+    lines.append(f'pub static GAMMA: [[f64; 6]; {len(rows)}] = [')
+    lines += ['    [' + ', '.join(literal(v) for v in row) + '],' for row in rows]
+    lines.append('];')
+    lines.append('')
+    lines.append('/// `(a, b, x, I hi, I lo, 1 - I hi, 1 - I lo)`.')
+    rows = []
+    for a, b, x in beta_points():
+        lower, upper = beta_reference(a, b, x)
+        rows.append((a, b, x) + split(lower) + split(upper))
+    lines.append('#[rustfmt::skip]')
+    lines.append(f'pub static BETA: [[f64; 7]; {len(rows)}] = [')
+    lines += ['    [' + ', '.join(literal(v) for v in row) + '],' for row in rows]
+    lines.append('];')
+    lines.append('')
+    lines.append('/// `(a, b, ln B hi, ln B lo)`.')
+    rows = []
+    for a, b in ln_beta_points():
+        # ln Gamma(b) and ln Gamma(a + b) are near b ln b: carry enough digits
+        # that their difference keeps 50.
+        extra = int(math.log10(max(a, b, 10.0) * math.log(max(a, b, 10.0)))) + 10
+        with mp.workdps(DIGITS + 20 + extra):
+            value = mp.loggamma(mp.mpf(a)) + mp.loggamma(mp.mpf(b)) - mp.loggamma(mp.mpf(a) + mp.mpf(b))
+        rows.append((a, b) + split(value))
+    lines.append('#[rustfmt::skip]')
+    lines.append(f'pub static LN_BETA: [[f64; 4]; {len(rows)}] = [')
+    lines += ['    [' + ', '.join(literal(v) for v in row) + '],' for row in rows]
+    lines.append('];')
+    (TESTS / 'incomplete_fixtures.rs').write_text('\n'.join(lines) + '\n')
+    print('forward fixtures written')
+
+    lines = header[:]
+    lines.append('/// `(a, t, upper, x hi, x lo)`: `P(a, x) = t`, or `Q(a, x) = t` when')
+    lines.append('/// `upper` is 1. A root below the binary64 range is stored as zero.')
+    rows = []
+    for a, t, upper in gamma_inverse_points():
+        root = gamma_inverse_reference(a, t, upper)
+        rows.append((a, t, 1.0 if upper else 0.0) + split(root))
+    lines.append('#[rustfmt::skip]')
+    lines.append(f'pub static GAMMA_INVERSE: [[f64; 5]; {len(rows)}] = [')
+    lines += ['    [' + ', '.join(literal(v) for v in row) + '],' for row in rows]
+    lines.append('];')
+    lines.append('')
+    lines.append('/// `(a, b, t, upper, x hi, x lo)`: `I_x(a, b) = t`, or `1 - I_x(a, b) = t`')
+    lines.append('/// when `upper` is 1.')
+    rows = []
+    for a, b, t, upper in beta_inverse_points():
+        root = beta_inverse_reference(a, b, t, upper)
+        rows.append((a, b, t, 1.0 if upper else 0.0) + split(root))
+    lines.append('#[rustfmt::skip]')
+    lines.append(f'pub static BETA_INVERSE: [[f64; 6]; {len(rows)}] = [')
+    lines += ['    [' + ', '.join(literal(v) for v in row) + '],' for row in rows]
+    lines.append('];')
+    (TESTS / 'incomplete_inverse_fixtures.rs').write_text('\n'.join(lines) + '\n')
+    print('inverse fixtures written')
+
+
+def cross_check(sample=40):
+    """Compare the references with mpmath's own betainc/gammainc where those
+    are fast, each tail evaluated directly."""
+    mp.mp.dps = DIGITS
+    worst = mp.mpf(0)
+    for a, b, x in beta_points()[::max(1, len(beta_points()) // sample)]:
+        if max(a, b) > 400:
+            continue
+        lower, upper = beta_reference(a, b, x)
+        a_m, b_m, x_m = mp.mpf(a), mp.mpf(b), mp.mpf(x)
+        direct_lower = mp.betainc(a_m, b_m, 0, x_m, regularized=True)
+        with mp.workdps(DIGITS + 400):
+            y_m = 1 - x_m  # exact: x may be 1e-300
+        direct_upper = mp.betainc(b_m, a_m, 0, y_m, regularized=True)
+        for mine, theirs in [(lower, direct_lower), (upper, direct_upper)]:
+            if theirs > mp.mpf(10) ** -300:
+                worst = max(worst, abs(mine / theirs - 1))
+    assert worst < mp.mpf(10) ** -40, worst
+    print('beta references agree with mpmath.betainc to', mp.nstr(worst, 3))
+
+
+if __name__ == '__main__':
+    write_coefficients()
+    if '--coefficients-only' not in sys.argv:
+        cross_check()
+        write_fixtures()
