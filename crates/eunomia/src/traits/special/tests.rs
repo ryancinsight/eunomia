@@ -583,6 +583,9 @@ fn inverses_at_extreme_parameters_stay_in_range() {
                     x >= 0.0 && !x.is_nan() && steps <= inverse::ITERATION_CAP,
                     "{a} {p} {q}: {x}"
                 );
+                // Every root of `a = f64::MAX` is within about 40 standard
+                // deviations (`1.3e154`) of it, far below half its spacing.
+                assert!(a < f64::MAX || x == f64::MAX, "{p} {q}: {x}");
                 for &b in &parameters {
                     let (x, steps) = inverse::beta_inverse(a, b, p, q);
                     assert!(

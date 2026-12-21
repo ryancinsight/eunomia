@@ -600,7 +600,7 @@ where
             // are within a factor of two, so that the bracket closes to two
             // adjacent doubles; geometrically where it spans more; with the
             // lower end still 0, by a descent that squares its factor.
-            let mid = if lo > 0.0 && hi <= 2.0 * lo {
+            let mid = if lo > 0.0 && hi.is_finite() && hi <= 2.0 * lo {
                 lo + 0.5 * (hi - lo)
             } else if lo > 0.0 && hi.is_finite() {
                 sqrt(lo) * sqrt(hi)
@@ -619,8 +619,15 @@ where
                 } else {
                     libm::scalbn(hi, -shift).max(geometric_middle(0.0, hi))
                 }
+            } else if lo < f64::MAX {
+                (lo * 16.0).min(f64::MAX)
             } else {
-                lo * 16.0
+                // The tail at the largest double is short of the target:
+                // the root is above it, by a few standard deviations of a
+                // gamma distribution with `a` near `f64::MAX` (`sqrt(a)`,
+                // about `1.3e154`), far below half its spacing, so the
+                // largest double is the root rounded.
+                return (f64::MAX, steps);
             };
             if !(mid > lo && mid < hi) {
                 break;
