@@ -174,7 +174,10 @@ pub(super) fn fraction_denominator(a: f64, x: f64, depth: u32) -> Dw {
 /// `a = 200`. It is fitted to the smallest sufficient depths computed at 30
 /// digits on a grid over the region (`scripts/generate_incomplete_gamma_beta.py`
 /// prints them) with at least one level to spare, and the unit tests check
-/// on 200 000 random points that a deeper evaluation changes nothing.
+/// on random points over the region (67 737 of 200 000 draws land in it)
+/// that evaluating 60 levels deeper changes the denominator only within
+/// rounding: by at most 2 `f64::EPSILON` (1.0 measured), the size of the
+/// evaluation's own rounding, not by a truncation error.
 pub(super) fn fraction_depth(a: f64, x: f64) -> u32 {
     let mut near = if x > a {
         (13.0 * sqrt(a / (x - a)) + 3.0).min(24.0)

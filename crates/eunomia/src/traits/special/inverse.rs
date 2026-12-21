@@ -79,6 +79,17 @@ fn normal_quantile(p: f64) -> f64 {
 /// `1/sqrt(2 pi)`.
 const FRAC_1_SQRT_TAU: f64 = 0.398_942_280_401_432_7;
 
+/// The normal deviate `z` of a tail target `t <= 1/2`: `Phi(z) = t` for a
+/// lower tail, `1 - Phi(z) = t` for an upper one.
+fn deviate_of(target: f64, lower: bool) -> f64 {
+    let z = normal_quantile(target);
+    if lower {
+        z
+    } else {
+        -z
+    }
+}
+
 /// Of two adjacent doubles `lo < hi` that bracket the root, the nearer one.
 ///
 /// Where the distribution is not much wider than their spacing (the normal
@@ -101,12 +112,11 @@ fn nearer<D>(
     deviate: D,
 ) -> f64
 where
-    D: Fn(f64) -> f64,
+    D: Fn(f64) -> (f64, f64),
 {
-    let (z_lo, z_hi) = (deviate(lo), deviate(hi));
+    let (z_lo, z_hi) = (deviate(lo).0, deviate(hi).0);
     if z_hi - z_lo >= 1e-3 {
-        let z = normal_quantile(target);
-        let z_target = if lower { z } else { -z };
+        let z_target = deviate_of(target, lower);
         return if z_target - z_lo <= z_hi - z_target {
             lo
         } else {
@@ -130,11 +140,15 @@ where
 
 /// Halley's method on `G(u) = ln T(e^u) - ln t`. `sample` returns the tail
 /// and the lower tail's `d/du` (positive) and `d ln(d/du)/du`; `lower` says
-/// whether `T` is the lower tail (increasing in `v`); `deviate` is the
-/// signed normal deviate `sign(v - mean) sqrt(2 E(v))` of the leading-order
-/// normal approximation, `E` the prefactor's exponent, which decides between
-/// two adjacent doubles when the distribution is narrower than their
-/// spacing ([`nearer`]). Returns `(v, steps)`.
+/// whether `T` is the lower tail (increasing in `v`); `deviate` returns the
+/// signed normal deviate `z = sign(v - mean) sqrt(2 E(v))` of the
+/// leading-order normal approximation (`E` the prefactor's exponent) and
+/// `dz/du`. Where the distribution is narrow (`dz/du > 1000`) and the tails
+/// at `v` have saturated to 0 or 1, so that Halley's step has nothing to
+/// work with, a Newton step on `z(u) = Phi^-1(t)` takes its place
+/// (bisecting the bracket from `[0, 1/2]` down to two adjacent doubles took
+/// up to 57 steps for parameters from about `1e30`); and the deviates
+/// decide between two adjacent doubles ([`nearer`]). Returns `(v, steps)`.
 #[allow(clippy::too_many_arguments)]
 fn solve<F, D>(
     target: f64,
@@ -147,9 +161,10 @@ fn solve<F, D>(
 ) -> (f64, u32)
 where
     F: Fn(f64) -> Sample,
-    D: Fn(f64) -> f64,
+    D: Fn(f64) -> (f64, f64),
 {
     let ln_target = libm::log(target);
+    let mut target_deviate = None;
     let mut v = start.clamp(lo, hi);
     // The tails at the bracket's ends, once sampled.
     let mut lo_tail = f64::NAN;
@@ -229,6 +244,24 @@ where
         } else {
             None
         };
+        let next = next.or_else(|| {
+            let (z, slope) = deviate(v);
+            if !(slope > 1e3 && z.is_finite()) {
+                return None;
+            }
+            let z_target = *target_deviate.get_or_insert_with(|| deviate_of(target, lower));
+            let delta = ((z_target - z) / slope).clamp(-200.0, 200.0);
+            let mut candidate = mul_add(v, libm::expm1(delta), v);
+            if candidate == v {
+                // The root is within the spacing of `v`, on the step's side.
+                candidate = if delta > 0.0 {
+                    v.next_up()
+                } else {
+                    v.next_down()
+                };
+            }
+            (candidate > lo && candidate < hi).then_some(candidate)
+        });
         v = if let Some(candidate) = next {
             candidate
         } else {
@@ -314,8 +347,10 @@ pub(super) fn gamma_inverse(a: f64, p: f64, q: f64) -> (f64, u32) {
             }
         },
         |x| {
+            // `z^2/2 = a phi(x/a)`, so `dz/du = x dz/dx = (x - a)/z`.
             let e = incgamma::exponent(a, x).hi.max(0.0);
-            libm::copysign(sqrt(2.0 * e), x - a)
+            let z = libm::copysign(sqrt(2.0 * e), x - a);
+            (z, (x - a) / z)
         },
     )
 }
@@ -364,7 +399,7 @@ fn complement_root(a: f64, b: f64, p: f64, q: f64, y: f64) -> f64 {
     }
     let other = if back < y { x.next_down() } else { x.next_up() };
     let (lo, hi) = if other < x { (other, x) } else { (x, other) };
-    let (z_lo, z_hi) = (beta_deviate(a, b, lo), beta_deviate(a, b, hi));
+    let (z_lo, z_hi) = (beta_deviate(a, b, lo).0, beta_deviate(a, b, hi).0);
     if z_hi - z_lo < 1e-8 {
         // The tail changes by less than about `1e-8` of itself across the
         // spacing, which is not far above the evaluation noise.
@@ -388,10 +423,15 @@ fn complement_root(a: f64, b: f64, p: f64, q: f64, y: f64) -> f64 {
 /// The signed normal deviate `sign(v - x0) sqrt(2 E)` of `I_v(a, b)`'s
 /// leading-order normal approximation, `x0 = a/(a + b)`, `E` the
 /// prefactor's exponent ([`incbeta::beta_exponent`]).
-fn beta_deviate(a: f64, b: f64, v: f64) -> f64 {
+///
+/// Also `dz/du`, `u = ln v`: `dE/dv = -lambda/(v (1 - v))` with
+/// `lambda = a - (a + b) v`, so `dz/du = -lambda / ((1 - v) z)`.
+fn beta_deviate(a: f64, b: f64, v: f64) -> (f64, f64) {
     let arg = incbeta::Arg::new(v);
     let e = incbeta::beta_exponent(a, b, arg).hi.max(0.0);
-    libm::copysign(sqrt(2.0 * e), -incbeta::lambda(a, b, arg).hi)
+    let lambda = incbeta::lambda(a, b, arg).hi;
+    let z = libm::copysign(sqrt(2.0 * e), -lambda);
+    (z, -lambda / (arg.y * z))
 }
 
 /// [`beta_inverse`] for a solution `v <= 1/2`.
@@ -446,10 +486,6 @@ fn beta_inverse_half(a: f64, b: f64, p: f64, q: f64) -> (f64, u32) {
                 curvature: a - (b - 1.0) * v / y,
             }
         },
-        |v| {
-            let arg = incbeta::Arg::new(v);
-            let e = incbeta::beta_exponent(a, b, arg).hi.max(0.0);
-            libm::copysign(sqrt(2.0 * e), -incbeta::lambda(a, b, arg).hi)
-        },
+        |v| beta_deviate(a, b, v),
     )
 }
