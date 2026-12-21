@@ -149,6 +149,12 @@ impl Dw {
         Self { hi, lo }
     }
 
+    /// `hi + lo` rounded.
+    #[inline(always)]
+    pub(super) fn value(self) -> f64 {
+        self.hi + self.lo
+    }
+
     #[inline(always)]
     pub(super) fn negated(self) -> Self {
         Self {
@@ -270,6 +276,21 @@ pub(super) fn ln(x: Dw) -> Dw {
     let kf = f64::from(k);
     let log2k = Dw::sum(kf * LN2_HI, kf * LN2_LO);
     log2k.plus(s.scaled(2.0)).plus(odd_tail(s, &ATANH_ODD))
+}
+
+/// `ln x` for finite `x > 0` as `k ln 2 + ln m`, `x = 2^k m`,
+/// `m` in `[1/sqrt 2, sqrt 2)`, with `k ln 2` a double word and `ln m`
+/// rounded once: absolute error below `2^-55`, where a rounded `ln x` has
+/// half an ulp of `ln x` (up to `2^-44` near `1e300`). Far cheaper than
+/// [`ln`], for a logarithm that is only needed to an absolute `2^-55`.
+pub(super) fn ln_split(x: f64) -> Dw {
+    let (mut m, mut k) = libm::frexp(x);
+    if m < core::f64::consts::FRAC_1_SQRT_2 {
+        m *= 2.0;
+        k -= 1;
+    }
+    let kf = f64::from(k);
+    Dw::sum(kf * LN2_HI, mul_add(kf, LN2_LO, libm::log(m)))
 }
 
 /// `2 z^3 sum_j c_j z^(2j)` for `c_j = 1/(2j + 3)` as a double word.

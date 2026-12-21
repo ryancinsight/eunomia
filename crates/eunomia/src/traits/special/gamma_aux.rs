@@ -8,7 +8,7 @@
 //! derivative is tiny.
 
 use super::coefficients::{RGAMMA1P_TAYLOR, STIRLING};
-use super::dw::{mul_add, Dw};
+use super::dw::{self, mul_add, Dw};
 use crate::traits::NumericElement;
 
 #[inline(always)]
@@ -179,6 +179,23 @@ pub(super) fn ln_gamma(a: f64) -> f64 {
     }
 }
 
+/// `ln Gamma(a)` for `0 < a <= 22` as a double word: `-ln a - ln(1 + h(a))`
+/// up to 3/2, `ln(product) - ln(1 + h(f))` above ([`gamma_parts`]), with
+/// [`dw::ln_split`] logarithms, so the absolute error is a few `2^-56`
+/// rather than half an ulp of `ln Gamma(a)` and of `ln a`.
+fn ln_gamma_small_dw(a: f64) -> Dw {
+    if a <= 1.5 {
+        dw::ln_split(a)
+            .negated()
+            .plus(Dw::exact(-libm::log1p(rgamma1pm1(a))))
+    } else {
+        let f = a - libm::floor(a - 0.5);
+        let (product, _) = gamma_parts(a);
+        let correction = product.lo / product.hi - libm::log1p(rgamma1pm1(f));
+        dw::ln_split(product.hi).plus(Dw::exact(correction))
+    }
+}
+
 /// `ln Gamma(a)` for `0 < a < 10`, from [`gamma_small`].
 fn ln_gamma_small(a: f64) -> f64 {
     if a <= 1.5 {
@@ -229,24 +246,44 @@ pub(super) fn beta_scaled_small(a: f64, b: f64) -> f64 {
 
 /// `ln B(a, b)` for `a, b > 0`.
 ///
-/// * both below 10: `ln(B a b) - ln a - ln b` with [`beta_scaled_small`];
+/// * both below 10: `ln Gamma(a) + ln Gamma(b) - ln Gamma(a + b)` from
+///   double-word logarithms ([`ln_gamma_small_dw`]);
 /// * the smaller below 10: `ln Gamma(a) - a ln b - w` with the excess `w` of
 ///   [`ln_gamma_ratio_excess`], so `ln Gamma(b) - ln Gamma(a + b)` never
-///   cancels;
+///   cancels, the first two terms as double words;
 /// * both at least 10: `(a - 1/2) ln(a/(a+b)) - b ln(1 + a/b) - ln(b)/2 +
 ///   ln(2 pi)/2 + D(a) + D(b) - D(a+b)` (`TOMS` 708 `betaln`), every term of
 ///   one sign.
 pub(super) fn ln_beta(a: f64, b: f64) -> f64 {
     let (a, b) = if a <= b { (a, b) } else { (b, a) };
     if b < 10.0 {
-        let scaled = beta_scaled_small(a, b);
-        if a >= 1e-150 {
-            libm::log(scaled / a / b)
+        // Near the zeros of `ln B` (`B(a, b)` near 1) the rounding of the
+        // three gamma factors in `B a b` was an absolute error of up to 6
+        // units of `2^-53`, and up to 3 ulps elsewhere: so `ln Gamma(a) +
+        // ln Gamma(b) - ln Gamma(a + b)` in double words, the last for the
+        // rounded sum `s` corrected by `psi(s) e` for its exact residual `e`.
+        let (sum, residual) = dw::two_sum(a, b);
+        let correction = if residual == 0.0 {
+            0.0
         } else {
-            libm::log(scaled) - libm::log(a) - libm::log(b)
-        }
+            crate::traits::digamma::evaluate(sum) * residual
+        };
+        ln_gamma_small_dw(a)
+            .plus(ln_gamma_small_dw(b))
+            .minus(ln_gamma_small_dw(sum))
+            .plus(Dw::exact(-correction))
+            .value()
     } else if a < 10.0 {
-        ln_gamma_small(a) - (a * libm::log(b) + ln_gamma_ratio_excess(a, b))
+        // `ln Gamma(a)` and `a ln b` can cancel (`B(a, b)` near 1 for `a`
+        // near `1/b`), and `a ln b` alone carries half an ulp of `ln b`, up
+        // to `a 2^-44` absolute for `b` near `1e300`; rounded, they and
+        // `ln Gamma(a)` cost up to 4.7 ulps of `ln B` (and 10.8 units of
+        // `2^-53` near its zeros). Both are double words, and only the
+        // small excess is rounded.
+        ln_gamma_small_dw(a)
+            .minus(dw::ln_split(b).scaled(a))
+            .plus(Dw::exact(-ln_gamma_ratio_excess(a, b)))
+            .value()
     } else {
         let ratio = a / b;
         let c = ratio / (1.0 + ratio);
