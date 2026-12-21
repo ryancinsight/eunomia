@@ -22,6 +22,14 @@ pub(crate) mod private {
             addend: Self,
         ) -> Self;
 
+        /// `Σ left[i]·right[i]` rounded once, for slices of equal length:
+        /// the kernel behind `RealElement::fused_dot`.
+        fn component_dot(left: &[Self], right: &[Self]) -> Self;
+
+        /// `Σ values[i]` rounded once: the kernel behind
+        /// `RealElement::fused_sum`.
+        fn component_sum(values: &[Self]) -> Self;
+
         /// The complex product `[l₀·r₀ - l₁·r₁, l₀·r₁ + l₁·r₀]`, each
         /// component `component_fmadd` with the signed-zero addend `zero`.
         /// The native formats override it to share work between the two.
@@ -48,7 +56,7 @@ mod real;
 mod unit;
 
 pub use count::{CountRangeError, TryFromCount};
-pub use field::{ComplexField, RealField};
+pub use field::{CompensatedDot, ComplexField, RealField};
 pub(crate) use float::root;
 pub use float::FloatElement;
 pub use numeric::NumericElement;

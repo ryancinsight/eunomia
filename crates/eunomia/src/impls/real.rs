@@ -1,8 +1,12 @@
 //! `RealElement` impls for every shipped element type except `Complex`.
 
+use super::native_dot;
 use super::native_fused::{binary32, binary64, product};
 use crate::convert::{Finite, Ieee};
-use crate::ops::{fused_limbs, fused_sum};
+use crate::layout::cast_slice;
+use crate::ops::{
+    dot_digits, dot_pieces, exact_dot, exact_sum, fused_limbs, fused_sum, sum_pieces, window_digits,
+};
 use crate::traits::{private::ComplexComponent, NumericElement, RealElement};
 use crate::types::{Bf16, Bf4, Bf8, F16, F32, F4, F64, F8, I16, I32, I8};
 
@@ -24,6 +28,22 @@ macro_rules! impl_integer_components {
                         second
                     };
                     second.scalar_fmadd(second_factor, first.scalar_fmadd(first_factor, addend))
+                }
+
+                #[inline]
+                fn component_dot(left: &[Self], right: &[Self]) -> Self {
+                    left.iter()
+                        .zip(right)
+                        .fold(<Self as NumericElement>::ZERO, |sum, (&a, &b)| {
+                            sum.wrapping_add(a.wrapping_mul(b))
+                        })
+                }
+
+                #[inline]
+                fn component_sum(values: &[Self]) -> Self {
+                    values
+                        .iter()
+                        .fold(<Self as NumericElement>::ZERO, |sum, &value| sum.wrapping_add(value))
                 }
             }
         )+
@@ -47,6 +67,20 @@ macro_rules! impl_float_component {
                     left, right, addend,
                 )
             }
+
+            #[inline]
+            fn component_dot(left: &[Self], right: &[Self]) -> Self {
+                impl_float_component!(@dot $ty, $policy, $exponent, $fraction, $encode, $decode)(
+                    left, right,
+                )
+            }
+
+            #[inline]
+            fn component_sum(values: &[Self]) -> Self {
+                impl_float_component!(@sum $ty, $policy, $exponent, $fraction, $encode, $decode)(
+                    values,
+                )
+            }
         }
     };
     // The native formats try the certified error-free path first and take the
@@ -68,6 +102,35 @@ macro_rules! impl_float_component {
                     match $kernel::certified_fmadd::<SUBTRACT>(left, right, addend) {
                         Some(result) => result,
                         None => exact_kernel::<SUBTRACT>(left, right, addend),
+                    }
+                }
+
+                // The certified error-free kernel first, the long accumulator
+                // when it cannot place the rounding (#316). An empty input is
+                // `+0` without either.
+                #[inline]
+                fn component_dot(left: &[Self], right: &[Self]) -> Self {
+                    if left.is_empty() {
+                        return 0.0;
+                    }
+                    match native_dot::$kernel::certified_dot(left, right) {
+                        Some(result) => result,
+                        None => impl_float_component!(
+                            @dot $ty, Ieee, $exponent, $fraction, <$ty>::to_bits, <$ty>::from_bits
+                        )(left, right),
+                    }
+                }
+
+                #[inline]
+                fn component_sum(values: &[Self]) -> Self {
+                    if values.is_empty() {
+                        return 0.0;
+                    }
+                    match native_dot::$kernel::sum(values) {
+                        Some(result) => result,
+                        None => impl_float_component!(
+                            @sum $ty, Ieee, $exponent, $fraction, <$ty>::to_bits, <$ty>::from_bits
+                        )(values),
                     }
                 }
 
@@ -164,6 +227,40 @@ macro_rules! impl_float_component {
             ))
         }
     };
+    (@dot $ty:ty, $policy:ty, $exponent:literal, $fraction:literal, $encode:expr, $decode:expr) => {
+        |left: &[$ty], right: &[$ty]| -> $ty {
+            $decode(
+                exact_dot::<
+                    $policy,
+                    $exponent,
+                    $fraction,
+                    { dot_digits($exponent, $fraction) },
+                    { dot_pieces($fraction) },
+                    { window_digits(dot_digits($exponent, $fraction), dot_pieces($fraction)) },
+                    $ty,
+                >(left, right, |value: $ty| u64::from($encode(value)))
+                .try_into()
+                .expect("invariant: encoding fits storage"),
+            )
+        }
+    };
+    (@sum $ty:ty, $policy:ty, $exponent:literal, $fraction:literal, $encode:expr, $decode:expr) => {
+        |values: &[$ty]| -> $ty {
+            $decode(
+                exact_sum::<
+                    $policy,
+                    $exponent,
+                    $fraction,
+                    { dot_digits($exponent, $fraction) },
+                    { sum_pieces($fraction) },
+                    { window_digits(dot_digits($exponent, $fraction), sum_pieces($fraction)) },
+                    $ty,
+                >(values, |value: $ty| u64::from($encode(value)))
+                .try_into()
+                .expect("invariant: encoding fits storage"),
+            )
+        }
+    };
     // A storage wrapper shares its native format's body bit for bit.
     (@wrapper $ty:ident, $native:ty) => {
         impl RealElement for $ty {}
@@ -190,6 +287,17 @@ macro_rules! impl_float_component {
                 let ([a0, a1], [b0, b1]) = (left, right);
                 let [re, im] = <$native>::component_product([a0.0, a1.0], [b0.0, b1.0], zero.0);
                 [$ty(re), $ty(im)]
+            }
+
+            #[inline]
+            fn component_dot(left: &[Self], right: &[Self]) -> Self {
+                // `#[repr(transparent)]`: the same slice of native values.
+                $ty(<$native>::component_dot(cast_slice(left), cast_slice(right)))
+            }
+
+            #[inline]
+            fn component_sum(values: &[Self]) -> Self {
+                $ty(<$native>::component_sum(cast_slice(values)))
             }
         }
     };

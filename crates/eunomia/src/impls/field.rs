@@ -5,7 +5,9 @@
 //! every `Complex<RealField>` (the complex case) — so the field surface is
 //! defined once per case and fully monomorphizes.
 
-use crate::traits::{ComplexField, FloatElement, NumericElement, RealField};
+use super::compensated::{dot32, dot64};
+use crate::layout::cast_slice;
+use crate::traits::{CompensatedDot, ComplexField, FloatElement, NumericElement, RealField};
 use crate::types::Complex;
 use crate::types::{F32, F64};
 
@@ -33,6 +35,24 @@ impl RealField for f32 {
     #[inline]
     fn is_sign_positive(self) -> bool {
         f32::is_sign_positive(self)
+    }
+    #[inline]
+    fn next_up(self) -> Self {
+        f32::next_up(self)
+    }
+    #[inline]
+    fn next_down(self) -> Self {
+        f32::next_down(self)
+    }
+    #[inline]
+    fn compensated_dot(left: &[Self], right: &[Self]) -> CompensatedDot<Self> {
+        assert_eq!(
+            left.len(),
+            right.len(),
+            "compensated_dot: the slices must have equal lengths"
+        );
+        let (value, tail, bound) = dot32(left, right);
+        CompensatedDot { value, tail, bound }
     }
 }
 
@@ -62,12 +82,30 @@ impl RealField for f64 {
         f64::is_sign_positive(self)
     }
     #[inline]
+    fn next_up(self) -> Self {
+        f64::next_up(self)
+    }
+    #[inline]
+    fn next_down(self) -> Self {
+        f64::next_down(self)
+    }
+    #[inline]
     fn bessel_j0(self) -> Self {
         libm::j0(self)
     }
     #[inline]
     fn bessel_j1(self) -> Self {
         libm::j1(self)
+    }
+    #[inline]
+    fn compensated_dot(left: &[Self], right: &[Self]) -> CompensatedDot<Self> {
+        assert_eq!(
+            left.len(),
+            right.len(),
+            "compensated_dot: the slices must have equal lengths"
+        );
+        let (value, tail, bound) = dot64(left, right);
+        CompensatedDot { value, tail, bound }
     }
 }
 
@@ -96,6 +134,28 @@ impl RealField for F32 {
     #[inline]
     fn is_sign_positive(self) -> bool {
         f32::is_sign_positive(self.0)
+    }
+    #[inline]
+    fn next_up(self) -> Self {
+        F32(f32::next_up(self.0))
+    }
+    #[inline]
+    fn next_down(self) -> Self {
+        F32(f32::next_down(self.0))
+    }
+    #[inline]
+    fn compensated_dot(left: &[Self], right: &[Self]) -> CompensatedDot<Self> {
+        assert_eq!(
+            left.len(),
+            right.len(),
+            "compensated_dot: the slices must have equal lengths"
+        );
+        let (value, tail, bound) = dot32(cast_slice(left), cast_slice(right));
+        CompensatedDot {
+            value: F32(value),
+            tail: F32(tail),
+            bound: F32(bound),
+        }
     }
 }
 
@@ -127,12 +187,34 @@ impl RealField for F64 {
         f64::is_sign_positive(self.0)
     }
     #[inline]
+    fn next_up(self) -> Self {
+        F64(f64::next_up(self.0))
+    }
+    #[inline]
+    fn next_down(self) -> Self {
+        F64(f64::next_down(self.0))
+    }
+    #[inline]
     fn bessel_j0(self) -> Self {
         F64(libm::j0(self.0))
     }
     #[inline]
     fn bessel_j1(self) -> Self {
         F64(libm::j1(self.0))
+    }
+    #[inline]
+    fn compensated_dot(left: &[Self], right: &[Self]) -> CompensatedDot<Self> {
+        assert_eq!(
+            left.len(),
+            right.len(),
+            "compensated_dot: the slices must have equal lengths"
+        );
+        let (value, tail, bound) = dot64(cast_slice(left), cast_slice(right));
+        CompensatedDot {
+            value: F64(value),
+            tail: F64(tail),
+            bound: F64(bound),
+        }
     }
 }
 

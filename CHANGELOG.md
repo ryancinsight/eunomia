@@ -4,8 +4,111 @@ All notable changes to Eunomia are documented here.
 
 ## [Unreleased]
 
+## [0.13.11] - 2026-12-21
+
 ### Added
 
+- [patch] `RealField::compensated_dot` and `CompensatedDot`: a dot product as
+  the unevaluated sum `value + tail` with a rigorous bound on its distance
+  from the exact value. It is the first pass of `fused_dot`'s certified
+  kernel (`Dot2` for `f64` and `F64`, exact `f64` products for `f32` and
+  `F32`) handed back instead of certified, so ill-conditioned rows cost one
+  pass instead of the long accumulator: about 20 ns at 16 terms and 0.8 µs
+  at 1024 for `f64`, where `fused_dot` on `GenDot` data with condition
+  number about 2^100 takes 0.13 µs and 5 µs. Where that pass cannot run the
+  value and the tail are the correctly rounded dot and remainder, from the
+  accumulator directly. Callers can certify a correct rounding from it (when
+  `|tail| + bound` is inside half the gap at `value`) or carry the double
+  word into a following contraction, which is how Tyche's dense `J C Jᵀ`
+  gets correct rounding in `O(m n² + m² n)`. Unlike `fused_dot`, the `f64`
+  and `F64` results depend on whether fused multiply-add is used (the CPU
+  has it and `std` is enabled); with it the bound
+  includes a constant `2^-1000` (a normal number, since subnormal arithmetic
+  costs a microcode assist on x86) covering residuals that underflow.
+
+## [0.13.10] - 2026-12-21
+
+### Changed
+
+- [patch] `RealElement::fused_dot` and `fused_sum` no longer pay a fixed cost
+  of 50 to 130 ns on short rows, exact zeros and exact cancellations; results
+  are unchanged bit for bit and there is no API change.
+  - The exact long accumulator first works in a narrow window of 16 limbs for
+    `f64` (14 for `f32`, 13 for bfloat16) placed where the terms are. When a
+    term does not fit, the window moves, or hands its limbs to the full
+    accumulator, which takes the rest. That removes zeroing two 1080-byte
+    banks per call. Differentially tested against the full accumulator alone
+    on 36,000 random inputs, wide spans, carries into the headroom, rebases
+    and spills included.
+  - When the a-posteriori bound cannot place the rounding, an error-free
+    replay checks whether the lanes' sum was exact. It covers exact zeros
+    (with the IEEE signed-zero rule), `[2⁵³, 1, -2⁵³]·[1, 1, 1]`-style
+    cancellations and ties, all rounded once as before, without the
+    accumulator. It runs for inputs of up to 8 terms, and on longer ones
+    only when a free test says the sum may be exact.
+  - `f32` totals below half the least subnormal are certified to their signed
+    zero by the bound.
+  - The short tail of the `f64` kernel no longer stalls on store forwarding,
+    which cost about 15 ns on 1- and 3-term inputs.
+  - A product that underflows with nonzero factors is detected from its
+    exponent fields before the replay.
+  Release, x86-64 with FMA detected, `f64`, against 0.13.9:
+  - `[1, 2, 3]·[4, 5, 6]`: 28 to 11 ns.
+  - An exact zero of 3 terms: 119 to 29 ns; of 8 terms, 143 to 34 ns.
+  - `[2⁵³, 1, -2⁵³]·[1, 1, 1]`: 78 to 32 ns.
+  - An underflowing product among 3 terms: 97 to 31 ns.
+  - `n = 1024`: 0.96 to 0.81 µs well-conditioned, 5.2 to 5.0 µs on `GenDot`
+    data of condition 2¹⁰⁰.
+  For `f32`, an exact zero of 3 terms goes from 37 to 11 ns.
+
+## [0.13.9] - 2026-12-21
+
+### Added
+
+- [patch] `RealElement::fused_dot` and `RealElement::fused_sum`: the exact
+  value of `Σ left[i]·right[i]` (or `Σ values[i]`) over any number of terms,
+  rounded once to nearest-even, so the result is independent of term order,
+  cancellation keeps its residual (`[2⁵³, 1, -2⁵³]·[1, 1, 1]` is `1`, not `0`),
+  and products or partial sums that overflow or underflow alone do not affect
+  a representable total. IEEE 754 special values (NaN for a NaN term, `0·∞` or
+  opposing infinities), the IEEE signed-zero sum for all-zero terms, `+0` for
+  any other exact cancellation and for empty slices; formats without an
+  infinity saturate, integers wrap. `fused_dot` panics on slices of different
+  lengths. Allocation-free and `no_std`: an exact long (Kulisch) accumulator
+  in radix-2³² signed limbs (1080 bytes for `f64`) sized for 2⁶⁴ terms, with
+  one final rounding through the existing packer. `f64`/`F64` first try an
+  Ogita–Rump–Oishi `Dot2` (fused multiply-add residuals where the CPU has them,
+  Veltkamp splits otherwise) with a rigorous a-posteriori bound that certifies
+  the correctly rounded result; `f32`/`F32` sum their exact products in `f64`
+  and certify the narrowing. Uncertified inputs take the accumulator. Release,
+  x86-64 with FMA detected, n = 1024: `f64` about 0.92 µs on well-conditioned
+  data against 0.52 µs for the naive sequential sum, 5.2 µs on `GenDot` data of
+  condition 2¹⁰⁰; `f32` 0.84 µs against 0.51 µs, 4.3 µs ill-conditioned.
+  Provided methods on the sealed trait. Resolves #316 for Tyche's `J·L` and
+  Gram products.
+
+## [0.13.8] - 2026-12-21
+
+### Added
+
+- [patch] `RealField::next_up` and `RealField::next_down`: IEEE 754
+  `nextUp`/`nextDown` for `f32`, `f64`, `F32` and `F64`, forwarding to
+  `core`. First consumer: Tyche's exclusive upper sampling bound (tyche #218),
+  which needs the largest `T` below `upper` for a generic scalar. Required
+  methods on the sealed trait, so a compatible addition.
+
+## [0.13.7] - 2026-12-21
+
+### Added
+
+- [patch] `RealElement::fused_product_sum` and
+  `RealElement::fused_product_difference` expose the correctly rounded
+  two-product kernel behind `Complex::mul_correctly_rounded`:
+  `a·b ± c·d + e` is summed as if exactly and rounded once, so cancellation
+  keeps its residual and sign and an intermediate product may overflow or
+  underflow when the sum does not. Provided methods on the sealed trait; no
+  implementation changes. First consumer: Tyche's type-7 quantile
+  interpolation (tyche #224); covers the two-term case of #316.
 - [patch] `positive_scaled_product_ratio` evaluates `scale * A / (A ± B)` for a
   product of three positive finite binary64 factors over a product of four,
   with one final rounding (#323).
