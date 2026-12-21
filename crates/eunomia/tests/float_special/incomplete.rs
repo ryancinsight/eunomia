@@ -132,7 +132,7 @@ fn beta_class(p: f64) -> usize {
     }
 }
 
-const BETA_REGIONS: [&str; 10] = [
+const BETA_REGIONS: [&str; 11] = [
     "both <= 1",
     "min <= 1, max in (1, 40)",
     "min <= 1, max in [40, 1000]",
@@ -143,9 +143,13 @@ const BETA_REGIONS: [&str; 10] = [
     "both in [40, 1000]",
     "min in [40, 1000], max > 1000",
     "both > 1000",
+    "skewed: min >= 40, max >= 1e12 min",
 ];
 
 fn beta_region(a: f64, b: f64) -> &'static str {
+    if a.min(b) >= 40.0 && a.max(b) >= 1e12 * a.min(b) {
+        return BETA_REGIONS[10];
+    }
     let (low, high) = (beta_class(a.min(b)), beta_class(a.max(b)));
     let index = match (low, high) {
         (0, 0) => 0,
@@ -165,11 +169,11 @@ fn beta_region(a: f64, b: f64) -> &'static str {
 #[test]
 fn incomplete_beta_matches_mpmath_at_exact_binary_inputs() {
     // Measured, in BETA_REGIONS order: I 4.18, 3.50, 3.03, 2.20, 3.75, 3.81,
-    // 2.54, 2.88, 2.31, 2.90; 1 - I 4.87, 3.57, 3.58, 3.08, 4.77, 2.64, 2.25,
-    // 1.88, 2.37, 1.94 ulps.
-    let lower_bounds = [6.0, 5.0, 5.0, 4.0, 5.0, 5.0, 4.0, 4.0, 4.0, 4.0];
-    let upper_bounds = [6.0, 5.0, 5.0, 5.0, 6.0, 4.0, 4.0, 3.0, 4.0, 3.0];
-    let regions = |bounds: [f64; 10]| -> Vec<(&'static str, f64)> {
+    // 2.54, 2.88, 2.31, 2.90, 2.12; 1 - I 4.87, 4.04, 3.58, 3.08, 4.77, 2.64,
+    // 2.25, 1.88, 2.37, 1.94, 3.80 ulps.
+    let lower_bounds = [6.0, 5.0, 5.0, 4.0, 5.0, 5.0, 4.0, 4.0, 4.0, 4.0, 4.0];
+    let upper_bounds = [6.0, 6.0, 5.0, 5.0, 6.0, 4.0, 4.0, 3.0, 4.0, 3.0, 5.0];
+    let regions = |bounds: [f64; 11]| -> Vec<(&'static str, f64)> {
         BETA_REGIONS.iter().copied().zip(bounds).collect()
     };
     let mut lower = Worst::new("ibeta", &regions(lower_bounds));

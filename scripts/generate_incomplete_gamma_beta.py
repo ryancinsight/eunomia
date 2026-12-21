@@ -317,6 +317,12 @@ DIGITS = 50
 def gamma_reference(a, x):
     """(P, Q) at the exact binary64 values a, x, each to about 50 digits.
     A tail below 10^-340 is returned as zero (it underflows in binary64)."""
+    if a < 1e-10:
+        # Q is about a E_1(x), and 1 - P would lose it below a: computed
+        # directly (mpmath's own value agrees at 70 and 400 digits).
+        with mp.workdps(DIGITS + 20):
+            q = mp.gammainc(mp.mpf(a), mp.mpf(x), mp.inf, regularized=True)
+            return +(1 - q), +q
     with mp.workdps(DIGITS + 20):
         a_m = mp.mpf(a)
         x_m = mp.mpf(x)
@@ -382,16 +388,34 @@ def _beta_fraction(a, b, x):
     return mp.exp(log_prefactor) / f
 
 
+def extra_digits(a, b):
+    """Digits beyond 80 that the references at (a, b) need: the complement of
+    a tail for a parameter p near 0 is about p, so 80 digits are kept beside
+    it; and ln B(a, b), whose terms are about max ln max, cancels to the
+    tail's exponent, so a large parameter costs log10(max ln max) digits
+    (none below about 1e19, so the references there are as before)."""
+    smallest = min(a, b)
+    small = int(-math.log10(smallest)) if smallest < 1e-10 else 0
+    big = max(a, b, 10.0)
+    large = max(0, int(math.log10(big) + math.log10(math.log(big))) - 20)
+    return small + large
+
+
+def is_skewed(a, b):
+    """Pairs whose continued fraction near the mean would need about
+    sqrt(min(a, b)) terms at hundreds of digits, and whose references come
+    from quadrature instead (skewed_beta_reference)."""
+    return min(a, b) >= 40 and max(a, b) >= 1e12 * min(a, b)
+
+
 def beta_reference(a, b, x):
     """(I_x(a, b), 1 - I_x(a, b)) at exact binary64 inputs, each tail
     computed directly from its own continued fraction."""
+    if is_skewed(a, b):
+        return skewed_beta_reference(a, b, x)
     if min(a, b) > 1e30:
         return huge_beta_reference(a, b, x)
-    # The complement of a tail for a parameter p near 0 is about p: keep 80
-    # digits beside it.
-    smallest = min(a, b)
-    extra = int(-math.log10(smallest)) if smallest < 1e-10 else 0
-    with mp.workdps(DIGITS + 30 + extra):
+    with mp.workdps(DIGITS + 30 + extra_digits(a, b)):
         a_m, b_m, x_m = mp.mpf(a), mp.mpf(b), mp.mpf(x)
         if x_m < (a_m + 1) / (a_m + b_m + 2):
             lower = _beta_fraction(a_m, b_m, x_m)
@@ -616,6 +640,83 @@ def huge_beta_points():
     return rows
 
 
+def skewed_beta_points(count):
+    """Skewed pairs, the larger parameter 1e15 to 1e250 times the smaller
+    (from 100 to 1e60), near the mean: the reviewer's reproducers, where
+    lambda and the exponent had been formed from the rounded 1 - y, and
+    seeded draws at x0 + k sd (k in [-10, 10]) and at the doubles around
+    x0, half of them mirrored (b, a, 1 - x)."""
+    rows = [(1e6, 1e22, 1.0019999999999999e-16), (1000.0, 1e20, 1.0221359436211787e-17),
+            (1e30, 1e45, 1e-15), (1e60, 1e290, 9.999999999999999e-231)]
+    with mp.workdps(60):
+        mean = mp.mpf(200) / (mp.mpf(200) + mp.mpf(1e30))
+        sd = mp.sqrt(mp.mpf(200) * mp.mpf(1e30)) / (mp.mpf(200) + mp.mpf(1e30)) ** 1.5
+        rows.append((200.0, 1e30, float(mean + 2 * sd)))
+    rng = random.Random(0x5EED_1B7E)
+    while len(rows) < count:
+        a = 10 ** rng.uniform(2, 60)
+        b = a * 10 ** rng.uniform(15, 250)
+        if b > 1e307:
+            continue
+        with mp.workdps(400):
+            a_m, b_m = mp.mpf(a), mp.mpf(b)
+            n = a_m + b_m
+            mean = a_m / n
+            sd = mp.sqrt(a_m * b_m / (n * n * (n + 1)))
+            if rng.random() < 0.3:
+                x = float(mean)
+                for _ in range(rng.randint(0, 3)):
+                    x = math.nextafter(x, 1 if rng.random() < 0.5 else 0)
+            else:
+                x = float(mean + rng.uniform(-10, 10) * sd)
+        if not 0 < x < 1:
+            continue
+        # Mirrored where 1 - x is below 1 (x0 is at most 1e-15 here, so near
+        # 1 these are the few doubles around 1 - x0).
+        mirror = rng.random() < 0.5 and 1 - x < 1
+        rows.append((b, a, 1 - x) if mirror else (a, b, x))
+    return rows
+
+
+def selection_beta_points(count):
+    """The two places where min(a, b) <= 1 computes the other tail after the
+    first came out above 1/2: I_0.1626(0.998, 1.279) (the upper tail by bup
+    and bgrat is 0.80, the lower is then computed directly; 8.3 ulps
+    without), and bpser's region x0 < 0.1, (x0 b0)^a0 <= 0.7 with b0 > 1,
+    where the lower tail reaches about 0.7 (I_0.098(0.5, 5) = 0.68). Seeded
+    draws in each, half mirrored."""
+    rows = [(0.998108495473404, 1.2789067189001653, 0.16264650941079217),
+            (1.0, 7.0, 0.0999), (0.5, 5.0, 0.098)]
+    rng = random.Random(0x5EED_1B7F)
+    while len(rows) < count:
+        if len(rows) % 2:
+            a0, b0, x0 = rng.uniform(0.5, 1.0), rng.uniform(1.0, 3.0), rng.uniform(0.1, 0.28)
+        else:
+            a0, b0 = rng.uniform(0.3, 1.0), rng.uniform(2.0, 39.0)
+            x0 = rng.uniform(0.5, 1.0) * min(0.0999, 0.7 ** (1 / a0) / b0)
+        rows.append((a0, b0, x0) if rng.random() < 0.5 else (b0, a0, 1 - x0))
+    return rows
+
+
+def tiny_beta_points(count):
+    """Seeded draws with a parameter from 1e-300 to 1e-3: both such, or one
+    against a parameter from 1e-3 to 1e300; x log-uniform from 1e-300 or
+    uniform."""
+    rng = random.Random(0x5EED_1B80)
+    rows = []
+    while len(rows) < count:
+        a = 10 ** rng.uniform(-300, -3)
+        b = 10 ** (rng.uniform(-300, -3) if len(rows) % 2 else rng.uniform(-3, 300))
+        x = 10 ** rng.uniform(-300, 0) if rng.random() < 0.5 else rng.random()
+        if 0 < x < 1:
+            rows.append((a, b, x) if rng.random() < 0.5 else (b, a, x))
+    return rows
+
+
+def extra_beta_points():
+    return skewed_beta_points(72) + selection_beta_points(48) + tiny_beta_points(60)
+
+
 def huge_beta_reference(a, b, x):
     """(I_x, 1 - I_x) for parameters above 1e30, where the continued fraction
     would need about sqrt(a) terms: the normal deviate of x is then beyond
@@ -629,6 +730,104 @@ def huge_beta_reference(a, b, x):
         z = (x_m - mean) / mp.sqrt(a_m * b_m / (a_m + b_m) ** 3)
         assert abs(z) > 60, (a, b, x)
         return (mp.mpf(1), mp.mpf(0)) if z > 0 else (mp.mpf(0), mp.mpf(1))
+
+
+def skewed_beta_reference(a, b, x, dps=DIGITS):
+    """(I_x, 1 - I_x) for a skewed pair (is_skewed) by tanh-sinh quadrature of
+    the density in the deviate z = (t - mean)/sd, at the digits extra_digits
+    asks for. Each tail is integrated from x outwards to where the density is
+    e^-200 of its value at x (or of its peak, on the side that holds it),
+    over pieces a quarter of a unit in z wide, each scaled by its largest
+    density, since mpmath's quad stops on an absolute tolerance (unscaled, a
+    tail of 1e-99 came out 8e-7 off). A tail whose density at x is below
+    e^-790 of the peak is below the binary64 range and returned as 0.
+    check_skewed_reference compares it with the continued fraction where
+    that is affordable."""
+    hp = DIGITS + 30 + extra_digits(a, b)
+    with mp.workdps(hp):
+        a_m, b_m, x_m = mp.mpf(a), mp.mpf(b), mp.mpf(x)
+        n = a_m + b_m
+        mean = a_m / n
+        sd = mp.sqrt(a_m * b_m / (n * n * (n + 1)))
+        log_beta = mp.loggamma(a_m) + mp.loggamma(b_m) - mp.loggamma(n)
+        z_x = (x_m - mean) / sd
+        z_min, z_max = -mean / sd, (1 - mean) / sd
+        z_mode = ((a_m - 1) / (n - 2) - mean) / sd
+
+    def log_density(z):
+        with mp.workdps(hp):
+            t = mean + sd * mp.mpf(z)
+            if t <= 0 or t >= 1:
+                return mp.ninf
+            return mp.log(sd) + (a_m - 1) * mp.log(t) + (b_m - 1) * mp.log1p(-t) - log_beta
+
+    def outer(z, direction, limit):
+        reference = log_density(z)
+        step = mp.mpf(1)
+        while True:
+            point = z + direction * step
+            if (point - limit) * direction >= 0:
+                return limit
+            if log_density(point) < reference - 200:
+                return point
+            step *= 2
+
+    def integrate(u, v):
+        inside = [z_mode] if u < z_mode < v else []
+        scale = max(log_density(c) for c in [u, v] + inside)
+        if u >= v or scale == mp.ninf:
+            return mp.mpf(0)
+
+        def scaled(z):
+            value = log_density(z)
+            if value == mp.ninf:
+                return mp.mpf(0)
+            with mp.workdps(hp):
+                result = mp.exp(value - scale)
+            return +result
+
+        pieces = max(4, min(int(mp.ceil(4 * (v - u))), 400))
+        with mp.workdps(dps + 10):
+            points = [u + (v - u) * i / pieces for i in range(pieces + 1)]
+            value = mp.quad(scaled, points)
+        with mp.workdps(hp):
+            return value * mp.exp(scale)
+
+    with mp.workdps(dps + 10):
+        z = mp.mpf(z_x)
+        if log_density(z) < log_density(z_mode) - 790:
+            return (mp.mpf(1), mp.mpf(0)) if z > z_mode else (mp.mpf(0), mp.mpf(1))
+        if z <= z_mode:
+            low, high = outer(z, -1, mp.mpf(z_min)), outer(mp.mpf(z_mode), 1, mp.mpf(z_max))
+        else:
+            low, high = outer(mp.mpf(z_mode), -1, mp.mpf(z_min)), outer(z, 1, mp.mpf(z_max))
+        lower, upper = integrate(low, z), integrate(z, high)
+    with mp.workdps(dps + 10):
+        assert abs(lower + upper - 1) < mp.mpf(10) ** -(dps + 2), (a, b, x)
+    return lower, upper
+
+
+def check_skewed_reference():
+    """skewed_beta_reference against the continued fraction on pairs where
+    the fraction is affordable, near the mean and in deep tails."""
+    worst = mp.mpf(0)
+    for a, b, k in [(1e4, 1e12, -30), (150, 1e15, 40), (150, 1e15, -9), (2000, 1e9, 25),
+                    (200, 1e5, 0.5), (1e3, 1e9, -3)]:
+        mean, sd = a / (a + b), math.sqrt(a * b / ((a + b) ** 2 * (a + b + 1)))
+        x = mean + k * sd
+        lower, upper = skewed_beta_reference(a, b, x)
+        with mp.workdps(DIGITS + 30):
+            a_m, b_m, x_m = mp.mpf(a), mp.mpf(b), mp.mpf(x)
+            if x_m < (a_m + 1) / (a_m + b_m + 2):
+                f_lower = _beta_fraction(a_m, b_m, x_m)
+                f_upper = 1 - f_lower
+            else:
+                f_upper = _beta_fraction(b_m, a_m, 1 - x_m)
+                f_lower = 1 - f_upper
+        for mine, theirs in [(lower, f_lower), (upper, f_upper)]:
+            worst = max(worst, abs(mine / theirs - 1))
+    assert worst < mp.mpf(10) ** -40, worst
+    print('skewed references agree with the continued fraction to', mp.nstr(worst, 3))
 
 
 def ln_beta_points():
@@ -749,6 +948,44 @@ def beta_inverse_points():
     return rows
 
 
+def extra_beta_inverse_points():
+    """The reviewer's reproducers and seeded draws: skewed narrow pairs
+    (the smaller parameter from 1e24, where narrow_beta_root is exact to far
+    below an ulp, and the larger 1e15 to 1e250 times it), and parameters
+    from 1e-300 to 1e-3 (both, or one against one from 1e-3 to 1e300)."""
+    rows = [(1e60, 1e290, 0.3, True),
+            (2.432117251977417e51, 5.1048133974015135e230, 0.4549731862816562, True),
+            (8.288370952312097e34, 1.1312309778639914e154, 4.3735193765789553e-38, True),
+            (5.198634021390435e227, 3.4267091073447067e211, 0.24898533322904742, False),
+            (1e-300, 10.0, 1e-100, True),
+            (3.0551701123392175e-37, 7.964106749532495e89, 2.9442582123309003e-214, True),
+            (0.01, 1e-300, 1e-100, False)]
+    rng = random.Random(0x5EED_1B81)
+    while len(rows) < 7 + 32:
+        a = 10 ** rng.uniform(24, 60)
+        b = a * 10 ** rng.uniform(15, 250)
+        if b > 1e307:
+            continue
+        pair = (a, b) if rng.random() < 0.5 else (b, a)
+        rows.append(pair + (random_target(rng), len(rows) % 2 == 1))
+    while len(rows) < 7 + 32 + 60:
+        a = 10 ** rng.uniform(-300, -3)
+        b = 10 ** (rng.uniform(-300, -3) if len(rows) % 2 else rng.uniform(-3, 300))
+        pair = (a, b) if rng.random() < 0.5 else (b, a)
+        rows.append(pair + (random_target(rng), rng.random() < 0.5))
+    return rows
+
+
+def extra_gamma_inverse_points():
+    """gamma_q_inv(1e-300, 1e-100), whose root underflows, and seeded draws
+    with a from 1e-300 to 1e-3."""
+    rows = [(1e-300, 1e-100, True)]
+    rng = random.Random(0x5EED_6A36)
+    while len(rows) < 41:
+        rows.append((10 ** rng.uniform(-300, -3), random_target(rng), len(rows) % 2 == 1))
+    return rows
+
+
 def narrow_beta_root(a, b, t, upper):
     """x = mean + sd (z + g (z^2 - 1)/6), g the skewness, Phi(z) = t
     (lower) or 1 - t."""
@@ -767,7 +1004,8 @@ def beta_inverse_reference(a, b, t, upper):
         return narrow_beta_root(a, b, t, upper)
     a_m, b_m = mp.mpf(a), mp.mpf(b)
     target = mp.mpf(t)
-    log_beta = mp.loggamma(a_m) + mp.loggamma(b_m) - mp.loggamma(a_m + b_m)
+    with mp.workdps(mp.mp.dps + extra_digits(a, b)):
+        log_beta = mp.loggamma(a_m) + mp.loggamma(b_m) - mp.loggamma(a_m + b_m)
 
     def tail_in(v, swap):
         # v = x, or v = y = 1 - x with the parameters exchanged.
@@ -787,7 +1025,7 @@ def beta_inverse_reference(a, b, t, upper):
 
 
 def _beta_exact(a_m, b_m, v):
-    with mp.workdps(DIGITS + 30):
+    with mp.workdps(DIGITS + 30 + extra_digits(float(a_m), float(b_m))):
         if v < (a_m + 1) / (a_m + b_m + 2):
             lower = _beta_fraction(a_m, b_m, v)
             return lower, 1 - lower
@@ -818,7 +1056,7 @@ def write_fixtures():
     lines.append('')
     lines.append('/// `(a, b, x, I hi, I lo, 1 - I hi, 1 - I lo)`.')
     rows = []
-    for a, b, x in beta_points():
+    for a, b, x in beta_points() + extra_beta_points():
         lower, upper = beta_reference(a, b, x)
         if a < 1e-15 and b in (1.0, 2.0):
             check_closed_form(a, b, x, upper)
@@ -849,7 +1087,7 @@ def write_fixtures():
     lines.append('/// `(a, t, upper, x hi, x lo)`: `P(a, x) = t`, or `Q(a, x) = t` when')
     lines.append('/// `upper` is 1. A root below the binary64 range is stored as zero.')
     rows = []
-    for a, t, upper in gamma_inverse_points():
+    for a, t, upper in gamma_inverse_points() + extra_gamma_inverse_points():
         root = gamma_inverse_reference(a, t, upper)
         rows.append((a, t, 1.0 if upper else 0.0) + split(root))
     lines.append('#[rustfmt::skip]')
@@ -860,7 +1098,7 @@ def write_fixtures():
     lines.append('/// `(a, b, t, upper, x hi, x lo)`: `I_x(a, b) = t`, or `1 - I_x(a, b) = t`')
     lines.append('/// when `upper` is 1.')
     rows = []
-    for a, b, t, upper in beta_inverse_points():
+    for a, b, t, upper in beta_inverse_points() + extra_beta_inverse_points():
         root = beta_inverse_reference(a, b, t, upper)
         rows.append((a, b, t, 1.0 if upper else 0.0) + split(root))
     lines.append('#[rustfmt::skip]')
@@ -945,4 +1183,5 @@ if __name__ == '__main__':
     write_coefficients()
     if '--coefficients-only' not in sys.argv:
         cross_check()
+        check_skewed_reference()
         write_fixtures()
