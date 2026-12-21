@@ -41,7 +41,6 @@
 //! the per-component path runs both certificates and the exact kernel as
 //! before. The result is the correctly rounded product either way, so it is
 //! the same bits on every target and with or without fused multiply-add.
-
 #![allow(
     clippy::needless_bitwise_bool,
     clippy::manual_range_contains,
@@ -51,6 +50,7 @@
 )]
 
 use crate::convert::odd_sum;
+use crate::ops::two_sum;
 
 use super::NativeBinary;
 
@@ -67,16 +67,6 @@ fn split(value: f64) -> (f64, f64) {
     let scaled = 134_217_729.0 * value;
     let hi = scaled - (scaled - value);
     (hi, value - hi)
-}
-
-/// Knuth's two-sum: `a + b = s + e` exactly, for finite `a`, `b` whose sum
-/// does not overflow.
-#[inline(always)]
-fn two_sum(a: f64, b: f64) -> (f64, f64) {
-    let s = a + b;
-    let b_virtual = s - a;
-    let a_virtual = s - b_virtual;
-    (s, (a - a_virtual) + (b - b_virtual))
 }
 
 /// `f32` products: exact in `f64`, rounded to odd, narrowed once.

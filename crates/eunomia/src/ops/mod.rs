@@ -1,4 +1,7 @@
+mod eft;
 mod floats;
+
+pub(crate) use eft::two_sum;
 
 pub(crate) use floats::{
     dot_digits, dot_pieces, exact_dot, exact_dot_remainder, exact_sum, finite_complex_quotient,

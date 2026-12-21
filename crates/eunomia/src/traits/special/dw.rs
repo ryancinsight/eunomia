@@ -31,12 +31,7 @@ pub(super) fn mul_add(a: f64, b: f64, c: f64) -> f64 {
 }
 
 /// `a + b = s + e` exactly (Knuth).
-#[inline(always)]
-pub(super) fn two_sum(a: f64, b: f64) -> (f64, f64) {
-    let s = a + b;
-    let bb = s - a;
-    (s, (a - (s - bb)) + (b - bb))
-}
+pub(super) use crate::ops::two_sum;
 
 /// `a + b = s + e` exactly when `|a| >= |b|` or `a == 0`.
 #[inline(always)]

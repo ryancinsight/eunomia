@@ -133,6 +133,8 @@
 //! replay fails or does not run: a sum that is not exact in the lanes' order,
 //! or a product that underflows with nonzero factors.
 
+use crate::ops::two_sum;
+
 /// Interleaved accumulation lanes: four independent two-sum chains hide the
 /// latency of the dependent additions.
 const LANES: usize = 4;
@@ -156,16 +158,6 @@ enum Verdict<T> {
     Replay,
     /// The long accumulator decides.
     Fallback,
-}
-
-/// Knuth's two-sum: `a + b = s + e` exactly, for finite `a`, `b` whose sum
-/// does not overflow.
-#[inline(always)]
-fn two_sum(a: f64, b: f64) -> (f64, f64) {
-    let s = a + b;
-    let b_virtual = s - a;
-    let a_virtual = s - b_virtual;
-    (s, (a - a_virtual) + (b - b_virtual))
 }
 
 /// The first `rest.len() < N` lanes from `rest`, the others `fill`.
