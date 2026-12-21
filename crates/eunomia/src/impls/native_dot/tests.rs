@@ -674,6 +674,31 @@ fn binary32_totals_below_the_least_subnormal_keep_their_sign() {
             "{left:?}·{right:?}"
         );
     }
+    // Totals below half the least subnormal whose rounded sum is near the
+    // bound: a negative exact total must keep `-0` (review of #367).
+    let mut sparse_left = vec![0.0_f32; 17];
+    let mut sparse_right = vec![0.0_f32; 17];
+    sparse_left[0] = 2.0_f32.powi(-55);
+    sparse_right[0] = 2.0_f32.powi(-55);
+    sparse_left[8] = 2.0_f32.powi(-100);
+    sparse_right[8] = -(2.0_f32.powi(-100));
+    sparse_left[16] = 2.0_f32.powi(-55);
+    sparse_right[16] = -(2.0_f32.powi(-55));
+    let fuzzed = (
+        [0x8000_0000_u32, 0xa1e0_0000, 0x89c0_0000, 0x21e0_0000].map(f32::from_bits).to_vec(),
+        [0xbf80_0000_u32, 0x2100_0000, 0x0980_0000, 0x2100_0000].map(f32::from_bits).to_vec(),
+    );
+    for (left, right) in [(sparse_left, sparse_right), fuzzed] {
+        let exact = exact32_with::<false>(&left, &right);
+        assert_eq!(exact.to_bits(), (-0.0_f32).to_bits(), "{left:?}·{right:?}");
+        if let Some(result) = binary32::certified_dot(&left, &right) {
+            assert_eq!(result.to_bits(), exact.to_bits(), "{left:?}·{right:?}");
+        }
+        assert_eq!(
+            <f32 as crate::RealElement>::fused_dot(&left, &right).to_bits(),
+            exact.to_bits()
+        );
+    }
     let mut random = Random(0x0316_0150);
     for _ in 0..20_000 {
         let length = 1 + (random.next() % 6) as usize;
