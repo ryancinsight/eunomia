@@ -12,17 +12,22 @@ Writes three files:
   inverse references, the exact real root rounded to binary64.
 
 Inputs are binary64 values; mpmath evaluates them exactly as binary numbers.
-The regularized incomplete beta comes from mpmath's ``betainc`` where it is
-fast, and otherwise from a 60-digit evaluation of the continued fraction
-DLMF 8.17.22 (cross-checked against ``betainc`` on a sample of rows), since
-``betainc`` takes minutes for parameters near 10^6.
+Beside fixed grids over each region and its boundaries, the fixtures hold
+random points drawn from a seeded generator, so they are reproducible and
+not limited to the grid. The regularized incomplete beta comes from an
+80-digit evaluation (more for a parameter below 1e-10, whose complement is
+about that parameter) of the continued fraction DLMF 8.17.22 on the side
+where it converges, cross-checked against mpmath's ``betainc`` on a sample
+of rows, since ``betainc`` takes minutes for parameters near 10^6.
 
 Run from the repository root with ``python3 scripts/generate_incomplete_gamma_beta.py``.
-``--coefficients-only`` regenerates the tables alone.
+``--coefficients-only`` regenerates the tables alone; ``--fraction-depths``
+prints the depths behind ``incgamma::fraction_depth`` and checks the fit.
 """
 from fractions import Fraction as Fr
 from pathlib import Path
 import math
+import random
 import subprocess
 import sys
 
@@ -380,13 +385,27 @@ def _beta_fraction(a, b, x):
 def beta_reference(a, b, x):
     """(I_x(a, b), 1 - I_x(a, b)) at exact binary64 inputs, each tail
     computed directly from its own continued fraction."""
-    with mp.workdps(DIGITS + 30):
+    # The complement of a tail for a parameter p near 0 is about p: keep 80
+    # digits beside it.
+    smallest = min(a, b)
+    extra = int(-math.log10(smallest)) if smallest < 1e-10 else 0
+    with mp.workdps(DIGITS + 30 + extra):
         a_m, b_m, x_m = mp.mpf(a), mp.mpf(b), mp.mpf(x)
         if x_m < (a_m + 1) / (a_m + b_m + 2):
             lower = _beta_fraction(a_m, b_m, x_m)
             return +lower, +(1 - lower)
         upper = _beta_fraction(b_m, a_m, 1 - x_m)
         return +(1 - upper), +upper
+
+
+def check_closed_form(a, b, x, upper):
+    """1 - I_x(a, 1) = -expm1(a ln x), 1 - I_x(a, 2) = that minus a x^a (1 - x)."""
+    with mp.workdps(DIGITS + 40 + int(-math.log10(a))):
+        a_m, x_m = mp.mpf(a), mp.mpf(x)
+        exact = -mp.expm1(a_m * mp.log(x_m))
+        if b == 2.0:
+            exact -= a_m * x_m ** a_m * (1 - x_m)
+        assert abs(upper / exact - 1) < mp.mpf(10) ** -(DIGITS + 5), (a, b, x)
 
 
 def split(value):
@@ -411,6 +430,49 @@ def gamma_points():
             xs.add(x)
         for x in sorted(xs):
             rows.append((a, x))
+    # Where the series meets the small-a form (x < 1.1) and the fraction
+    # (x >= 1.1): both sides of each switch, and points near the median
+    # where a complement taken from the other tail would be largest.
+    for x in [1e-6, 0.01, 0.1, 0.25, 0.4, 0.5, 0.61, 0.8, 1.0, 1.09]:
+        median = min(-0.75 / math.log(x), x + 0.3) if x < 0.5 else x + 0.3
+        for factor in [0.9, 0.99, 1.0, 1.01, 1.1]:
+            rows.append((median * factor, x))
+        rows.append((0.4 * -1 / math.log(x) if x < 0.5 else 0.75 * x, x))
+    rows.append((0.461_516_530_764_474_7, 0.611_665_810_381_375_8))
+    for x in [1.1, 1.2145, 1.4, 1.8, 2.5]:
+        for a in [0.05, 0.0904, 0.5, x - 1 / (3 * x)]:
+            rows.append((a, x))
+    # The small-a form also takes a <= 0.3, x < 1.5 from the fraction.
+    for x in [1.1, 1.3, 1.499_999_999_999_999_8, 1.5]:
+        for a in [0.001, 0.3, 0.300_000_000_000_000_04]:
+            rows.append((a, x))
+    rows += random_gamma_points(400)
+    return rows
+
+
+def random_gamma_points(count):
+    """Off-grid points, reproducibly random, over every region."""
+    rng = random.Random(0x5EED_6A33)
+    rows = []
+    while len(rows) < count:
+        kind = len(rows) % 6
+        if kind == 0:     # series / small-a, x < 1.1
+            a, x = 10 ** rng.uniform(-3, 0.2), 10 ** rng.uniform(-6, math.log10(1.1))
+        elif kind == 1:   # fraction with small a near its slow end
+            a, x = 10 ** rng.uniform(-3, 0), rng.uniform(1.1, 3.0)
+        elif kind == 2:   # 1 <= a <= 20 around the transition
+            a = 10 ** rng.uniform(0, math.log10(20))
+            x = a * 10 ** rng.uniform(-1.5, 0.7)
+        elif kind == 3:   # 20 < a, series and fraction
+            a = 10 ** rng.uniform(math.log10(20), 4)
+            x = a * rng.uniform(0.3, 2.0)
+        elif kind == 4:   # Temme's region and its edges, up to 3e8
+            a = 10 ** rng.uniform(math.log10(20), 8.5)
+            x = a + rng.uniform(-40, 40) * math.sqrt(a)
+        else:             # anything
+            a, x = 10 ** rng.uniform(-3, 4), 10 ** rng.uniform(-3, 4.5)
+        if x > 0:
+            rows.append((a, x))
     return rows
 
 
@@ -430,12 +492,60 @@ def beta_points():
                 xs.add(x)
             for x in sorted(xs):
                 rows.append((a, b, x))
+    # Pairs whose sum is not a binary64 value, so that 1/Gamma(a + b) needs
+    # the correction for the rounding of a + b.
+    rng = random.Random(0x5EED_BE7A)
+    pairs = [(9.6249, 8.1697), (0.7, 0.9), (3.3408, 0.2576)]
+    while len(pairs) < 12:
+        a, b = rng.uniform(0.05, 9.9), rng.uniform(0.05, 9.9)
+        if a + b - a != b or a + b - b != a:
+            pairs.append((a, b))
+    for a, b in pairs:
+        assert mp.mpf(a) + mp.mpf(b) != mp.mpf(a + b), (a, b)
+        for x in [0.01, 0.2, a / (a + b), 0.7, 0.95]:
+            rows.append((a, b, x))
+    # apser: a below 2.2e-16 min(1, b), b x <= 1, against the closed forms
+    # I_x(a, 1) = x^a and I_x(a, 2) = x^a (1 + a (1 - x)) (checked below).
+    for a in [1e-20, 1e-18, 1e-17, 2e-16, 2.2e-16, 1e-300]:
+        for b in [1.0, 2.0]:
+            for x in [1e-300, 1e-100, 1e-10, 0.01, 0.4]:
+                rows.append((a, b, x))
+    for a, b, x in [(1e-17, 1e6, 1e-6), (2e-16, 10.0, 1e-300), (2.2e-16, 1e6, 1e-300),
+                    (1e-300, 2.0, 0.5), (1e-300, 1e6, 5e-7), (1e-20, 0.5, 0.3)]:
+        rows.append((a, b, x))
+    rows += random_beta_points(600)
+    return rows
+
+
+def random_beta_points(count):
+    """Off-grid points, reproducibly random: the parameters log-uniform over
+    [1e-3, 1e5], x around the mean, uniform, or log-uniform down to 1e-12."""
+    rng = random.Random(0x5EED_1B7A)
+    rows = []
+    while len(rows) < count:
+        a, b = 10 ** rng.uniform(-3, 5), 10 ** rng.uniform(-3, 5)
+        mean = a / (a + b)
+        sd = math.sqrt(a * b / ((a + b) ** 2 * (a + b + 1)))
+        kind = rng.random()
+        if kind < 0.5:
+            x = mean + rng.uniform(-8, 8) * sd
+        elif kind < 0.75:
+            x = rng.random()
+        else:
+            x = 10 ** rng.uniform(-12, 0)
+        if 0 < x < 1:
+            rows.append((a, b, x))
     return rows
 
 
 def ln_beta_points():
     values = [1e-300, 1e-3, 0.5, 1.0, 3.5, 9.75, 10.0, 20.0, 1e3, 1e6, 1e10, 1e15, 1e100, 1e300]
-    return [(a, b) for i, a in enumerate(values) for b in values[i:]]
+    rows = [(a, b) for i, a in enumerate(values) for b in values[i:]]
+    rng = random.Random(0x5EED_10B7)
+    for k in range(150):
+        top = [1, 1.3, 8][k % 3]
+        rows.append((10 ** rng.uniform(-3, top), 10 ** rng.uniform(-3, top)))
+    return rows
 
 
 def solve_root(tail, target, low, high):
@@ -552,6 +662,8 @@ def write_fixtures():
     rows = []
     for a, b, x in beta_points():
         lower, upper = beta_reference(a, b, x)
+        if a < 1e-15 and b in (1.0, 2.0):
+            check_closed_form(a, b, x, upper)
         rows.append((a, b, x) + split(lower) + split(upper))
     lines.append('#[rustfmt::skip]')
     lines.append(f'pub static BETA: [[f64; 7]; {len(rows)}] = [')
@@ -623,7 +735,55 @@ def cross_check(sample=40):
     print('beta references agree with mpmath.betainc to', mp.nstr(worst, 3))
 
 
+def fraction_depth(a, x):
+    """`incgamma::fraction_depth`, as the Rust code computes it."""
+    near = min(13 * math.sqrt(a / (x - a)) + 3, 24.0) if x > a else 24.0
+    if a > 200:
+        near = near * math.sqrt(math.sqrt(200 / a)) + 1
+    far = (1.7 + 9.3 / math.sqrt(x)) ** 2
+    return math.ceil(max(far, near))
+
+
+def fraction_depths():
+    """The smallest depth from which the backward evaluation of Legendre's
+    fraction for Gamma(a, x) has a truncation error below 2^-57, on a grid
+    over the region where it is selected, against the fit; the fit must
+    leave at least one level to spare at every point."""
+    def backward(a, x, depth):
+        tail = mp.mpf(0)
+        for k in range(depth, 0, -1):
+            tail = -k * (k - a) / ((x - a) + (2 * k + 1) + tail)
+        return 1 / ((x + 1 - a) + tail)
+
+    points = []
+    for a in [1e-3, 0.5, 0.9, 1.5, 2.5, 5.5, 10.5, 15.5, 19.9]:
+        for x in [1.1, 1.3, 1.6, 2, 4, 8, 16, 64, 512, a + 1 / (3 * max(a, 1.1)) + 0.01,
+                  a + 0.5, a + 2, 1.5 * a + 1, 4 * a + 4]:
+            if x >= 1.1 and x - 1 / (3 * x) >= a:
+                points.append((a, x))
+    for a in [20.5, 40.5, 100.5, 200.5, 300.5, 1e3 + 0.5, 3e3 + 0.5, 1e4 + 0.5, 3e4 + 0.5,
+              1e5 + 0.5, 1e6 + 0.5, 1e7 + 0.5, 1e8 + 0.5]:
+        for k in [1.4, 1.45, 1.6, 2, 5]:
+            points.append((a, a * k))
+    with mp.workdps(30):
+        for a, x in points:
+            a_m, x_m = mp.mpf(a), mp.mpf(x)
+            exact = backward(a_m, x_m, 2 * fraction_depth(a, x) + 60)
+            low, high = 1, 2 * fraction_depth(a, x) + 60
+            while low < high:
+                middle = (low + high) // 2
+                if abs(backward(a_m, x_m, middle) / exact - 1) <= mp.mpf(2) ** -57:
+                    high = middle
+                else:
+                    low = middle + 1
+            print(f'a = {a:g}, x = {x:g}: needs {low}, fit {fraction_depth(a, x)}')
+            assert fraction_depth(a, x) >= low + 1, (a, x)
+
+
 if __name__ == '__main__':
+    if '--fraction-depths' in sys.argv:
+        fraction_depths()
+        sys.exit()
     write_coefficients()
     if '--coefficients-only' not in sys.argv:
         cross_check()

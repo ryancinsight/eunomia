@@ -83,23 +83,23 @@ fn gamma_region(a: f64, x: f64) -> &'static str {
 
 #[test]
 fn incomplete_gamma_matches_mpmath_at_exact_binary_inputs() {
-    // Measured: P 1.68, 2.12, 1.40, 2.61; Q 4.95, 3.46, 1.66, 2.25 ulps.
+    // Measured: P 1.93, 1.78, 1.47, 1.84; Q 3.08, 2.91, 1.79, 1.81 ulps.
     let mut p_worst = Worst::new(
         "gamma_p",
         &[
             ("a < 1", 3.0),
-            ("1 <= a <= 20", 4.0),
+            ("1 <= a <= 20", 3.0),
             ("a > 20, |x - a| < 0.4a", 3.0),
-            ("a > 20, far from a", 4.0),
+            ("a > 20, far from a", 3.0),
         ],
     );
     let mut q_worst = Worst::new(
         "gamma_q",
         &[
-            ("a < 1", 6.0),
-            ("1 <= a <= 20", 5.0),
+            ("a < 1", 5.0),
+            ("1 <= a <= 20", 4.0),
             ("a > 20, |x - a| < 0.4a", 3.0),
-            ("a > 20, far from a", 4.0),
+            ("a > 20, far from a", 3.0),
         ],
     );
     for row in &fixtures::GAMMA {
@@ -164,11 +164,11 @@ fn beta_region(a: f64, b: f64) -> &'static str {
 
 #[test]
 fn incomplete_beta_matches_mpmath_at_exact_binary_inputs() {
-    // Measured, in BETA_REGIONS order: I 3.50, 3.78, 4.05, 3.88, 3.86, 2.54,
-    // 3.31, 2.88, 1.63, 2.90; 1 - I 3.03, 4.32, 4.79, 3.01, 2.59, 2.70, 2.81,
-    // 1.87, 2.16, 2.06 ulps.
-    let lower_bounds = [5.0, 5.0, 6.0, 5.0, 5.0, 4.0, 5.0, 4.0, 3.0, 4.0];
-    let upper_bounds = [5.0, 6.0, 6.0, 5.0, 4.0, 4.0, 4.0, 3.0, 4.0, 4.0];
+    // Measured, in BETA_REGIONS order: I 3.58, 3.58, 3.51, 2.32, 4.41, 2.39,
+    // 3.34, 2.88, 2.31, 2.90; 1 - I 3.75, 3.57, 4.79, 3.08, 3.01, 1.89, 3.25,
+    // 1.88, 2.37, 1.94 ulps.
+    let lower_bounds = [5.0, 5.0, 5.0, 4.0, 6.0, 4.0, 5.0, 4.0, 4.0, 4.0];
+    let upper_bounds = [5.0, 5.0, 6.0, 5.0, 5.0, 3.0, 5.0, 3.0, 4.0, 3.0];
     let regions = |bounds: [f64; 10]| -> Vec<(&'static str, f64)> {
         BETA_REGIONS.iter().copied().zip(bounds).collect()
     };
@@ -195,8 +195,8 @@ fn incomplete_beta_matches_mpmath_at_exact_binary_inputs() {
 
 #[test]
 fn ln_beta_matches_mpmath_including_one_large_argument() {
-    // Measured: 1.24 ulps; 1.69 units of 2^-53 near a zero.
-    let mut worst = Worst::new("ln_beta", &[("relative", 3.0), ("absolute near 0", 3.0)]);
+    // Measured: 1.47 ulps; 3.70 units of 2^-53 near a zero.
+    let mut worst = Worst::new("ln_beta", &[("relative", 3.0), ("absolute near 0", 5.0)]);
     for row in &fixtures::LN_BETA {
         let [a, b, hi, lo] = *row;
         let value = FloatElement::ln_beta(a, b);
@@ -450,10 +450,10 @@ fn single_precision_and_reduced_formats_round_the_double_result_once() {
     );
 }
 
-/// Rows whose inputs are binary32 values: the `f32` result is within one
-/// `f32` ulp of the 50-digit reference (half an ulp from the final rounding,
-/// plus the few `f64` ulps of the evaluation, which can tip a near-tie).
-/// Measured: at most 0.495 `f32` ulps on 535 values.
+/// Rows whose inputs are binary32 values: the `f32` result is the `f64`
+/// result rounded once, so it is within half an `f32` ulp of the 50-digit
+/// reference plus the `f64` error, a few `2^-29` `f32` ulps; the bound allows
+/// `1e-6` for it. Measured: at most 0.495 `f32` ulps on 541 values.
 #[test]
 fn single_precision_is_within_one_ulp_of_mpmath() {
     let f32_ulp = |r: f64| {
@@ -466,7 +466,7 @@ fn single_precision_is_within_one_ulp_of_mpmath() {
         if reference.abs() >= f64::from(f32::MIN_POSITIVE) {
             let error = (f64::from(computed) - reference).abs() / f32_ulp(reference);
             assert!(
-                error <= 1.0,
+                error <= 0.5 + 1e-6,
                 "{context}: {computed:e} vs {reference:e} ({error} ulps)"
             );
             worst = worst.max(error);

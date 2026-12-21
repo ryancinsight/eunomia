@@ -28,8 +28,8 @@ fn beta_conditioning(a: f64, b: f64, t: f64, x: f64) -> f64 {
 
 #[test]
 fn gamma_inverses_match_mpmath_roots() {
-    // Measured: 1.68 and 3.97 conditioned ulps.
-    let mut worst = Worst::new("gamma_p_inv/gamma_q_inv", &[("lower", 3.0), ("upper", 5.0)]);
+    // Measured: 1.26 and 1.24 conditioned ulps.
+    let mut worst = Worst::new("gamma_p_inv/gamma_q_inv", &[("lower", 3.0), ("upper", 3.0)]);
     for row in &fixtures::GAMMA_INVERSE {
         let [a, t, upper, hi, lo] = *row;
         let upper = upper == 1.0;
@@ -56,9 +56,8 @@ fn gamma_inverses_match_mpmath_roots() {
 
 #[test]
 fn beta_inverses_match_mpmath_roots() {
-    // Measured: 7.64 conditioned ulps on both (the forward function's few ulps
-    // at `a = 1e-3`, `b = 1/2`, where `I` is near `x^a`).
-    let mut worst = Worst::new("ibeta_inv/ibetac_inv", &[("lower", 9.0), ("upper", 9.0)]);
+    // Measured: 2.51 and 1.72 conditioned ulps.
+    let mut worst = Worst::new("ibeta_inv/ibetac_inv", &[("lower", 4.0), ("upper", 3.0)]);
     for row in &fixtures::BETA_INVERSE {
         let [a, b, t, upper, hi, lo] = *row;
         let upper = upper == 1.0;
