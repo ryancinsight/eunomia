@@ -43,19 +43,42 @@ fn fast_two_sum(a: f64, b: f64) -> (f64, f64) {
 /// Veltkamp's splitting constant `2^27 + 1`.
 const SPLITTER: f64 = 134_217_729.0;
 
-/// `a * b = p + e` exactly unless the product underflows: a fused residual
-/// where that is one instruction, Dekker's product of Veltkamp halves
-/// otherwise. Factors beyond `2^995`, where the split would overflow, keep
-/// the rounded product with no residual; the kernels never need one there.
+/// The largest factor whose Veltkamp split cannot overflow
+/// (`SPLITTER * x` stays below `f64::MAX` up to about `1.3e300`).
+const SPLIT_MAX: f64 = 1e299;
+
+/// `2^128` and its reciprocal, the exact shift of [`two_prod`]'s factors.
+const SHIFT_UP: f64 = 340_282_366_920_938_463_463_374_607_431_768_211_456.0;
+const SHIFT_DOWN: f64 = 1.0 / SHIFT_UP;
+
+/// `a * b = p + e` exactly unless the product underflows or overflows: a
+/// fused residual where that is one instruction, Dekker's product of
+/// Veltkamp halves otherwise.
+///
+/// A factor beyond [`SPLIT_MAX`] would overflow the split. The product is
+/// then finite only if the other factor is below `2^31`, so `2^128` moves
+/// from the large factor to the small one, both exactly: the product and its
+/// residual are unchanged, and the result is the same as the fused one on
+/// every target. (Without the residual, `a - (a + b) x` near the mean for
+/// parameters from `1e299` on was the rounding error of `(a + b) x`, about
+/// `1e133` widths of the distribution, and `I_x` came out 1/2 or the
+/// opposite tail.)
 #[inline(always)]
 pub(super) fn two_prod(a: f64, b: f64) -> (f64, f64) {
     let p = a * b;
     if FUSED {
         return (p, <f64 as NumericElement>::scalar_fmadd(a, b, -p));
     }
-    if a.abs() > 1e299 || b.abs() > 1e299 || !p.is_finite() {
+    if !p.is_finite() {
         return (p, 0.0);
     }
+    let (a, b) = if a.abs() > SPLIT_MAX {
+        (a * SHIFT_DOWN, b * SHIFT_UP)
+    } else if b.abs() > SPLIT_MAX {
+        (a * SHIFT_UP, b * SHIFT_DOWN)
+    } else {
+        (a, b)
+    };
     let scaled = SPLITTER * a;
     let a_hi = scaled - (scaled - a);
     let a_lo = a - a_hi;
@@ -70,8 +93,18 @@ pub(super) fn two_prod(a: f64, b: f64) -> (f64, f64) {
 
 /// `numerator - q * denominator` exactly (up to underflow), for the
 /// residual of a quotient `q`.
+///
+/// Near the top of the range `q * denominator` can round to infinity
+/// although the residual is small (`f64::MAX / 2 pi` times `2 pi`); the
+/// numerator and the quotient are then scaled by `2^-128` first, exactly,
+/// since the quotient of such a numerator is far from the subnormal range
+/// for any finite denominator.
 #[inline(always)]
 fn residual(numerator: f64, q: f64, denominator: f64) -> f64 {
+    if numerator.abs() > SPLIT_MAX {
+        let (p, e) = two_prod(q * SHIFT_DOWN, denominator);
+        return ((numerator * SHIFT_DOWN - p) - e) * SHIFT_UP;
+    }
     let (p, e) = two_prod(q, denominator);
     (numerator - p) - e
 }

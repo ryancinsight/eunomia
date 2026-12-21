@@ -297,6 +297,136 @@ fn overflowing_parameter_sums_give_the_step() {
     }
 }
 
+/// [`dw::two_prod`]'s residual is exact for a factor beyond the Veltkamp
+/// split's range too, on every target (compared with `std`'s correctly
+/// rounded `mul_add`).
+#[test]
+fn two_prod_is_exact_for_factors_near_the_top_of_the_range() {
+    let mut sequence = Sequence(0x2545_F491_4F6C_DD1D);
+    for _ in 0..20_000 {
+        let big = sequence.log_uniform(299.0, 308.2);
+        let sign = if sequence.unit() < 0.5 { -1.0 } else { 1.0 };
+        let small = sign * sequence.log_uniform(-300.0, 0.0);
+        for (a, b) in [(big, small), (small, big)] {
+            let (p, e) = super::dw::two_prod(a, b);
+            if p.is_finite() {
+                assert_eq!(e, a.mul_add(b, -p), "{a:e} * {b:e}");
+            }
+        }
+    }
+}
+
+/// With both parameters from `1e299` up (and with sums that overflow) the
+/// distribution is far narrower than the spacing at its mean, so across the
+/// doubles around `a/(a + b)` the tails step once from 0 to 1 (through 1/2
+/// only at an exact mean), and each inverse returns one of the two doubles
+/// at the step. Without an exact residual for `(a + b) x` on targets
+/// without fused multiply-add, `a - (a + b) x` was rounding noise there and
+/// gave 1/2 or the opposite tail.
+#[test]
+fn huge_parameters_step_once_at_the_mean() {
+    let mut sequence = Sequence(0x6A09_E667_F3BC_C908);
+    for i in 0..600 {
+        let (a, b) = if i % 3 == 2 {
+            // `a + b` overflows: both above `f64::MAX / 2`.
+            (
+                f64::MAX * (0.5 + 0.5 * sequence.unit()),
+                f64::MAX * (0.5 + 0.5 * sequence.unit()),
+            )
+        } else {
+            let scale = sequence.log_uniform(299.5, 306.0);
+            (
+                scale * (0.1 + sequence.unit()),
+                scale * (0.1 + sequence.unit()),
+            )
+        };
+        let mean = (0.5 * a) / (0.5 * a + 0.5 * b);
+        let mut xs = std::vec![mean];
+        let (mut down, mut up) = (mean, mean);
+        for _ in 0..6 {
+            down = down.next_down();
+            up = up.next_up();
+            xs.insert(0, down);
+            xs.push(up);
+        }
+        let mut previous = 0.0;
+        for &x in &xs {
+            let (lower, upper) = incbeta::ibeta_pair(a, b, x);
+            assert!(
+                [0.0, 0.5, 1.0].contains(&lower) && lower + upper == 1.0,
+                "I_{x:e}({a:e}, {b:e}) = {lower}, {upper}"
+            );
+            assert!(lower >= previous, "I_x({a:e}, {b:e}) decreases at {x:e}");
+            previous = lower;
+        }
+        assert_eq!(previous, 1.0, "no step near the mean of ({a:e}, {b:e})");
+        for t in [1e-300, 0.01, 0.5, 0.9] {
+            let root = super::ibeta_inv(a, b, t);
+            let (below, _) = incbeta::ibeta_pair(a, b, root.next_down());
+            let (above, _) = incbeta::ibeta_pair(a, b, root.next_up());
+            assert!(
+                below < t && above > t,
+                "ibeta_inv({a:e}, {b:e}, {t}) = {root:e} is not at the step"
+            );
+            let root = super::ibetac_inv(a, b, t);
+            let (_, below) = incbeta::ibeta_pair(a, b, root.next_down());
+            let (_, above) = incbeta::ibeta_pair(a, b, root.next_up());
+            assert!(
+                below > t && above < t,
+                "ibetac_inv({a:e}, {b:e}, {t}) = {root:e} is not at the step"
+            );
+        }
+    }
+}
+
+/// Where the distribution is about as narrow as the spacing of its root
+/// (parameters from about `1e25`), the inverses return a double whose
+/// neighbours bracket the target. A Halley step of `1e-13` in `ln x`,
+/// hundreds of ulps there, was taken for convergence: `gamma_q_inv` was 492
+/// ulps from the root at `a = 1.4e29`, `ibeta_inv` 456 at `a, b` near
+/// `1e33`.
+#[test]
+fn inverses_of_narrow_distributions_bracket_the_target() {
+    let mut sequence = Sequence(0xBB67_AE85_84CA_A73B);
+    for _ in 0..400 {
+        let scale = sequence.log_uniform(20.0, 300.0);
+        let a = scale * (0.1 + sequence.unit());
+        let b = scale * (0.1 + sequence.unit());
+        for t in [1e-300, 1e-20, 0.01, 0.3, 0.5] {
+            let x = super::gamma_p_inv(a, t);
+            let (below, above) = (
+                super::gamma_p(a, x.next_down()),
+                super::gamma_p(a, x.next_up()),
+            );
+            assert!(below <= t && t <= above, "gamma_p_inv({a:e}, {t}) = {x:e}");
+            let x = super::gamma_q_inv(a, t);
+            let (below, above) = (
+                super::gamma_q(a, x.next_down()),
+                super::gamma_q(a, x.next_up()),
+            );
+            assert!(below >= t && t >= above, "gamma_q_inv({a:e}, {t}) = {x:e}");
+            let x = super::ibeta_inv(a, b, t);
+            let (below, above) = (
+                super::ibeta(a, b, x.next_down()),
+                super::ibeta(a, b, x.next_up()),
+            );
+            assert!(
+                below <= t && t <= above,
+                "ibeta_inv({a:e}, {b:e}, {t}) = {x:e}"
+            );
+            let x = super::ibetac_inv(a, b, t);
+            let (below, above) = (
+                super::ibetac(a, b, x.next_down()),
+                super::ibetac(a, b, x.next_up()),
+            );
+            assert!(
+                below >= t && t >= above,
+                "ibetac_inv({a:e}, {b:e}, {t}) = {x:e}"
+            );
+        }
+    }
+}
+
 #[test]
 fn inverses_at_extreme_parameters_stay_in_range() {
     let parameters = [
