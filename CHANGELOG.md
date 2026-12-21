@@ -4,6 +4,13 @@ All notable changes to Eunomia are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- [patch] The exact complex product kernel scopes its `needless_bitwise_bool`
+  lint exemption to the two certificate functions that need it, as
+  `#[expect]`, instead of a module-wide `#![allow]` that also exempted
+  `manual_range_contains`, which nothing there triggers.
+
 ## [0.13.11] - 2026-12-21
 
 ### Added
@@ -112,13 +119,6 @@ All notable changes to Eunomia are documented here.
 - [patch] `positive_scaled_product_ratio` evaluates `scale * A / (A ± B)` for a
   product of three positive finite binary64 factors over a product of four,
   with one final rounding (#323).
-
-### Changed
-
-- [patch] The exact complex product kernel scopes its `needless_bitwise_bool`
-  lint exemption to the two certificate functions that need it, as
-  `#[expect]`, instead of a module-wide `#![allow]` that also exempted
-  `manual_range_contains`, which nothing there triggers.
 
 ## [0.13.6] - 2026-12-16
 
