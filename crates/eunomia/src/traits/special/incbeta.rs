@@ -208,21 +208,28 @@ fn bpser_series(a: f64, b: f64, arg: Arg, factor: f64) -> (f64, u32) {
     if factor == 0.0 || a <= 0.1 * EPS {
         return (factor, 0);
     }
+    // The terms fall off like `x^n`: up to about a hundred of them are added
+    // to a sum they barely change, each with a rounding of the whole sum
+    // (8.9 ulps measured at `I_0.7035(121.5, 0.0114)`, where `a sum` is 2.4
+    // against 1), so the sum is compensated (two-sum, branch-free).
     let tolerance = TOLERANCE / a;
     let mut c = 1.0;
     let mut sum = 0.0;
+    let mut compensation = 0.0;
     let mut n = 0;
     while n < SERIES_CAP {
         n += 1;
         let nf = f64::from(n);
         c *= (0.5 - b / nf + 0.5) * arg.x;
         let w = c / (a + nf);
-        sum += w;
+        let (s, e) = dw::two_sum(sum, w);
+        sum = s;
+        compensation += e;
         if w.abs() <= tolerance {
             break;
         }
     }
-    (factor * mul_add(a, sum, 1.0), n)
+    (factor * mul_add(a, sum + compensation, 1.0), n)
 }
 
 /// `I_x0(a0, b0)` and its complement for `a0, b0 <= 1`, `x0 <= 1/2` and
