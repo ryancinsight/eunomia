@@ -4,6 +4,13 @@ All notable changes to Eunomia are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- [patch] `native_dot` compiles again on 32-bit targets such as
+  `wasm32-unknown-unknown`: its term limit `MAX_TERMS = 2^32` is a `u64`
+  checked through `too_long`, so it no longer overflows a 32-bit `usize`
+  (broken since 0.13.9). CI now checks eunomia for wasm32.
+
 ## [0.13.11] - 2026-12-21
 
 ### Added
