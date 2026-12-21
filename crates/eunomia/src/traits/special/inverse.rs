@@ -198,6 +198,11 @@ pub(super) fn gamma_inverse(a: f64, p: f64, q: f64) -> (f64, u32) {
 /// otherwise (with the parameters exchanged), so a solution near 0 keeps its
 /// relative accuracy.
 pub(super) fn beta_inverse(a: f64, b: f64, p: f64, q: f64) -> (f64, u32) {
+    if !(a + b).is_finite() {
+        // As in `incbeta::evaluate`: the same root to far below an ulp, and
+        // the derivative's prefactor stays finite.
+        return beta_inverse(0.25 * a, 0.25 * b, p, q);
+    }
     // Compare the smaller tail with its value at 1/2: `1 - p` may have
     // rounded to 1 along with `I_(1/2)`.
     let half = incbeta::evaluate(a, b, 0.5);

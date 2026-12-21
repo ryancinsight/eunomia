@@ -36,8 +36,9 @@ impl Sequence {
 /// `docs/design/incomplete-gamma-beta.md`. The assertion allows a quarter
 /// more, so a change that makes any loop materially slower fails here.
 const GAMMA_SERIES_BOUND: u32 = 74;
-const GAMMA_FRACTION_BOUND: u32 = 95;
-const GAMMA_SMALL_A_BOUND: u32 = 19;
+/// The fraction's depth is [`incgamma::fraction_depth`], at most 112.
+const GAMMA_FRACTION_BOUND: u32 = 112;
+const GAMMA_SMALL_A_BOUND: u32 = 21;
 const BETA_TERMS_BOUND: u32 = 113;
 const INVERSE_STEPS_BOUND: u32 = 14;
 
@@ -82,8 +83,44 @@ fn incomplete_gamma_term_counts_stay_bounded() {
         worst[2]
     );
     assert!(worst[0] < incgamma::SERIES_CAP && within(worst[0], GAMMA_SERIES_BOUND));
-    assert!(worst[1] < incgamma::FRACTION_CAP && within(worst[1], GAMMA_FRACTION_BOUND));
+    assert!(worst[1] <= GAMMA_FRACTION_BOUND);
     assert!(worst[2] < incgamma::SERIES_CAP && within(worst[2], GAMMA_SMALL_A_BOUND));
+}
+
+/// [`incgamma::fraction_depth`] is fitted to computed depths; check on
+/// random points over the whole fraction region, including the transition
+/// `x ~ a` for `a <= 20` and `x ~ 1.4 a` above, that evaluating deeper
+/// changes the value by no more than the rounding of the evaluation itself.
+#[test]
+fn incomplete_gamma_fraction_depth_suffices() {
+    let mut sequence = Sequence(0x0123_4567_89AB_CDEF);
+    let mut worst = 0.0_f64;
+    let mut checked = 0;
+    for i in 0..200_000 {
+        let a = match i % 3 {
+            0 => sequence.log_uniform(-3.0, 1.31),
+            1 => sequence.log_uniform(1.3, 8.5),
+            _ => sequence.log_uniform(-3.0, 0.0),
+        };
+        let x = match i % 4 {
+            0 => a + sequence.log_uniform(-3.0, 1.0),
+            1 => a * (1.0 + sequence.log_uniform(-3.0, 1.5)),
+            2 => 1.1 + sequence.log_uniform(-4.0, 0.5),
+            _ => sequence.log_uniform(0.0, 6.0),
+        };
+        if incgamma::select(a, x) != incgamma::Method::Fraction {
+            continue;
+        }
+        let depth = incgamma::fraction_depth(a, x);
+        let value = incgamma::fraction_from(a, x, depth);
+        let deeper = incgamma::fraction_from(a, x, depth + 60);
+        let change = (value / deeper - 1.0).abs() / f64::EPSILON;
+        assert!(change <= 2.0, "a = {a}, x = {x}, depth {depth}: {change}");
+        worst = worst.max(change);
+        checked += 1;
+    }
+    std::println!("gamma fraction: {checked} points, largest change {worst:.2} eps");
+    assert!(checked > 50_000);
 }
 
 #[test]
@@ -216,6 +253,47 @@ fn extreme_parameters_give_finite_probabilities() {
                 );
             }
         }
+    }
+}
+
+/// Where `a + b` overflows, the distribution is a step at its mean
+/// `a/(a + b)` far narrower than the spacing of `x` there, so the values are
+/// 0, 1/2 or 1 (the expansions themselves would form `a + b`).
+#[test]
+fn overflowing_parameter_sums_give_the_step() {
+    let max = f64::MAX;
+    let above_half = 0.5_f64 + f64::EPSILON / 2.0;
+    let below_half = 0.5 - f64::EPSILON / 4.0;
+    for (a, b, x, lower) in [
+        (9e307, 9e307, 0.5, 0.5),
+        (max, max, 0.5, 0.5),
+        (9e307, 9e307, above_half, 1.0),
+        (9e307, 9e307, below_half, 0.0),
+        (1.5e308, 1e308, 0.61, 1.0),
+        (1.5e308, 1e308, 0.59, 0.0),
+        (max, 1e300, 0.75, 0.0),
+        (max, 1e300, 1.0 - f64::EPSILON, 1.0),
+    ] {
+        let (i, ic) = incbeta::ibeta_pair(a, b, x);
+        assert_eq!((i, ic), (lower, 1.0 - lower), "I_{x}({a}, {b})");
+        // I_x(a, b) = 1 - I_(1-x)(b, a), where 1 - x is exact.
+        if x >= 0.5 {
+            let (mi, mic) = incbeta::ibeta_pair(b, a, 1.0 - x);
+            assert_eq!((mic, mi), (i, ic), "mirror of I_{x}({a}, {b})");
+        }
+    }
+    for (a, b, t, root) in [
+        (1e308, 1e308, 0.3, 0.5),
+        (1e308, 1e308, 0.5, 0.5),
+        (max, max, 1e-300, 0.5),
+        (1.5e308, 1e308, 0.3, 0.6),
+    ] {
+        assert_eq!(super::ibeta_inv(a, b, t), root, "ibeta_inv({a}, {b}, {t})");
+        assert_eq!(
+            super::ibetac_inv(a, b, t),
+            root,
+            "ibetac_inv({a}, {b}, {t})"
+        );
     }
 }
 

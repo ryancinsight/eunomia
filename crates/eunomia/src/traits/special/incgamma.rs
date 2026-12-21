@@ -2,31 +2,34 @@
 //!
 //! Method selection follows `DiDonato` and Morris (1986) as refined in
 //! Boost.Math: the power series for `P` below the transition, Legendre's
-//! continued fraction (modified Lentz) for `Q` above it, Temme's small-`a`
-//! formula for `Q` when `a < 1` and `x < 1.1`, and Temme's uniform asymptotic
+//! continued fraction (evaluated backward from a depth known in advance) for
+//! `Q` above it, Temme's small-`a` formula for `Q` when `x < 1.1` below the
+//! median and when `a <= 0.3`, `x < 1.5`, and Temme's uniform asymptotic
 //! expansion (DLMF 8.12.3-4) for `a > 20`, `|x - a| < 0.4 a`, where the series
 //! and the fraction would need `O(sqrt a)` terms. Each method returns the tail
 //! it computes directly; the other is `1 -` that tail, which the selection
-//! keeps at least about `0.3`, so neither tail is ever a small difference.
+//! keeps at least about `0.45` below `x = 1.1` and `0.3` above, so neither
+//! tail is ever a small difference.
 //!
-//! Every method shares the prefactor `x^a e^-x / Gamma(a)`, computed as
-//! `exp(-a phi(x/a)) a^a e^-a / Gamma(a)` with `phi(l) = l - 1 - ln l` carried
-//! as a double word ([`super::dw`]), so its error does not grow with the size
-//! of the exponent.
+//! The series and the fraction share the prefactor `x^a e^-x / Gamma(a)`,
+//! computed as `exp(-a phi(x/a)) a^a e^-a / Gamma(a)` with `phi(l) = l - 1 -
+//! ln l` carried as a double word ([`super::dw`]), so its error does not grow
+//! with the size of the exponent, and itself returned as a double word, so it
+//! is rounded once with the sum or the fraction it multiplies.
 
 use super::coefficients::RGAMMA1P_TAYLOR;
 use super::coefficients::TEMME_GAMMA;
-use super::dw::{self, mul_add, Dw};
-use super::gamma_aux::{rgamma1pm1, rgamma_small, scaled_rgamma_parts, sqrt};
+use super::dw::{self, mul_add, Dw, EULER_HI, EULER_LO};
+use super::gamma_aux::{rgamma1pm1, rgamma_small_dw, scaled_rgamma_parts_dw, sqrt};
 
 /// Relative stopping tolerance of the series and the continued fraction.
 const TOLERANCE: f64 = f64::EPSILON / 16.0;
 
-/// Hard caps on the number of terms. The largest counts measured over the
-/// regions where each method is selected are recorded in
-/// `docs/design/incomplete-gamma-beta.md`; the caps only bound the work.
+/// Hard cap on the number of series terms. The largest counts measured over
+/// the regions where each method is selected are recorded in
+/// `docs/design/incomplete-gamma-beta.md`; the cap only bounds the work. The
+/// continued fraction's depth is known in advance ([`fraction_depth`]).
 pub(super) const SERIES_CAP: u32 = 500;
-pub(super) const FRACTION_CAP: u32 = 500;
 
 /// `a phi(x/a) = x - a - a ln(x/a)` as a double word, for finite `a, x > 0`.
 pub(super) fn exponent(a: f64, x: f64) -> Dw {
@@ -42,24 +45,39 @@ pub(super) fn exponent(a: f64, x: f64) -> Dw {
 }
 
 /// `x^a e^-x / Gamma(a)` for finite `a, x > 0`.
-///
-/// For `a < 10` and `x < 700`, while `x^a` stays normal, the product of
-/// exact-argument `pow`, `exp` and `1/Gamma(a)` (fewer roundings than the
-/// exponent form); otherwise `exp(-a phi(x/a)) a^a e^-a / Gamma(a)`.
 pub(super) fn prefactor(a: f64, x: f64) -> f64 {
+    let (value, k) = prefactor_scaled(a, x);
+    libm::scalbn(value.hi + value.lo, -k)
+}
+
+/// `x^a e^-x / Gamma(a) = m 2^-k` for finite `a, x > 0`, `m` a double word,
+/// so that the series and the fraction multiply it in and round once.
+///
+/// For `a < 10` and `x < 700`, while the value is above `1e-250`, the product
+/// of exact-argument `pow` and `exp` and [`rgamma_small_dw`] (fewer roundings
+/// than the exponent form), `k = 0`. Otherwise `exp(-a phi(x/a)) a^a e^-a /
+/// Gamma(a)` through [`dw::exp_neg_times`], which keeps `m` near 1, so the
+/// double-word products never form subnormal residuals (each costs a
+/// microcode assist on x86) and the deep tails keep the same accuracy. The roundings left are
+/// those of `pow`, `exp` and the expansions, about one ulp together;
+/// rounding each factor and product, as before, added up to two more.
+pub(super) fn prefactor_scaled(a: f64, x: f64) -> (Dw, i32) {
     if a < 10.0 && x < 700.0 {
         let power = libm::pow(x, a);
-        if power > 1e-290 && power < 1e290 {
-            return power * libm::exp(-x) * rgamma_small(a);
+        let decay = libm::exp(-x);
+        if power < 1e290 && power * decay > 1e-250 {
+            let (hi, lo) = dw::two_prod(power, decay);
+            return (Dw { hi, lo }.times(rgamma_small_dw(a)), 0);
         }
     }
-    let (multiplier, shift) = scaled_rgamma_parts(a);
+    let (multiplier, shift) = scaled_rgamma_parts_dw(a);
     let e = exponent(a, x).plus(Dw::exact(shift));
-    if e.hi < 1500.0 {
-        dw::exp_neg_scaled(e, multiplier)
-    } else {
-        0.0
+    // Beyond 1500 (or NaN from an overflowing exponent) the value is zero.
+    if e.hi.is_nan() || e.hi >= 1500.0 {
+        return (Dw::exact(0.0), 0);
     }
+    let (value, k) = dw::exp_neg_times(e, multiplier);
+    (value, -k)
 }
 
 /// `sum x^n / ((a + 1) ... (a + n))`, `n >= 0`, so that
@@ -93,50 +111,58 @@ fn lower_series(a: f64, x: f64) -> (f64, u32) {
 
 /// Legendre's continued fraction (DLMF 8.9.2), `Q = prefactor * fraction`,
 /// `fraction = 1/(b_0 + a_1/(b_1 + a_2/(b_2 + ...)))`, `a_n = -n (n - a)`,
-/// `b_n = x + 2n + 1 - a`.
+/// `b_n = x + 2n + 1 - a`, evaluated backward from the depth
+/// [`fraction_depth`].
 ///
-/// A modified Lentz pass finds the depth `n` at which the fraction has
-/// converged; the value is then taken from a backward evaluation to depth
-/// `n + 4`. The forward product of `n` correction factors accumulates about
-/// `n/2` ulps (40 ulps measured at `a = 0.05`, `x = 1.8`); the backward
-/// recurrence is stable and stays within a few.
+/// Backward evaluation is stable: each level damps the error of the one
+/// inside it, so the result stays within an ulp or so, where a forward
+/// modified Lentz pass multiplies `n` rounded correction factors (about `n/2`
+/// ulps, 40 measured at `a = 0.05`, `x = 1.8`). The depth is known in
+/// advance, so there is one pass and one division per level.
 fn upper_fraction(a: f64, x: f64) -> (f64, u32) {
-    const TINY: f64 = 1e-300;
-    let mut b = x + 1.0 - a;
-    let mut c = 1.0 / TINY;
-    let mut d = if b == 0.0 { 1.0 / TINY } else { 1.0 / b };
-    let mut n = 0;
-    while n < FRACTION_CAP {
-        n += 1;
-        let i = f64::from(n);
-        let an = -i * (i - a);
-        b += 2.0;
-        d = mul_add(an, d, b);
-        if d.abs() < TINY {
-            d = TINY;
-        }
-        c = b + an / c;
-        if c.abs() < TINY {
-            c = TINY;
-        }
-        d = 1.0 / d;
-        if (d * c - 1.0).abs() <= TOLERANCE {
-            break;
-        }
-    }
-    let depth = n + 4;
+    let depth = fraction_depth(a, x);
+    (fraction_from(a, x, depth), depth)
+}
+
+/// The fraction evaluated backward from `depth`.
+pub(super) fn fraction_from(a: f64, x: f64, depth: u32) -> f64 {
     let mut tail = 0.0;
     for k in (1..=depth).rev() {
         let i = f64::from(k);
         let denominator = (x - a) + (2.0 * i + 1.0) + tail;
         tail = -i * (i - a) / denominator;
     }
-    (1.0 / ((x + 1.0 - a) + tail), depth)
+    1.0 / ((x + 1.0 - a) + tail)
 }
 
-/// Euler's constant as a double word.
-const EULER_HI: f64 = f64::from_bits(0x3FE2_788C_FC6F_B619);
-const EULER_LO: f64 = -4.942_915_152_430_645e-18;
+/// The depth from which [`upper_fraction`]'s backward evaluation has a
+/// truncation error below `2^-57` of the value, for `x >= 1.1`,
+/// `x - 1/(3x) >= a` (and `x >= 1.4 a` for `a > 20`).
+///
+/// The tail at depth `n` is damped by about `exp(-4 sqrt(n x))` on its way
+/// up (the levels' derivatives `t_(k-1)^2 / a_k` approach
+/// `1 - 2 sqrt(x/k)`), which with the slower start near the transition
+/// `x ~ a` gives the fit `max((1.7 + 9.3/sqrt x)^2, min(24, 13 sqrt(a/(x -
+/// a)) + 3))`, the second term scaled by `(200/a)^(1/4)` (plus one) above
+/// `a = 200`. It is fitted to the smallest sufficient depths computed at 30
+/// digits on a grid over the region (`scripts/generate_incomplete_gamma_beta.py`
+/// prints them) with at least one level to spare, and the unit tests check
+/// on 200 000 random points that a deeper evaluation changes nothing.
+pub(super) fn fraction_depth(a: f64, x: f64) -> u32 {
+    let mut near = if x > a {
+        (13.0 * sqrt(a / (x - a)) + 3.0).min(24.0)
+    } else {
+        24.0
+    };
+    if a > 200.0 {
+        // Far above `a = 200` the start is faster again (3 levels suffice
+        // at `a = 1e6`, `x = 1.4 a`).
+        near = near * sqrt(sqrt(200.0 / a)) + 1.0;
+    }
+    let far = 1.7 + 9.3 / sqrt(x);
+    // At most 112 for x >= 1.1.
+    libm::ceil((far * far).max(near)) as u32
+}
 
 /// `1/(k + 2)!`, k = 0..=15: `(e^y - 1 - y)/y^2` for `|y| <= 0.6`, first
 /// omitted term below `2^-59`.
@@ -159,8 +185,9 @@ const EXPM1_EXCESS: [f64; 16] = [
     1.0 / 355_687_428_096_000.0,
 ];
 
-/// `Q(a, x)` for `a < 1`, `x < 1.1` (Temme's form, as `DiDonato` and Morris
-/// use it): `Gamma(a, x) = (Gamma(1 + a) - x^a)/a - x^a S` with
+/// `Q(a, x)` for `a < 1.4`, `x < 1.1` and for `a <= 0.3`, `x < 1.5`
+/// (Temme's form, as `DiDonato` and Morris use it for `a < 1`, `x < 1.1`):
+/// `Gamma(a, x) = (Gamma(1 + a) - x^a)/a - x^a S` with
 /// `S = sum_{n >= 1} (-x)^n / (n! (a + n))`, that is
 /// `Q = -a (G + S + a G S)` with `G = (x^a / Gamma(1 + a) - 1)/a`.
 ///
@@ -277,16 +304,26 @@ pub(super) enum Method {
 
 pub(super) fn select(a: f64, x: f64) -> Method {
     if x < 1.1 {
-        let series = if x < 0.5 {
-            -0.4 / libm::log(x) < a
+        // Switch at about the median, `P(a, x) = 1/2` (within 0.05 in `a`
+        // for `x < 1.1`), so that the tail taken as `1 -` the other is at
+        // least about 0.45. Boost's `a > -0.4/ln x` and `a > 0.75 x` sat
+        // below it and left a `Q = 1 - P` down to 0.24 (10 ulps measured).
+        let median = if x < 0.5 {
+            (-0.75 / libm::log(x)).min(x + 0.3)
         } else {
-            0.75 * x < a
+            x + 0.3
         };
-        if series {
+        if a > median {
             Method::Series
         } else {
             Method::SmallA
         }
+    } else if x < 1.5 && a <= 0.3 {
+        // The fraction is at its slowest here (87 to 112 levels); the
+        // small-a form needs about 20 terms and measures as accurate (at
+        // most 2 ulps against 2.8). Above a = 0.3 its `O(a)` terms, rounded
+        // beside a sum that cancels more as `x` grows, reach 6 ulps.
+        Method::SmallA
     } else if a > 20.0 && (x - a).abs() < 0.4 * a {
         Method::Temme
     } else if x - 1.0 / (3.0 * x) < a {
@@ -308,22 +345,34 @@ pub(super) fn evaluate(a: f64, x: f64) -> (f64, f64, u32) {
 pub(super) fn evaluate_with_prefactor(a: f64, x: f64) -> (f64, f64, u32, Option<f64>) {
     match select(a, x) {
         Method::Series => {
-            let pre = prefactor(a, x);
-            if pre == 0.0 {
-                return (0.0, 1.0, 0, Some(pre));
+            let (pre, k) = prefactor_scaled(a, x);
+            if pre.hi == 0.0 {
+                return (0.0, 1.0, 0, Some(0.0));
             }
             let (sum, n) = lower_series(a, x);
-            let p = pre * sum / a;
-            (p, 0.5 + (0.5 - p), n, Some(pre))
+            let p = pre.scaled(sum).divided(a);
+            let p = libm::scalbn(p.hi + p.lo, -k);
+            (
+                p,
+                0.5 + (0.5 - p),
+                n,
+                Some(libm::scalbn(pre.hi + pre.lo, -k)),
+            )
         }
         Method::Fraction => {
-            let pre = prefactor(a, x);
-            if pre == 0.0 {
-                return (1.0, 0.0, 0, Some(pre));
+            let (pre, k) = prefactor_scaled(a, x);
+            if pre.hi == 0.0 {
+                return (1.0, 0.0, 0, Some(0.0));
             }
             let (fraction, n) = upper_fraction(a, x);
-            let q = pre * fraction;
-            (0.5 + (0.5 - q), q, n, Some(pre))
+            let q = pre.scaled(fraction);
+            let q = libm::scalbn(q.hi + q.lo, -k);
+            (
+                0.5 + (0.5 - q),
+                q,
+                n,
+                Some(libm::scalbn(pre.hi + pre.lo, -k)),
+            )
         }
         Method::SmallA => {
             let (q, n) = upper_small_a(a, x);

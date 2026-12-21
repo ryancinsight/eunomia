@@ -8,16 +8,22 @@
 //! vanishing parameters. Each returns the tail it computes directly and the
 //! selection makes that the one which is not close to 1.
 //!
-//! What differs from `BRATIO` is the prefactor `x^a y^b / B(a, b)`: it is
-//! computed from the exponent `a phi(x/x0) + b phi(y/y0)` carried as a double
-//! word (`x0 = a/(a+b)`, [`super::dw`]), with Stirling remainders for the
-//! large parameters and exact-argument `pow` for the small ones, so it is not
-//! limited by the rounding of `a ln x + b ln y - ln B(a, b)`. The argument
+//! What differs from `BRATIO`, besides the evaluation details noted on each
+//! expansion (`apser` to second order, backward fractions, double-word sums)
+//! and the step for parameters whose sum overflows, is the prefactor
+//! `x^a y^b / B(a, b)`: it is computed from the exponent `a phi(x/x0) +
+//! b phi(y/y0)` carried as a double word (`x0 = a/(a+b)`, [`super::dw`]),
+//! with Stirling remainders for the large parameters and exact-argument `pow`
+//! for the small ones, so it is not limited by the rounding of
+//! `a ln x + b ln y - ln B(a, b)`. The argument
 //! pair `(x, y)` keeps track of which of the two is the exact input, so that
 //! `y^b` for a large `b` is never the power of a rounded `1 - x`.
 
 use super::dw::{self, mul_add, Dw};
-use super::gamma_aux::{beta_scaled_small, erfcx, scaled_rgamma_parts, sqrt, stirling_remainder};
+use super::gamma_aux::{
+    beta_scaled_small, digamma_shifted, erfcx, scaled_rgamma_parts_dw, scaled_trigamma, sqrt,
+    stirling_remainder,
+};
 use super::incgamma;
 
 /// Tolerance of the series and expansions, relative to their sum.
@@ -133,13 +139,15 @@ pub(super) fn beta_exponent(a: f64, b: f64, arg: Arg) -> Dw {
 /// `x0^a y0^b / B(a, b)` for `max(a, b) >= 10` as `(m, d)` with the value
 /// `m e^-d`, `s` the smaller parameter and `l` the larger:
 /// `K(s) exp(D(a + b) - D(l)) / sqrt(1 + s/l)`, `K(s) = s^s e^-s / Gamma(s)`
-/// ([`scaled_rgamma_parts`]), `D` the Stirling remainder. The rounding of
+/// ([`scaled_rgamma_parts_dw`]), `D` the Stirling remainder; `m` is a double
+/// word. The rounding of
 /// `a + b` enters only through `D`, whose derivative is below `1/(12 l^2)`.
-fn central_factor(a: f64, b: f64) -> (f64, f64) {
+fn central_factor(a: f64, b: f64) -> (Dw, f64) {
     let (s, l) = if a <= b { (a, b) } else { (b, a) };
-    let (multiplier, shift) = scaled_rgamma_parts(s);
+    let (multiplier, shift) = scaled_rgamma_parts_dw(s);
     let d = stirling_remainder(a + b) - stirling_remainder(l);
-    (multiplier / sqrt(1.0 + s / l), shift - d)
+    let root = Dw::exact(s).divided(l).plus(Dw::exact(1.0)).sqrt();
+    (multiplier.over(root), shift - d)
 }
 
 /// `2^scale x^a y^b / B(a, b)` (`TOMS` 708 `brcomp`, scaled).
@@ -162,7 +170,9 @@ pub(super) fn brcomp_scaled(a: f64, b: f64, arg: Arg, scale: i32) -> f64 {
     if e.hi.is_nan() || e.hi >= 1500.0 {
         return 0.0;
     }
-    dw::exp_neg_scaled(e, multiplier)
+    // `m exp(-e)` as a double word, rounded once.
+    let (value, k) = dw::exp_neg_times(e, multiplier);
+    libm::scalbn(value.hi + value.lo, k)
 }
 
 pub(super) fn brcomp(a: f64, b: f64, arg: Arg) -> f64 {
@@ -327,36 +337,80 @@ fn bfrac_terms(a: f64, b: f64, arg: Arg, lambda: f64, n: u32) -> (f64, f64) {
     (alpha, beta)
 }
 
-/// `1 - I_x(a, b)` for a vanishing `a` and `b x <= 1` (`apser`).
+/// `1 - I_x(a, b)` for a vanishing `a` and `b x <= 1` (`apser`), to second
+/// order in `a`.
+///
+/// With `L = ln x`, `T_j = (1 - b)_j x^j / j!`, `J = sum_{j >= 1} T_j / j`
+/// and `K = sum_{j >= 1} T_j / j^2`, expanding `x^a`, `1/B(a, b)` and
+/// `int_0^x t^(a-1) ((1 - t)^(b-1) - 1) dt` in `a` gives
+/// `1 - I_x(a, b) = w - w^2/2 + a^2 (J^2/2 + K - (psi'(b) - zeta(2))/2) + O(a^3 c^3)`,
+/// `w = -a c`, `c = L + psi(b) + gamma + J` (`c < 0` on `0 < x < 1`). `BRATIO`
+/// returns `w` alone, whose dropped `a c^2/2` is a relative error of up to
+/// 460 ulps at `a = 2.2e-16`, `x = 1e-300`; the third-order terms are below
+/// `(a c)^2 < 3e-26` here.
+///
+/// `c` is a double word: for `b x` near 1, `L` and `psi(b)` cancel to
+/// `|c| >= 0.19`, and the first terms of `J` are of order 1, so `c` is formed
+/// from [`digamma_shifted`], one double-word logarithm and the first four
+/// terms of
+/// `J` as double words; `J`'s remaining terms and the second-order terms are
+/// rounded.
 fn apser(a: f64, b: f64, arg: Arg) -> (f64, u32) {
-    const EULER: f64 = 0.577_215_664_901_532_9;
-    let x = arg.x;
-    let bx = b * x;
-    let mut t = x - bx;
-    let c = if b * EPS <= 0.02 {
-        arg.ln_x() + crate::traits::digamma::evaluate(b) + EULER + t
-    } else {
-        libm::log(bx) + EULER + t
-    };
-    // `BRATIO` stops at `5 eps |c|`, a truncation of up to several ulps of
-    // `c + s` when they cancel; stop at the other series' tolerance instead.
-    // The accuracy here is limited by `digamma(b)` (see the design note).
-    let tolerance = TOLERANCE * c.abs();
-    let mut j = 1.0;
-    let mut s = 0.0;
+    const DW_TERMS: u32 = 4;
+    let x = arg.x_dw();
+    // `b x` exactly (as a double word) without overflowing the split for a
+    // `b` near the top of the range.
+    let bx = Dw::exact(libm::scalbn(b, -64)).times(Dw::exact(libm::scalbn(x.hi, 64)));
+    // `L + psi(b) + gamma = ln(x z) + (psi(b) - ln z) + gamma` with one
+    // logarithm (`x z = b x` from 10 on).
+    let (z, excess) = digamma_shifted(b);
+    let xz = if b >= 10.0 { bx } else { x.times(z) };
+    let base = dw::ln(xz)
+        .plus(excess)
+        .plus(Dw::sum(dw::EULER_HI, dw::EULER_LO));
+    let mut coefficient = Dw::exact(1.0);
+    let mut j = Dw::exact(0.0);
+    let mut k_sum = 0.0;
     let mut n = 0;
-    while n < SERIES_CAP {
+    while n < DW_TERMS {
         n += 1;
-        j += 1.0;
-        t *= x - bx / j;
-        let aj = t / j;
-        s += aj;
-        if aj.abs() <= tolerance {
+        let nf = f64::from(n);
+        coefficient = coefficient
+            .times(Dw::exact(x.hi).scaled(nf).minus(bx))
+            .divided(nf);
+        let term = coefficient.divided(nf);
+        j = j.plus(term);
+        k_sum += term.hi / nf;
+        if term.hi.abs() <= TOLERANCE * (base.hi + j.hi).abs() {
             break;
         }
     }
-    (-a * (c + s), n)
+    // The remaining terms are below a hundredth of `|c|` (`|T_5|/5 < 0.002`
+    // for `b x <= 1`, `0.5^5/5` for `b < 1`), so they are rounded.
+    let mut rest = 0.0;
+    if n == DW_TERMS {
+        let mut t = coefficient.hi;
+        while n < SERIES_CAP {
+            n += 1;
+            let nf = f64::from(n);
+            t *= (nf * x.hi - bx.hi) / nf;
+            let term = t / nf;
+            rest += term;
+            k_sum += term / nf;
+            if term.abs() <= TOLERANCE * (base.hi + j.hi).abs() {
+                break;
+            }
+        }
+    }
+    let j = j.plus(Dw::exact(rest));
+    let c = base.plus(j);
+    let w = -(a * c.hi + a * c.lo);
+    let second = a * (a * (0.5 * j.hi * j.hi + k_sum + 0.5 * ZETA_2)) - 0.5 * scaled_trigamma(a, b);
+    (mul_add(-0.5 * w, w, w) + second, n)
 }
+
+/// `zeta(2) = pi^2 / 6`.
+const ZETA_2: f64 = 1.644_934_066_848_226_4;
 
 /// `I_x(a, b)` for a vanishing `b` and `x <= 1/2` (`fpser`):
 /// `x^a b / a (1 + a sum_{n >= 1} x^n / (a + n))`.
@@ -435,6 +489,11 @@ fn bgrat(a: f64, b: f64, arg: Arg, w: f64) -> f64 {
         d[n - 1] = bm1 * cn + s / n as f64;
         let dj = d[n - 1] * j;
         sum += dj;
+        // `BRATIO`'s error 3: the expansion has failed. Every term after the
+        // first is a correction of order `1/a` to a positive leading term,
+        // and `bgrat` is selected only for `a > 15`, so this is unreachable;
+        // the work-bound tests sweep its region in debug builds to check.
+        debug_assert!(sum > 0.0, "bgrat: non-positive sum at a = {a}, b = {b}");
         if sum <= 0.0 {
             break;
         }
@@ -555,6 +614,16 @@ pub(super) struct Evaluation {
 /// (`BRATIO`'s selection).
 #[allow(clippy::too_many_lines)]
 pub(super) fn evaluate(a: f64, b: f64, x: f64) -> Evaluation {
+    if !(a + b).is_finite() {
+        // Every expansion forms `a + b`. Both parameters are then above
+        // `2^970`, so the distribution's width `sqrt(a b / (a + b)^3)` is
+        // below `2^-480`, far inside the spacing of `x` near the mean
+        // `a/(a + b)`, which no representable `x` approaches closer than
+        // about `2^-110` unless it equals it. A quarter of each parameter
+        // keeps the mean exactly and the width negligible, so it gives the
+        // same rounded values.
+        return evaluate(0.25 * a, 0.25 * b, x);
+    }
     let arg = Arg::new(x);
     let mut terms = 0_u32;
     let mut count = |(value, n): (f64, u32)| {

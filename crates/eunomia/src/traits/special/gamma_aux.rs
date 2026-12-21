@@ -8,7 +8,7 @@
 //! derivative is tiny.
 
 use super::coefficients::{RGAMMA1P_TAYLOR, STIRLING};
-use super::dw::mul_add;
+use super::dw::{mul_add, Dw};
 use crate::traits::NumericElement;
 
 #[inline(always)]
@@ -45,9 +45,9 @@ pub(super) fn rgamma1pm1(a: f64) -> f64 {
 /// `f + 1, ..., f + n - 1 = a - 1` (each `a - j`, so exact) multiplied as a
 /// double word, so the result is rounded about twice rather than once per
 /// factor.
-fn gamma_parts(a: f64) -> (super::dw::Dw, f64) {
+fn gamma_parts(a: f64) -> (Dw, f64) {
     let f = a - libm::floor(a - 0.5);
-    let mut product = super::dw::Dw::exact(1.0);
+    let mut product = Dw::exact(1.0);
     let mut factor = f + 1.0;
     while factor < a {
         product = product.scaled(factor);
@@ -75,6 +75,19 @@ pub(super) fn rgamma_small(a: f64) -> f64 {
     }
 }
 
+/// [`rgamma_small`] as a double word: `a (1 + h(a))` with the exact `1 + h`
+/// up to 3/2, `(1 + h(f)) / product` above, so the only roundings are those
+/// of `h` itself and of the double-word product and quotient.
+pub(super) fn rgamma_small_dw(a: f64) -> Dw {
+    if a <= 1.5 {
+        Dw::exact(a).times(Dw::sum(1.0, rgamma1pm1(a)))
+    } else {
+        let f = a - libm::floor(a - 0.5);
+        let (product, _) = gamma_parts(a);
+        Dw::sum(1.0, rgamma1pm1(f)).over(product)
+    }
+}
+
 /// Stirling remainder `ln Gamma(x) - ((x - 1/2) ln x - x + ln(2 pi)/2)` for
 /// `x >= 10`, absolute error below `2^-60` (ten Bernoulli terms).
 pub(super) fn stirling_remainder(x: f64) -> f64 {
@@ -82,16 +95,76 @@ pub(super) fn stirling_remainder(x: f64) -> f64 {
     inverse * horner(inverse * inverse, &STIRLING)
 }
 
-/// `a^a e^-a / Gamma(a)` as `(m, d)` with the value `m e^-d`, so that a
-/// caller multiplying by another exponential folds `d` into its exponent and
-/// pays for one `exp`: below 10 `m = a^a / Gamma(a)` from exact-argument
-/// `pow` and [`gamma_small`], `d = a`; from 10 on `m = sqrt(a / 2 pi)` and
-/// `d` the Stirling remainder.
-pub(super) fn scaled_rgamma_parts(a: f64) -> (f64, f64) {
+/// `psi(b) - ln(z) = psi(z) - ln z - sum_{k < n} 1/(b + k)` for `b > 0`,
+/// `z = b + n >= 10` (`n = 0` from 10 on), as `(z, value)` double words:
+/// `psi(z) - ln z = -1/(2z) - sum B_2k / (2k z^2k)` (ten Bernoulli terms,
+/// first omitted below `3e-20`), the reciprocals and `1/(2z)` double words
+/// and the rest below `1/(12 z^2)`. The caller adds `ln z`, often folded into
+/// another logarithm (`ln x + ln z = ln(x z)`), so the absolute error of
+/// `psi(b)` is a few `2^-64` of `max(1, |psi(b)|)`.
+///
+/// For the `apser` expansion, where `ln x + psi(b)` cancels: the crate's
+/// `digamma` is rounded to `f64`, and that rounding alone, amplified by the
+/// cancellation, was most of `apser`'s error.
+pub(super) fn digamma_shifted(b: f64) -> (Dw, Dw) {
+    let mut reciprocals = Dw::exact(0.0);
+    let mut z = Dw::exact(b);
+    while z.hi < 10.0 {
+        reciprocals = reciprocals.plus(z.reciprocal());
+        z = z.plus(Dw::exact(1.0));
+    }
+    (z, excess(z).minus(reciprocals))
+}
+
+/// `psi(z) - ln z = -1/(2z) - sum_{k=1}^{10} B_2k / (2k z^2k)` for `z >= 10`.
+fn excess(z: Dw) -> Dw {
+    let inverse = 1.0 / z.hi;
+    let square = inverse * inverse;
+    let mut tail = 0.0;
+    for (k, &c) in STIRLING.iter().enumerate().rev() {
+        // B_2k / (2k) = (2k - 1) B_2k / (2k (2k - 1)).
+        tail = mul_add(tail, square, c * f64::from(2 * k as u32 + 1));
+    }
+    Dw::exact(-0.5).over(z).minus(Dw::exact(tail * square))
+}
+
+/// `a^2 psi'(b)` for `b > 0`, to a few digits (a second-order correction):
+/// `sum_{k < n} (a/(b + k))^2 + a^2 psi'(z)`, `psi'(z) = 1/z + 1/(2 z^2) +
+/// 1/(6 z^3) - 1/(30 z^5) + 1/(42 z^7)` for `z = b + n >= 10`. The squares
+/// are of `a/(b + k)`, so nothing overflows for a tiny `b`.
+pub(super) fn scaled_trigamma(a: f64, b: f64) -> f64 {
+    let mut sum = 0.0;
+    let mut z = b;
+    while z < 10.0 {
+        let r = a / z;
+        sum += r * r;
+        z += 1.0;
+    }
+    let inverse = 1.0 / z;
+    let square = inverse * inverse;
+    let series = inverse
+        * (1.0 + inverse * (0.5 + inverse * (1.0 / 6.0 + square * (-1.0 / 30.0 + square / 42.0))));
+    sum + a * a * series
+}
+
+/// `2 pi` as a double word.
+const TAU_LO: f64 = 2.449_293_598_294_706_4e-16;
+
+/// `a^a e^-a / Gamma(a)` as `(m, d)` with the value `m e^-d`, `m` a double
+/// word, so that a caller multiplying by another exponential folds `d` into
+/// its exponent and pays for one `exp`: below 10 `m = a^a / Gamma(a)` from
+/// exact-argument `pow` and [`rgamma_small_dw`], `d = a`; from 10 on
+/// `m = sqrt(a / 2 pi)` from the double-word quotient and `d` the Stirling
+/// remainder.
+pub(super) fn scaled_rgamma_parts_dw(a: f64) -> (Dw, f64) {
     if a < 10.0 {
-        (libm::pow(a, a) * rgamma_small(a), a)
+        (rgamma_small_dw(a).scaled(libm::pow(a, a)), a)
     } else {
-        (sqrt(a / core::f64::consts::TAU), stirling_remainder(a))
+        let ratio = Dw::exact(a).over(Dw {
+            hi: core::f64::consts::TAU,
+            lo: TAU_LO,
+        });
+        (ratio.sqrt(), stirling_remainder(a))
     }
 }
 

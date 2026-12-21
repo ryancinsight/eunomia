@@ -146,6 +146,16 @@ impl Dw {
         Self { hi, lo }
     }
 
+    /// `1/(hi + lo)`: the quotient's residual is tiny, so it is scaled by
+    /// the rounded reciprocal instead of divided.
+    #[inline(always)]
+    pub(super) fn reciprocal(self) -> Self {
+        let q = 1.0 / self.hi;
+        let r = residual(1.0, q, self.hi) - q * self.lo;
+        let (hi, lo) = fast_two_sum(q, r * q);
+        Self { hi, lo }
+    }
+
     /// `sqrt(hi + lo)` for `hi >= 0`.
     #[inline]
     pub(super) fn sqrt(self) -> Self {
@@ -161,6 +171,10 @@ impl Dw {
 /// `ln 2` split so that `k * LN2_HI` is exact for `|k| < 2^20`.
 pub(super) const LN2_HI: f64 = f64::from_bits(0x3FE6_2E42_FEE0_0000);
 pub(super) const LN2_LO: f64 = f64::from_bits(0x3DEA_39EF_3579_3C76);
+
+/// Euler's constant as a double word.
+pub(super) const EULER_HI: f64 = f64::from_bits(0x3FE2_788C_FC6F_B619);
+pub(super) const EULER_LO: f64 = -4.942_915_152_430_645e-18;
 
 /// `1/(2j + 3)`, j = 0..=11: `ln m = 2 s + 2 s^3 sum s^(2j)/(2j+3)` with
 /// `s = (m - 1)/(m + 1)`, `|s| <= 0.1716`; the first omitted term is below
@@ -296,4 +310,34 @@ pub(super) fn exp_neg_scaled(e: Dw, scale: f64) -> f64 {
     };
     let factor = exp_neg(half);
     (factor * scale) * factor
+}
+
+/// `m exp(-e) = v 2^k` for a normalised exponent `e` and a scale `m`, with
+/// `v` a double word rounded only through `exp`: a scale beyond `2^±300` is
+/// brought to `[1, 2)` and `k ln 2` is taken out of an exponent beyond 550,
+/// so that the double-word product neither overflows nor forms subnormal
+/// residuals (each a microcode assist on x86), whatever the sizes of `m` and
+/// `e`.
+#[inline]
+pub(super) fn exp_neg_times(e: Dw, m: Dw) -> (Dw, i32) {
+    let mut m = m;
+    let mut k = 0;
+    if m.hi != 0.0 {
+        let j = libm::ilogb(m.hi);
+        if j.abs() > 300 {
+            m = Dw {
+                hi: libm::scalbn(m.hi, -j),
+                lo: libm::scalbn(m.lo, -j),
+            };
+            k = j;
+        }
+    }
+    let mut e = e;
+    if e.hi.abs() > 550.0 {
+        let shift = libm::trunc(e.hi / core::f64::consts::LN_2);
+        e = e.minus(Dw::sum(shift * LN2_HI, shift * LN2_LO));
+        k -= shift as i32;
+    }
+    let product = m.scaled(libm::exp(-e.hi));
+    (product.plus(Dw::exact(-product.hi * e.lo)), k)
 }
