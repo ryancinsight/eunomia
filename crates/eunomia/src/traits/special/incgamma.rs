@@ -91,8 +91,9 @@ pub(super) fn prefactor_scaled(a: f64, x: f64) -> (Dw, i32) {
 /// largest terms (4.5 ulps measured at `a = 5.4`, `x = 4.07`, 27 terms).
 /// Near the transition `r_k` is close to 1 for the first levels, so their
 /// four roundings each still added up to 3.4 ulps (`a` near 15); the last
-/// [`SERIES_DW_LEVELS`] levels are double words (2.0 ulps measured with the
-/// prefactor; 1.7 with four, at three times the cost), and the sum is
+/// [`SERIES_DW_LEVELS`] levels are double words (the sum alone then within
+/// 2.2 ulps, replayed against mpmath; 1.7 with four levels, but `P` with the
+/// prefactor measured 2.04 and 2.01, so two suffice), and the sum is
 /// returned as one, to be rounded once with the prefactor.
 fn lower_series(a: f64, x: f64) -> (Dw, u32) {
     let mut term = 1.0;
@@ -139,8 +140,9 @@ const SERIES_DW_LEVELS: u32 = 2;
 /// the reciprocal are double words, and the fraction is returned as one, to
 /// be rounded once with the prefactor: `Q = prefactor / denominator`, one
 /// double-word quotient. The levels' own roundings, damped on the way up,
-/// leave about 1.5 ulps; evaluating the last two levels as double words as
-/// well measured 1.0, for twice the cost of the fraction.
+/// leave about 1.5 ulps of the fraction (replayed against mpmath); the last
+/// two levels as double words as well left 1.0, but `Q` with the prefactor
+/// measured no better than with the sum alone (2.57 ulps for `a <= 20`).
 fn upper_fraction(a: f64, x: f64) -> (Dw, u32) {
     let depth = fraction_depth(a, x);
     (fraction_denominator(a, x, depth), depth)
