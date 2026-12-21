@@ -23,6 +23,7 @@ Run from the repository root with ``python3 scripts/generate_incomplete_gamma_be
 from fractions import Fraction as Fr
 from pathlib import Path
 import math
+import subprocess
 import sys
 
 import mpmath as mp
@@ -47,6 +48,12 @@ NAMED_CONSTANTS = {
     _rounded(lambda: 1 / mp.log(2)): 'LOG2_E', _rounded(lambda: 1 / mp.log(10)): 'LOG10_E',
     _rounded(lambda: 2 * mp.pi): 'TAU',
 }
+
+
+def rustfmt(path):
+    """Format a generated file as `cargo fmt` would, so regeneration is a
+    no-op on an unchanged tree."""
+    subprocess.run(['rustfmt', '--edition', '2021', str(path)], check=True)
 
 
 def literal(value):
@@ -291,6 +298,7 @@ def write_coefficients():
     lines.append('];')
     SRC.parent.mkdir(parents=True, exist_ok=True)
     SRC.write_text('\n'.join(lines) + '\n')
+    rustfmt(SRC)
     print(f'coefficients: temme {temme_error}, taylor {taylor_error}, stirling {stirling_error}')
 
 
@@ -564,6 +572,7 @@ def write_fixtures():
     lines += ['    [' + ', '.join(literal(v) for v in row) + '],' for row in rows]
     lines.append('];')
     (TESTS / 'incomplete_fixtures.rs').write_text('\n'.join(lines) + '\n')
+    rustfmt(TESTS / 'incomplete_fixtures.rs')
     print('forward fixtures written')
 
     lines = header[:]
@@ -589,6 +598,7 @@ def write_fixtures():
     lines += ['    [' + ', '.join(literal(v) for v in row) + '],' for row in rows]
     lines.append('];')
     (TESTS / 'incomplete_inverse_fixtures.rs').write_text('\n'.join(lines) + '\n')
+    rustfmt(TESTS / 'incomplete_inverse_fixtures.rs')
     print('inverse fixtures written')
 
 
