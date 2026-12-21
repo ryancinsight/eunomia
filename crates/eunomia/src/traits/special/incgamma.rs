@@ -86,11 +86,15 @@ pub(super) fn prefactor_scaled(a: f64, x: f64) -> (Dw, i32) {
 ///
 /// A forward pass finds the number of terms `n`; the sum is then evaluated
 /// in nested form `1 + r_1 (1 + r_2 (1 + ...))`, `r_k = x/(a + k)`, from the
-/// inside out. Each level damps the error of the one inside it, so the
-/// result stays within a few ulps; the forward running product carried
-/// about `n/4` ulps into the largest terms (4.5 ulps measured at
-/// `a = 5.4`, `x = 4.07`, 27 terms).
-fn lower_series(a: f64, x: f64) -> (f64, u32) {
+/// inside out, where each level damps the error of the one inside it by
+/// `r_k`; the forward running product carried about `n/4` ulps into the
+/// largest terms (4.5 ulps measured at `a = 5.4`, `x = 4.07`, 27 terms).
+/// Near the transition `r_k` is close to 1 for the first levels, so their
+/// four roundings each still added up to 3.4 ulps (`a` near 15); the last
+/// [`SERIES_DW_LEVELS`] levels are double words (2.0 ulps measured with the
+/// prefactor; 1.7 with four, at three times the cost), and the sum is
+/// returned as one, to be rounded once with the prefactor.
+fn lower_series(a: f64, x: f64) -> (Dw, u32) {
     let mut term = 1.0;
     let mut sum = 1.0;
     let mut n = 0;
@@ -103,11 +107,19 @@ fn lower_series(a: f64, x: f64) -> (f64, u32) {
         }
     }
     let mut nested = 1.0;
-    for k in (1..=n).rev() {
+    for k in (SERIES_DW_LEVELS + 1..=n).rev() {
         nested = mul_add(x / (a + f64::from(k)), nested, 1.0);
+    }
+    let mut nested = Dw::exact(nested);
+    for k in (1..=SERIES_DW_LEVELS.min(n)).rev() {
+        let ratio = Dw::exact(x).over(Dw::sum(a, f64::from(k)));
+        nested = ratio.times(nested).plus(Dw::exact(1.0));
     }
     (nested, n)
 }
+
+/// The levels of [`lower_series`] evaluated as double words.
+const SERIES_DW_LEVELS: u32 = 2;
 
 /// Legendre's continued fraction (DLMF 8.9.2), `Q = prefactor * fraction`,
 /// `fraction = 1/(b_0 + a_1/(b_1 + a_2/(b_2 + ...)))`, `a_n = -n (n - a)`,
@@ -115,24 +127,42 @@ fn lower_series(a: f64, x: f64) -> (f64, u32) {
 /// [`fraction_depth`].
 ///
 /// Backward evaluation is stable: each level damps the error of the one
-/// inside it, so the result stays within an ulp or so, where a forward
-/// modified Lentz pass multiplies `n` rounded correction factors (about `n/2`
-/// ulps, 40 measured at `a = 0.05`, `x = 1.8`). The depth is known in
-/// advance, so there is one pass and one division per level.
-fn upper_fraction(a: f64, x: f64) -> (f64, u32) {
+/// inside it, where a forward modified Lentz pass multiplies `n` rounded
+/// correction factors (about `n/2` ulps, 40 measured at `a = 0.05`,
+/// `x = 1.8`). The depth is known in advance, so there is one pass and one
+/// division per level.
+///
+/// The last step, `1/((x - a) + 1 + t_1)`, cancels: just above the
+/// transition `t_1` is about `-0.75` against `1 + (x - a)`, and the rounding
+/// of `x + 1 - a` alone cost up to 4 ulps (5.1 measured over the fraction's
+/// region for `a <= 20`). So `x - a` is an exact two-sum, the last sum and
+/// the reciprocal are double words, and the fraction is returned as one, to
+/// be rounded once with the prefactor: `Q = prefactor / denominator`, one
+/// double-word quotient. The levels' own roundings, damped on the way up,
+/// leave about 1.5 ulps; evaluating the last two levels as double words as
+/// well measured 1.0, for twice the cost of the fraction.
+fn upper_fraction(a: f64, x: f64) -> (Dw, u32) {
     let depth = fraction_depth(a, x);
-    (fraction_from(a, x, depth), depth)
+    (fraction_denominator(a, x, depth), depth)
 }
 
-/// The fraction evaluated backward from `depth`.
-pub(super) fn fraction_from(a: f64, x: f64, depth: u32) -> f64 {
+/// The fraction's denominator `(x - a) + 1 + t_1`, evaluated backward from
+/// `depth`, as a double word: the fraction is its reciprocal.
+pub(super) fn fraction_denominator(a: f64, x: f64, depth: u32) -> Dw {
+    let (d_hi, d_lo) = dw::two_sum(x, -a);
     let mut tail = 0.0;
     for k in (1..=depth).rev() {
         let i = f64::from(k);
-        let denominator = (x - a) + (2.0 * i + 1.0) + tail;
+        let denominator = d_hi + (2.0 * i + 1.0) + tail;
         tail = -i * (i - a) / denominator;
     }
-    1.0 / ((x + 1.0 - a) + tail)
+    let (s, e) = dw::two_sum(d_hi, 1.0);
+    Dw::sum(s, tail).plus(Dw::exact(e + d_lo))
+}
+
+/// `1/d` for a double word `d`, rounded.
+fn reciprocal(d: Dw) -> f64 {
+    (1.0 / d.hi) * (1.0 - d.lo / d.hi)
 }
 
 /// The depth from which [`upper_fraction`]'s backward evaluation has a
@@ -350,7 +380,7 @@ pub(super) fn evaluate_with_prefactor(a: f64, x: f64) -> (f64, f64, u32, Option<
                 return (0.0, 1.0, 0, Some(0.0));
             }
             let (sum, n) = lower_series(a, x);
-            let p = pre.scaled(sum).divided(a);
+            let p = pre.times(sum).divided(a);
             let p = libm::scalbn(p.hi + p.lo, -k);
             (
                 p,
@@ -364,8 +394,8 @@ pub(super) fn evaluate_with_prefactor(a: f64, x: f64) -> (f64, f64, u32, Option<
             if pre.hi == 0.0 {
                 return (1.0, 0.0, 0, Some(0.0));
             }
-            let (fraction, n) = upper_fraction(a, x);
-            let q = pre.scaled(fraction);
+            let (denominator, n) = upper_fraction(a, x);
+            let q = pre.over(denominator);
             let q = libm::scalbn(q.hi + q.lo, -k);
             (
                 0.5 + (0.5 - q),
@@ -412,7 +442,7 @@ pub(super) fn gamma_pq(a: f64, x: f64) -> (f64, f64) {
 /// finite when the prefactor underflows), else the quotient.
 pub(super) fn upper_scaled(a: f64, x: f64) -> f64 {
     if select(a, x) == Method::Fraction {
-        upper_fraction(a, x).0
+        reciprocal(upper_fraction(a, x).0)
     } else {
         evaluate(a, x).1 / prefactor(a, x)
     }

@@ -112,8 +112,10 @@ fn incomplete_gamma_fraction_depth_suffices() {
             continue;
         }
         let depth = incgamma::fraction_depth(a, x);
-        let value = incgamma::fraction_from(a, x, depth);
-        let deeper = incgamma::fraction_from(a, x, depth + 60);
+        let value = incgamma::fraction_denominator(a, x, depth);
+        let deeper = incgamma::fraction_denominator(a, x, depth + 60);
+        // The fraction is the reciprocal of the denominator.
+        let (value, deeper) = (value.hi + value.lo, deeper.hi + deeper.lo);
         let change = (value / deeper - 1.0).abs() / f64::EPSILON;
         assert!(change <= 2.0, "a = {a}, x = {x}, depth {depth}: {change}");
         worst = worst.max(change);
