@@ -4,6 +4,44 @@ All notable changes to Eunomia are documented here.
 
 ## [Unreleased]
 
+## [0.13.12] - 2026-12-21
+
+### Added
+
+- [patch] Regularized incomplete gamma and beta functions and their inverses
+  as provided methods on `FloatElement`, for Tyche's distribution functions
+  (normal, gamma and chi-square, Poisson, beta, Student t, F and binomial
+  CDFs, survival functions and quantiles); see
+  `docs/design/incomplete-gamma-beta.md`.
+  - `ln_beta(b)`: `ln B(a, b)`, accurate when one argument is large
+    (`ln Gamma(b) - ln Gamma(a + b)` is never formed).
+  - `gamma_p(x)`, `gamma_q(x)`: `P(a, x)` and `Q(a, x)`, each accurate in its
+    own tail. Power series, Legendre's continued fraction, Temme's small-`a`
+    form and Temme's uniform expansion for `a > 20` near the transition, so
+    the work stays bounded for `a` up to `1e8` and beyond.
+  - `ibeta(b, x)`, `ibetac(b, x)`: `I_x(a, b)` and `1 - I_x(a, b)`, each
+    accurate in its own tail, by the `BRATIO` (TOMS 708) expansions with
+    Temme's asymptotic expansion for large `a` and `b`.
+  - `gamma_p_inv(p)`, `gamma_q_inv(q)`, `ibeta_inv(b, p)`, `ibetac_inv(b, q)`:
+    Halley's method on the logarithm of the smaller tail from
+    Wilson-Hilferty, power-form and Cephes `incbi` estimates, accurate for
+    tail probabilities down to the smallest normal numbers.
+  - The prefactors `x^a e^-x / Gamma(a)` and `x^a y^b / B(a, b)` come from a
+    double-word exponent, so deep tails near `1e-300` stay within a few ulps
+    rather than losing the hundreds an exponent near 700 would cost.
+    Measured against 50-digit mpmath references at exact binary inputs:
+    at most 4.95 ulps for `P`/`Q` and 4.79 for `I_x`/`1 - I_x` on the
+    fixtures (about 4 and 8 on further random points), roots within 4 and
+    8 ulps scaled by their conditioning; `f32` results within 0.495 `f32`
+    ulps. These are measured, not derived, bounds.
+  - `f64` and `F64` evaluate natively; `f32`, `F32` and the reduced formats
+    widen exactly, evaluate in `f64` and round once.
+  - Release `f64` timings (x86-64, no `fma` target feature): forward gamma
+    145 to 370 ns, forward beta 110 ns to 1.6 us, `ln_beta` 90 ns, inverses
+    0.25 to 3.8 us. No allocation; every loop has a cap and a measured
+    worst case (94 terms for the gamma fraction, 113 for the beta series,
+    14 Halley steps).
+
 ## [0.13.11] - 2026-12-21
 
 ### Added

@@ -453,51 +453,60 @@ fn single_precision_and_reduced_formats_round_the_double_result_once() {
 /// Rows whose inputs are binary32 values: the `f32` result is within one
 /// `f32` ulp of the 50-digit reference (half an ulp from the final rounding,
 /// plus the few `f64` ulps of the evaluation, which can tip a near-tie).
+/// Measured: at most 0.495 `f32` ulps on 535 values.
 #[test]
 fn single_precision_is_within_one_ulp_of_mpmath() {
-    let f32_ulp = |r: f32| f32::from_bits(r.abs().to_bits() + 1) - r.abs();
+    let f32_ulp = |r: f64| {
+        let r = (r as f32).abs();
+        f64::from(f32::from_bits(r.to_bits() + 1) - r)
+    };
     let mut checked = 0;
+    let mut worst = 0.0_f64;
+    let mut measure = |computed: f32, reference: f64, context: &str| {
+        if reference.abs() >= f64::from(f32::MIN_POSITIVE) {
+            let error = (f64::from(computed) - reference).abs() / f32_ulp(reference);
+            assert!(
+                error <= 1.0,
+                "{context}: {computed:e} vs {reference:e} ({error} ulps)"
+            );
+            worst = worst.max(error);
+            checked += 1;
+        }
+    };
     for row in &fixtures::GAMMA {
-        let [a, x, p_hi, _, q_hi, _] = *row;
+        let [a, x, p_hi, p_lo, q_hi, q_lo] = *row;
         if f64::from(a as f32) != a || f64::from(x as f32) != x {
             continue;
         }
-        for (computed, reference) in [
-            (FloatElement::gamma_p(a as f32, x as f32), p_hi as f32),
-            (FloatElement::gamma_q(a as f32, x as f32), q_hi as f32),
-        ] {
-            if reference.abs() >= f32::MIN_POSITIVE {
-                assert!(
-                    (computed - reference).abs() <= f32_ulp(reference),
-                    "{a} {x}"
-                );
-                checked += 1;
-            }
-        }
+        let context = format!("a = {a:e}, x = {x:e}");
+        measure(
+            FloatElement::gamma_p(a as f32, x as f32),
+            p_hi + p_lo,
+            &context,
+        );
+        measure(
+            FloatElement::gamma_q(a as f32, x as f32),
+            q_hi + q_lo,
+            &context,
+        );
     }
     for row in &fixtures::BETA {
-        let [a, b, x, i_hi, _, c_hi, _] = *row;
+        let [a, b, x, i_hi, i_lo, c_hi, c_lo] = *row;
         if f64::from(a as f32) != a || f64::from(b as f32) != b || f64::from(x as f32) != x {
             continue;
         }
-        for (computed, reference) in [
-            (
-                FloatElement::ibeta(a as f32, b as f32, x as f32),
-                i_hi as f32,
-            ),
-            (
-                FloatElement::ibetac(a as f32, b as f32, x as f32),
-                c_hi as f32,
-            ),
-        ] {
-            if reference.abs() >= f32::MIN_POSITIVE {
-                assert!(
-                    (computed - reference).abs() <= f32_ulp(reference),
-                    "{a} {b} {x}"
-                );
-                checked += 1;
-            }
-        }
+        let context = format!("a = {a:e}, b = {b:e}, x = {x:e}");
+        measure(
+            FloatElement::ibeta(a as f32, b as f32, x as f32),
+            i_hi + i_lo,
+            &context,
+        );
+        measure(
+            FloatElement::ibetac(a as f32, b as f32, x as f32),
+            c_hi + c_lo,
+            &context,
+        );
     }
+    println!("f32: {checked} values, max {worst:.3} f32 ulps");
     assert!(checked > 500, "{checked}");
 }
