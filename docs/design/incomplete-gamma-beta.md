@@ -66,9 +66,13 @@ about 700 ulps however accurate each term is. Instead:
   `sqrt(min(a, b))`. Near the mean of a skewed pair (`b/a` from about
   `1e16`, where `y` holds all its information in the low word) that was
   587 ulps at `1 - I_1.002e-16(1e6, 1e22)` and the wrong tail at
-  `I_1e-230(1e60, 1e290)` (1/2 for 1); the forward functions are otherwise
-  unchanged by it (bit-identical on 200 000 random points with parameters
-  up to `1e5`).
+  `I_1e-230(1e60, 1e290)` (1/2 for 1). Of `(a + b) x` and `(a + b) y`, the
+  side of the exact input is formed from exact products as well: taken as
+  `a - lambda` it kept only `lambda`'s low word, a relative `2^-53` once
+  `(a + b) x < 2^-53 a`, which `a ln(px/a)` multiplied by `a` (20 ulps at
+  `I_1.39e-20(12.2, 4390)`). With both, ordinary inputs give the outputs of
+  the code before this change (bit-identical on 150 000 random beta points
+  with parameters from `1e-3` to `1e5`).
 - The gamma prefactor and the beta prefactor for `max(a, b) >= 10` are
   double words too: `m exp(-hi) (1 - lo)` with the scale `m` a double word,
   rounded once together with the sum or fraction they multiply (a rounding
@@ -424,8 +428,8 @@ checked against the same references): 72 000 gamma points (`a` from 1e-3 to
 points (parameters from 1e-3 to 1e5, a sixth in each targeted region, and
 4000 more in each of the first two), 16 000
 in the `apser` region, 80 000 `ln_beta` pairs (these with the code before the
-third review; the forward functions' outputs since are bit-identical on
-200 000 fresh beta points with parameters up to `1e5`, and the gamma
+third review; the forward beta outputs since are bit-identical to it on
+150 000 fresh points with parameters from `1e-3` to `1e5`, and the gamma
 function and `ln_beta` are unchanged); 1200 skewed beta points near the mean
 (the smaller parameter from 100 to `1e60`, the larger `1e15` to `1e250`
 times it, at `x0 + k sd` for `k` in `[-8, 8]` or at the doubles around
@@ -445,7 +449,7 @@ at least 1.3 more; it is still a measurement, not a bound:
 | `gamma_q` | same | 1.76; 2.39; 1.79; 1.37 | 3.29; 3.70; 3.70; 1.44 | 5; 5; 5; 3 |
 | `ibeta` | by parameter size (the ten ordinary regions in `incomplete.rs`) | 2.20 to 4.18 | 3.04 to 6.45 | 8 |
 | `ibetac` | same | 1.88 to 4.87 | 3.33 to 6.07 | 8 |
-| `ibeta`; `ibetac` | skewed pairs near the mean (min at least 40, max at least `1e12` min) | 2.12; 3.80 | 3.14; 5.31 | 5; 7 |
+| `ibeta`; `ibetac` | skewed pairs near the mean (min at least 40, max at least `1e12` min) | 2.12; 3.80 | 5.24; 5.38 | 7; 7 |
 | `ibeta`; `ibetac` | a parameter from `1e-300` to `1e-3` | (in the above) | 1.71; 1.39 | 3; 3 |
 | `ibetac` | `apser`, `a < 2.2e-16 min(1, b)` | (in the above) | 1.68 | 3 |
 | `ln_beta` | `abs(ln B) >= 1`; near a zero (units of `2^-53`) | 1.17; 0.99 | 2.44; 1.94 | 4; 3 |
@@ -474,7 +478,10 @@ random maxima are: `ibeta` 5.18, 6.45, 5.27, 4.93, 5.59, 3.37, 3.04, 3.17,
 3.05, 4.26; `ibetac` 5.53, 6.07, 5.03, 4.85, 4.77, 3.42, 3.96, 3.62, 3.33,
 5.31 (in the order of `BETA_REGIONS`, before the skewed region). Skewed:
 `ibetac` 5.31 at `(7.98e8, 1.51e254, 5.29e-246)` and `ibeta` 3.14 at
-`(1.51e20, 1.05e183, 1.44e-163)`, both `basym`. Inverses: `gamma_q_inv`
+`(1.51e20, 1.05e183, 1.44e-163)`, both `basym`; an independent review's
+13 400 further skewed points (mirrored ones, `x` near 1, were under-sampled
+here) reached `ibeta` 5.24 at `(3.45e33, 8.80e18, 0.9999999999999974)` and
+`ibetac` 5.38, so the stated values are 7. Inverses: `gamma_q_inv`
 3.27 at `(0.522, 0.185)` (as before the third review; the conditioning
 there is below 1), `ibetac_inv` 3.17 at `(0.00213, 0.332, 0.354)`, a root of
 `1.09e-88` with conditioning 257 whose own computed tail is 3 ulps from the

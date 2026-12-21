@@ -45,7 +45,9 @@ All notable changes to Eunomia are documented here.
     `f64::MAX`, so results near the mean of parameters from `1e299` up do
     not depend on the `fma` target feature. `a - (a + b) x` is formed from
     whichever of `x` and `1 - x` is exact, with exact products, so that a
-    skewed pair (`b/a` up to `1e250`) keeps its tail near the mean. Neither
+    skewed pair (`b/a` up to `1e250`) keeps its tail near the mean, and the
+    side of `(a + b) x` that can be tiny comes from exact products too, so
+    deep tails keep full accuracy. Neither
     tail is formed as `1 -` a value much above 1/2 for `min(a, b) <= 1`, or
     above `1 - 1/e` for `a, b > 1`.
     Measured against 50-digit mpmath references at exact binary inputs, on
@@ -54,8 +56,8 @@ All notable changes to Eunomia are documented here.
     (`b/a` from `1e15` to `1e250`, quadrature references), 2000 with a
     parameter from `1e-300` to `1e-3`, and 2500 inverse targets: at most
     2.73 ulps for `P` and 3.70 for `Q`, 6.45 for `I_x` and 6.07 for
-    `1 - I_x` (worst with a parameter below 1), 3.14 and 5.31 for skewed
-    pairs (`basym`), 1.68 in the `apser` region, `ln_beta` within 2.44 ulps
+    `1 - I_x` (worst with a parameter below 1), 5.24 and 5.38 for skewed
+    pairs (`basym`, including mirrored points found in review), 1.68 in the `apser` region, `ln_beta` within 2.44 ulps
     (1.94 units of `2^-53` near its zeros), roots within 3.27 (gamma) and
     3.91 (beta) ulps scaled by their conditioning and correctly rounded
     where the distribution is narrower than the spacing of the root (400

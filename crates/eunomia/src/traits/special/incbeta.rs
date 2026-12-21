@@ -115,10 +115,6 @@ impl Arg {
 /// deviate: 309 ulps in a tail of `1e-288` at
 /// `I_1.19e-26(5.0e37, 4.2e63)`.
 pub(super) fn lambda(a: f64, b: f64, arg: Arg) -> Dw {
-    let product = |p: f64, q: f64| {
-        let (hi, lo) = dw::two_prod(p, q);
-        Dw { hi, lo }
-    };
     if arg.x <= arg.y {
         Dw::exact(a)
             .minus(product(b, arg.x))
@@ -128,6 +124,12 @@ pub(super) fn lambda(a: f64, b: f64, arg: Arg) -> Dw {
             .minus(Dw::exact(b))
             .plus(product(b, arg.y))
     }
+}
+
+/// The exact product `p q` as a double word.
+fn product(p: f64, q: f64) -> Dw {
+    let (hi, lo) = dw::two_prod(p, q);
+    Dw { hi, lo }
 }
 
 /// `a (t - ln(1 + t))` with `1 + t = r = p / a`, all double words. Where
@@ -151,12 +153,26 @@ pub(super) const RATIO_MAX: f64 = 1e280;
 /// `a phi(x/x0) + b phi(y/y0)`, `phi(l) = l - 1 - ln l`, `x0 = a/(a+b)`:
 /// the exponent with `x^a y^b = x0^a y0^b exp(-E)`.
 ///
-/// `lambda` ([`lambda`]) carries the cancellation; `(a + b) x = a - lambda`
-/// and `(a + b) y = b + lambda` follow from it.
+/// `lambda` ([`lambda`]) carries the cancellation. Of `(a + b) x` and
+/// `(a + b) y`, the side of the exact input (the smaller of `x` and `y`) is
+/// formed from exact products, because it can be tiny: taken as `a - lambda`
+/// it would keep only `lambda`'s low word, a relative `2^-53` once
+/// `(a + b) x < 2^-53 a`, and `a ln(px/a)` would carry `a` times that (20
+/// ulps measured at `I_1.39e-20(12.2, 4390)`). The other side is at least
+/// `(a + b)/2` and follows from `lambda` without cancelling.
 pub(super) fn beta_exponent(a: f64, b: f64, arg: Arg) -> Dw {
     let l = lambda(a, b, arg);
-    let px = Dw::exact(a).minus(l);
-    let py = Dw::exact(b).plus(l);
+    let (px, py) = if arg.x <= arg.y {
+        (
+            product(a, arg.x).plus(product(b, arg.x)),
+            Dw::exact(b).plus(l),
+        )
+    } else {
+        (
+            Dw::exact(a).minus(l),
+            product(a, arg.y).plus(product(b, arg.y)),
+        )
+    };
     let ea = weighted_exponent(a, l.negated().divided(a), px.divided(a), px);
     let eb = weighted_exponent(b, l.divided(b), py.divided(b), py);
     ea.plus(eb)

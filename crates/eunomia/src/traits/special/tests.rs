@@ -719,3 +719,79 @@ fn well_conditioned_roots_are_the_nearer_double() {
         "{farther:?} of {checked:?}"
     );
 }
+
+/// Units in the last place between two positive finite doubles.
+fn ulps_apart(value: f64, reference: f64) -> u64 {
+    value.to_bits().abs_diff(reference.to_bits())
+}
+
+/// Deep lower tails with `(a + b) x` below `2^-53 a`, where `(a + b) x` must
+/// come from exact products rather than from `a - lambda`'s low word (20
+/// ulps measured at the first row when it did not). References are mpmath
+/// 1.4.1 `betainc(a, b, 0, x, regularized=True)` at 80 digits, rounded once.
+#[test]
+fn deep_lower_tails_keep_the_small_side_exact() {
+    use crate::FloatElement;
+    for (a, b, x, reference) in [
+        (
+            12.206_229_749_052_103,
+            4_390.346_394_878_332,
+            1.386_465_054_301_962_7e-20,
+            1.473_003_497_266_701_4e-207,
+        ),
+        (
+            17.443_485_159_809_487,
+            30.871_417_088_505_403,
+            1.275_823_696_972_098_6e-17,
+            8.119_404_814_075_618e-283,
+        ),
+        (
+            10.696_862_895_588_342,
+            0.062_207_084_650_982_79,
+            1.215_269_186_648_330_2e-26,
+            4.255_562_806_386_509e-280,
+        ),
+        (15.25, 900.5, 1e-22, 1.559_638_004_009_642_2e-303),
+        (11.0, 37.75, 3e-19, 3.752_677_801_068_842e-194),
+    ] {
+        let value = FloatElement::ibeta(a, b, x);
+        assert!(
+            ulps_apart(value, reference) <= 2,
+            "I_{x}({a}, {b}) = {value}"
+        );
+        // The mirror takes the other side of the same selection.
+        let mirrored = FloatElement::ibetac(b, a, 1.0 - x);
+        assert!(
+            ulps_apart(mirrored, reference) <= 3 || x < f64::EPSILON,
+            "1 - I_(1-{x})({b}, {a}) = {mirrored}"
+        );
+    }
+}
+
+/// Inverse paths that only these inputs reach: an estimate that underflows
+/// must still be refined to a nonzero root; a root below half the least
+/// subnormal is zero, not the least subnormal; and a downward step of
+/// hundreds in `ln x` must go through `exp`, not `expm1`.
+#[test]
+fn inverse_underflow_paths_give_the_reference_roots() {
+    use crate::FloatElement;
+    let root = FloatElement::ibetac_inv(
+        3.720_715_711_800_647e-18,
+        3.063_229_570_707_800_3e246,
+        5.804_529_436_357_535e-141,
+    );
+    assert!(
+        ulps_apart(root, 9.047_481_013_126_781e-245) <= 1,
+        "root {root}"
+    );
+    assert_eq!(FloatElement::gamma_q_inv(1e-300, 1e-100), 0.0);
+    assert_eq!(FloatElement::ibetac_inv(1e-300, 10.0, 1e-100), 0.0);
+    let (a, b, q) = (
+        8.994_096_902_034_793e-119,
+        1.024_173_040_879_242e196,
+        2.679_227_215_666_42e-67,
+    );
+    let root = FloatElement::ibetac_inv(a, b, q);
+    let tail = |x: f64| FloatElement::ibetac(a, b, x);
+    assert!(brackets(&tail, false, q, root, 1.0), "root {root}");
+}
