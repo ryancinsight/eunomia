@@ -583,6 +583,56 @@ fn basym(a: f64, b: f64, arg: Arg) -> f64 {
     dw::exp_neg_scaled(f.plus(Dw::exact(bcorr)), E0 * sum)
 }
 
+/// `I_x0(a0, b0)` computed directly for `min(a0, b0) <= 1`, `x0 <= 1/2`
+/// (outside the `fpser` and `apser` regions): `bpser` while its terms do
+/// not cancel (`b0 <= 2` or `b0 x0 <= 0.7`; and for `b0 >= 40`, where
+/// [`evaluate`] never asks for this tail beyond `b0 x0 = 0.7`), else
+/// `bpser` for the fractional part of `b0` plus the finite sum `bup` up to
+/// `b0`.
+fn lower_small(
+    a0: f64,
+    b0: f64,
+    arg0: Arg,
+    count: &mut dyn FnMut((f64, u32)) -> f64,
+) -> (f64, Method) {
+    if b0 <= 2.0 || b0 * arg0.x <= 0.7 || b0 >= 40.0 {
+        return (count(bpser(a0, b0, arg0)), Method::Bpser);
+    }
+    let mut n = libm::floor(b0);
+    let mut b_frac = b0 - n;
+    if b_frac == 0.0 {
+        n -= 1.0;
+        b_frac = 1.0;
+    }
+    let w = bup(b_frac, a0, arg0.swapped(), n as u32);
+    (w + count(bpser(a0, b_frac, arg0)), Method::BupBpser)
+}
+
+/// `1 - I_x0(a0, b0)` computed directly for `min(a0, b0) <= 1`,
+/// `x0 <= 1/2`: `bpser` on the complement from `x0 = 0.3` on (from 0.29
+/// for `b0 > 1`, as in `BRATIO`), `bgrat` for `b0 > 15`, else `bup` up to
+/// `b0 + 20` and `bgrat` from there.
+fn upper_small(
+    a0: f64,
+    b0: f64,
+    arg0: Arg,
+    count: &mut dyn FnMut((f64, u32)) -> f64,
+) -> (f64, Method) {
+    let x0 = arg0.x;
+    let threshold = if b0 > 1.0 { 0.29 } else { 0.3 };
+    if x0 >= threshold {
+        (
+            count(bpser(b0, a0, arg0.swapped())),
+            Method::BpserComplement,
+        )
+    } else if b0 > 15.0 {
+        (bgrat(b0, a0, arg0.swapped(), 0.0), Method::Bgrat)
+    } else {
+        let w1 = bup(b0, a0, arg0.swapped(), 20);
+        (bgrat(b0 + 20.0, a0, arg0.swapped(), w1), Method::BupBgrat)
+    }
+}
+
 /// The expansion [`evaluate`] used, for the tests and the design note.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Method {
@@ -653,40 +703,41 @@ pub(super) fn evaluate(a: f64, b: f64, x: f64) -> Evaluation {
         } else if a0 < EPS.min(EPS * b0) && b0 * x0 <= 1.0 {
             upper(count(apser(a0, b0, arg0)), Method::Apser)
         } else {
-            let direct = if a0.max(b0) > 1.0 {
-                if b0 <= 1.0 {
-                    Some(lower(count(bpser(a0, b0, arg0)), Method::Bpser))
-                } else if x0 >= 0.29 {
-                    Some(upper(
-                        count(bpser(b0, a0, arg0.swapped())),
-                        Method::BpserComplement,
-                    ))
-                } else if x0 < 0.1 && libm::pow(x0 * b0, a0) <= 0.7 {
-                    Some(lower(count(bpser(a0, b0, arg0)), Method::Bpser))
-                } else if b0 > 15.0 {
-                    Some(upper(bgrat(b0, a0, arg0.swapped(), 0.0), Method::Bgrat))
-                } else {
-                    None
-                }
-            // `BRATIO` takes `x0^a0 <= 0.9` here, so an `I_x` up to about
-            // 0.9 was computed directly and its complement, down to 0.1,
-            // inherited ten times its relative error (26 ulps measured at
-            // a = 0.004, b = 0.74). From 0.5 on the expansions below compute
-            // that complement directly.
-            } else if a0 >= 0.2_f64.min(b0) || libm::pow(x0, a0) <= 0.5 {
-                Some(lower(count(bpser(a0, b0, arg0)), Method::Bpser))
-            } else if x0 >= 0.3 {
-                Some(upper(
-                    count(bpser(b0, a0, arg0.swapped())),
-                    Method::BpserComplement,
-                ))
+            // `BRATIO`'s choice of the tail to compute, then the other one
+            // directly if that tail came out above 1/2, so that neither is
+            // ever `1 -` a value above 1/2 (which costs up to
+            // `w/(1 - w)` times its relative error: `BRATIO`'s `x0^a0 <=
+            // 0.9` left a complement down to 0.1, 26 ulps measured at
+            // a = 0.004, b = 0.74, and its `a0 >= min(0.2, b0)` one of
+            // 0.15, 17 ulps at a = 0.87, b = 0.23, x = 0.54).
+            let direct_lower =
+                |count: &mut dyn FnMut((f64, u32)) -> f64| lower_small(a0, b0, arg0, count);
+            let direct_upper =
+                |count: &mut dyn FnMut((f64, u32)) -> f64| upper_small(a0, b0, arg0, count);
+            let first_lower = if a0.max(b0) > 1.0 {
+                // `I_x <= x^a0 <= 1/2` for `b0 <= 1`.
+                b0 <= 1.0 || (x0 < 0.1 && libm::pow(x0 * b0, a0) <= 0.7)
             } else {
-                None
+                // `I_x <= x^a0` for `b0 <= 1`.
+                libm::pow(x0, a0) <= 0.5 || a0 >= 0.2_f64.min(b0)
             };
-            direct.unwrap_or_else(|| {
-                let w1 = bup(b0, a0, arg0.swapped(), 20);
-                upper(bgrat(b0 + 20.0, a0, arg0.swapped(), w1), Method::BupBgrat)
-            })
+            if first_lower {
+                let (w, m) = direct_lower(&mut count);
+                if w <= 0.5 {
+                    lower(w, m)
+                } else {
+                    let (w1, m) = direct_upper(&mut count);
+                    upper(w1, m)
+                }
+            } else {
+                let (w1, m) = direct_upper(&mut count);
+                if w1 <= 0.5 {
+                    upper(w1, m)
+                } else {
+                    let (w, m) = direct_lower(&mut count);
+                    lower(w, m)
+                }
+            }
         };
         let (lower, upper) = if swap { (w1, w) } else { (w, w1) };
         return Evaluation {
