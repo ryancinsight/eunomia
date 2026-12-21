@@ -28,7 +28,7 @@ fn beta_conditioning(a: f64, b: f64, t: f64, x: f64) -> f64 {
 
 #[test]
 fn gamma_inverses_match_mpmath_roots() {
-    // Measured: 1.26 and 1.24 conditioned ulps.
+    // Measured: 1.26 and 1.40 conditioned ulps.
     let mut worst = Worst::new("gamma_p_inv/gamma_q_inv", &[("lower", 3.0), ("upper", 3.0)]);
     for row in &fixtures::GAMMA_INVERSE {
         let [a, t, upper, hi, lo] = *row;
@@ -56,8 +56,8 @@ fn gamma_inverses_match_mpmath_roots() {
 
 #[test]
 fn beta_inverses_match_mpmath_roots() {
-    // Measured: 2.51 and 1.72 conditioned ulps.
-    let mut worst = Worst::new("ibeta_inv/ibetac_inv", &[("lower", 4.0), ("upper", 3.0)]);
+    // Measured: 3.91 and 2.46 conditioned ulps.
+    let mut worst = Worst::new("ibeta_inv/ibetac_inv", &[("lower", 5.0), ("upper", 4.0)]);
     for row in &fixtures::BETA_INVERSE {
         let [a, b, t, upper, hi, lo] = *row;
         let upper = upper == 1.0;
@@ -88,6 +88,44 @@ fn beta_inverses_match_mpmath_roots() {
         );
     }
     worst.report();
+}
+
+/// From `a = 1e25` (and `a, b` from `1e25` for the beta function) the
+/// distribution is no wider than about `1000` spacings of its root, and the
+/// fixtures' roots are the normal quantile with its first Cornish-Fisher
+/// term, accurate to far below an ulp: the inverses return the correctly
+/// rounded root there, also where the tails at the neighbouring doubles have
+/// saturated to 0 and 1.
+#[test]
+fn narrow_distribution_roots_are_correctly_rounded() {
+    let mut checked = 0;
+    for row in &fixtures::GAMMA_INVERSE {
+        let [a, t, upper, hi, _] = *row;
+        if a < 1e24 {
+            continue;
+        }
+        let x = if upper == 1.0 {
+            FloatElement::gamma_q_inv(a, t)
+        } else {
+            FloatElement::gamma_p_inv(a, t)
+        };
+        assert_eq!(x, hi, "a = {a:e}, t = {t:e}, upper = {upper}");
+        checked += 1;
+    }
+    for row in &fixtures::BETA_INVERSE {
+        let [a, b, t, upper, hi, _] = *row;
+        if a.min(b) < 1e24 {
+            continue;
+        }
+        let x = if upper == 1.0 {
+            FloatElement::ibetac_inv(a, b, t)
+        } else {
+            FloatElement::ibeta_inv(a, b, t)
+        };
+        assert_eq!(x, hi, "a = {a:e}, b = {b:e}, t = {t:e}, upper = {upper}");
+        checked += 1;
+    }
+    assert!(checked >= 40, "{checked}");
 }
 
 /// The returned root brackets the target between its neighbours, allowing

@@ -385,6 +385,8 @@ def _beta_fraction(a, b, x):
 def beta_reference(a, b, x):
     """(I_x(a, b), 1 - I_x(a, b)) at exact binary64 inputs, each tail
     computed directly from its own continued fraction."""
+    if min(a, b) > 1e30:
+        return huge_beta_reference(a, b, x)
     # The complement of a tail for a parameter p near 0 is about p: keep 80
     # digits beside it.
     smallest = min(a, b)
@@ -447,6 +449,7 @@ def gamma_points():
         for a in [0.001, 0.3, 0.300_000_000_000_000_04]:
             rows.append((a, x))
     rows += random_gamma_points(400)
+    rows += targeted_gamma_points(240)
     return rows
 
 
@@ -473,6 +476,24 @@ def random_gamma_points(count):
             a, x = 10 ** rng.uniform(-3, 4), 10 ** rng.uniform(-3, 4.5)
         if x > 0:
             rows.append((a, x))
+    return rows
+
+
+def targeted_gamma_points(count):
+    """Seeded draws where the measured errors were largest: a from 8 to 20
+    at x within 3 sqrt(a) of a (the series below the switch, the fraction
+    just above it), and the fraction for a from 20 to 200 between 1.4 a and
+    2 a, just outside Temme's region."""
+    rng = random.Random(0x5EED_6A34)
+    rows = []
+    while len(rows) < count:
+        if len(rows) % 3 < 2:
+            a = rng.uniform(8, 20)
+            x = a + rng.uniform(-3, 3) * math.sqrt(a)
+        else:
+            a = rng.uniform(20, 200)
+            x = a * rng.uniform(1.4, 2.0)
+        rows.append((a, x))
     return rows
 
 
@@ -513,7 +534,13 @@ def beta_points():
     for a, b, x in [(1e-17, 1e6, 1e-6), (2e-16, 10.0, 1e-300), (2.2e-16, 1e6, 1e-300),
                     (1e-300, 2.0, 0.5), (1e-300, 1e6, 5e-7), (1e-20, 0.5, 0.3)]:
         rows.append((a, b, x))
+    # Results just above the normal range, whose scaled prefactors in bup and
+    # bpser were subnormal: 1 - I there is 4.18e-308.
+    rows.append((9.00765051035516, 786.4329890912062, 0.6130415709635839))
+    rows.append((121.4969153983498, 0.01137519314683538, 0.7035049856797916))
     rows += random_beta_points(600)
+    rows += targeted_beta_points(360)
+    rows += huge_beta_points()
     return rows
 
 
@@ -538,6 +565,72 @@ def random_beta_points(count):
     return rows
 
 
+def targeted_beta_points(count):
+    """Seeded draws where the measured errors were largest: a0 in [0.2,
+    0.35], b0 in [0.7, 1] and x0 in [0.35, 0.5], where BRATIO's selection
+    left a complement of 0.15 (half of them mirrored, x0 = 1 - x); the
+    smaller parameter in [6, 12) against a larger one in [10, 1e4] (the
+    prefactor's parameter shift, bpser and bfrac); and both parameters
+    below 1."""
+    rng = random.Random(0x5EED_1B7B)
+    rows = []
+    while len(rows) < count:
+        kind = len(rows) % 3
+        if kind == 0:
+            a0, b0, x0 = rng.uniform(0.2, 0.35), rng.uniform(0.7, 1.0), rng.uniform(0.35, 0.5)
+            rows.append((a0, b0, x0) if rng.random() < 0.5 else (b0, a0, 1 - x0))
+            continue
+        if kind == 1:
+            small, large = rng.uniform(6, 12), 10 ** rng.uniform(1, 4)
+            a, b = (small, large) if rng.random() < 0.5 else (large, small)
+        else:
+            a, b = 10 ** rng.uniform(-2, 0), 10 ** rng.uniform(-2, 0)
+        mean = a / (a + b)
+        sd = math.sqrt(a * b / ((a + b) ** 2 * (a + b + 1)))
+        x = mean + rng.uniform(-8, 8) * sd if rng.random() < 0.6 else rng.random()
+        if 0 < x < 1:
+            rows.append((a, b, x))
+    return rows
+
+
+def huge_beta_points():
+    """The doubles nearest the mean a/(a + b) and three on each side, for
+    a != b from 1e300 to 1e306 and for sums that overflow, where the
+    distribution is far narrower than their spacing (huge_beta_reference)."""
+    rng = random.Random(0x5EED_1B7C)
+    rows = []
+    for k in range(12):
+        if k % 3 == 2:
+            a, b = rng.uniform(0.5, 1) * sys.float_info.max, rng.uniform(0.5, 1) * sys.float_info.max
+        else:
+            scale = 10 ** rng.uniform(300, 306)
+            a, b = scale * rng.uniform(0.1, 1), scale * rng.uniform(0.1, 1)
+        with mp.workdps(40):
+            x = float(mp.mpf(a) / (mp.mpf(a) + mp.mpf(b)))
+        xs = [x]
+        down = up = x
+        for _ in range(3):
+            down, up = math.nextafter(down, 0), math.nextafter(up, 1)
+            xs += [down, up]
+        rows += [(a, b, v) for v in sorted(xs)]
+    return rows
+
+
+def huge_beta_reference(a, b, x):
+    """(I_x, 1 - I_x) for parameters above 1e30, where the continued fraction
+    would need about sqrt(a) terms: the normal deviate of x is then beyond
+    60 (both tails 0 or 1 in binary64) unless x is the exact mean, 1/2 for
+    a = b, where I_x = 1/2 by symmetry."""
+    with mp.workdps(400):
+        a_m, b_m, x_m = mp.mpf(a), mp.mpf(b), mp.mpf(x)
+        mean = a_m / (a_m + b_m)
+        if a == b and x == 0.5:
+            return mp.mpf(1) / 2, mp.mpf(1) / 2
+        z = (x_m - mean) / mp.sqrt(a_m * b_m / (a_m + b_m) ** 3)
+        assert abs(z) > 60, (a, b, x)
+        return (mp.mpf(1), mp.mpf(0)) if z > 0 else (mp.mpf(0), mp.mpf(1))
+
+
 def ln_beta_points():
     values = [1e-300, 1e-3, 0.5, 1.0, 3.5, 9.75, 10.0, 20.0, 1e3, 1e6, 1e10, 1e15, 1e100, 1e300]
     rows = [(a, b) for i, a in enumerate(values) for b in values[i:]]
@@ -545,6 +638,18 @@ def ln_beta_points():
     for k in range(150):
         top = [1, 1.3, 8][k % 3]
         rows.append((10 ** rng.uniform(-3, top), 10 ** rng.uniform(-3, top)))
+    # One parameter from 1e10 to 1e300 against one below 20, where ln Gamma(a)
+    # and a ln b cancel, and pairs within 1e-3 of the curve B(a, b) = 1.
+    rng = random.Random(0x5EED_10B8)
+    for k in range(120):
+        if k % 2:
+            big, small = 10 ** rng.uniform(10, 300), 10 ** rng.uniform(-3, 1.3)
+            rows.append((big, small) if rng.random() < 0.5 else (small, big))
+        else:
+            a = 10 ** rng.uniform(-0.5, 0.9)
+            with mp.workdps(30):
+                b = float(mp.findroot(lambda t: mp.beta(a, t) - 1, 1.0 / a if a > 1 else 1.0))
+            rows.append((a, b * (1 + rng.uniform(-1e-3, 1e-3))))
     return rows
 
 
@@ -574,16 +679,45 @@ def solve_root(tail, target, low, high):
     return v
 
 
+def random_target(rng):
+    """A target: log-uniform from 1e-300 or uniform up to 1/2."""
+    return 10 ** rng.uniform(-300, -0.302) if rng.random() < 0.4 else rng.uniform(1e-6, 0.5)
+
+
+# Parameters from which the inverse references are the normal quantile with
+# its first Cornish-Fisher term (narrow_gamma_root, narrow_beta_root): the
+# next terms are below 1e-4 of an ulp of the root there.
+NARROW = 1e24
+
+
 def gamma_inverse_points():
     rows = []
     for a in [1e-3, 0.1, 0.5, 1.0, 2.5, 7.25, 20.5, 100.0, 1e4, 1e6, 1e8]:
         for t in [1e-300, 1e-100, 1e-20, 1e-5, 0.01, 0.3, 0.5]:
             for upper in [False, True]:
                 rows.append((a, t, upper))
+    rng = random.Random(0x5EED_6A35)
+    for k in range(80):
+        rows.append((10 ** rng.uniform(-3, 7), random_target(rng), k % 2 == 1))
+    # Distributions about as narrow as the spacing of the root, and narrower.
+    for k in range(24):
+        a = 10 ** rng.uniform(25, 300)
+        rows.append((a, [1e-300, 1e-20, 0.01, 0.3, 0.5, 0.5][k % 6], k % 2 == 1))
     return rows
 
 
+def narrow_gamma_root(a, t, upper):
+    """x = a + z sqrt(a) + (z^2 - 1)/3 with Phi(z) = t (lower) or 1 - t."""
+    with mp.workdps(400):
+        z = mp.sqrt(2) * mp.erfinv(2 * mp.mpf(t) - 1)
+        z = -z if upper else z
+        a_m = mp.mpf(a)
+        return a_m + z * mp.sqrt(a_m) + (z * z - 1) / 3
+
+
 def gamma_inverse_reference(a, t, upper):
+    if a >= NARROW:
+        return narrow_gamma_root(a, t, upper)
     a_m = mp.mpf(a)
 
     def tail(v):
@@ -603,10 +737,34 @@ def beta_inverse_points():
             for t in [1e-300, 1e-50, 1e-8, 0.05, 0.5]:
                 for upper in [False, True]:
                     rows.append((a, b, t, upper))
+    rows.append((0.142063, 1.29872, 0.292778, True))
+    rng = random.Random(0x5EED_1B7D)
+    for k in range(120):
+        a, b = 10 ** rng.uniform(-3, 5), 10 ** rng.uniform(-3, 5)
+        rows.append((a, b, random_target(rng), k % 2 == 1))
+    for k in range(24):
+        scale = 10 ** rng.uniform(25, 300)
+        a, b = scale * rng.uniform(0.1, 1), scale * rng.uniform(0.1, 1)
+        rows.append((a, b, [1e-300, 1e-20, 0.01, 0.3, 0.5, 0.5][k % 6], k % 2 == 1))
     return rows
 
 
+def narrow_beta_root(a, b, t, upper):
+    """x = mean + sd (z + g (z^2 - 1)/6), g the skewness, Phi(z) = t
+    (lower) or 1 - t."""
+    with mp.workdps(400):
+        a_m, b_m = mp.mpf(a), mp.mpf(b)
+        n = a_m + b_m
+        z = mp.sqrt(2) * mp.erfinv(2 * mp.mpf(t) - 1)
+        z = -z if upper else z
+        sd = mp.sqrt(a_m * b_m / (n * n * (n + 1)))
+        skew = 2 * (b_m - a_m) * mp.sqrt(n + 1) / ((n + 2) * mp.sqrt(a_m * b_m))
+        return a_m / n + sd * (z + skew * (z * z - 1) / 6)
+
+
 def beta_inverse_reference(a, b, t, upper):
+    if min(a, b) >= NARROW:
+        return narrow_beta_root(a, b, t, upper)
     a_m, b_m = mp.mpf(a), mp.mpf(b)
     target = mp.mpf(t)
     log_beta = mp.loggamma(a_m) + mp.loggamma(b_m) - mp.loggamma(a_m + b_m)

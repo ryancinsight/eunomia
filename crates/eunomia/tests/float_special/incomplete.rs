@@ -83,7 +83,7 @@ fn gamma_region(a: f64, x: f64) -> &'static str {
 
 #[test]
 fn incomplete_gamma_matches_mpmath_at_exact_binary_inputs() {
-    // Measured: P 1.93, 1.78, 1.47, 1.84; Q 3.08, 2.91, 1.79, 1.81 ulps.
+    // Measured: P 1.93, 1.42, 1.47, 1.05; Q 1.76, 2.39, 1.79, 1.37 ulps.
     let mut p_worst = Worst::new(
         "gamma_p",
         &[
@@ -96,7 +96,7 @@ fn incomplete_gamma_matches_mpmath_at_exact_binary_inputs() {
     let mut q_worst = Worst::new(
         "gamma_q",
         &[
-            ("a < 1", 5.0),
+            ("a < 1", 3.0),
             ("1 <= a <= 20", 4.0),
             ("a > 20, |x - a| < 0.4a", 3.0),
             ("a > 20, far from a", 3.0),
@@ -164,11 +164,11 @@ fn beta_region(a: f64, b: f64) -> &'static str {
 
 #[test]
 fn incomplete_beta_matches_mpmath_at_exact_binary_inputs() {
-    // Measured, in BETA_REGIONS order: I 3.58, 3.58, 3.51, 2.32, 4.41, 2.39,
-    // 3.34, 2.88, 2.31, 2.90; 1 - I 3.75, 3.57, 4.79, 3.08, 3.01, 1.89, 3.25,
+    // Measured, in BETA_REGIONS order: I 4.18, 3.50, 3.03, 2.20, 3.75, 3.81,
+    // 2.54, 2.88, 2.31, 2.90; 1 - I 4.87, 3.57, 3.58, 3.08, 4.77, 2.64, 2.25,
     // 1.88, 2.37, 1.94 ulps.
-    let lower_bounds = [5.0, 5.0, 5.0, 4.0, 6.0, 4.0, 5.0, 4.0, 4.0, 4.0];
-    let upper_bounds = [5.0, 5.0, 6.0, 5.0, 5.0, 3.0, 5.0, 3.0, 4.0, 3.0];
+    let lower_bounds = [6.0, 5.0, 5.0, 4.0, 5.0, 5.0, 4.0, 4.0, 4.0, 4.0];
+    let upper_bounds = [6.0, 5.0, 5.0, 5.0, 6.0, 4.0, 4.0, 3.0, 4.0, 3.0];
     let regions = |bounds: [f64; 10]| -> Vec<(&'static str, f64)> {
         BETA_REGIONS.iter().copied().zip(bounds).collect()
     };
@@ -195,8 +195,8 @@ fn incomplete_beta_matches_mpmath_at_exact_binary_inputs() {
 
 #[test]
 fn ln_beta_matches_mpmath_including_one_large_argument() {
-    // Measured: 1.47 ulps; 3.70 units of 2^-53 near a zero.
-    let mut worst = Worst::new("ln_beta", &[("relative", 3.0), ("absolute near 0", 5.0)]);
+    // Measured: 1.17 ulps; 0.99 units of 2^-53 near a zero.
+    let mut worst = Worst::new("ln_beta", &[("relative", 3.0), ("absolute near 0", 2.0)]);
     for row in &fixtures::LN_BETA {
         let [a, b, hi, lo] = *row;
         let value = FloatElement::ln_beta(a, b);
