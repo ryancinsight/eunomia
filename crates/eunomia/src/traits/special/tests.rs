@@ -40,7 +40,7 @@ const GAMMA_SERIES_BOUND: u32 = 74;
 const GAMMA_FRACTION_BOUND: u32 = 112;
 const GAMMA_SMALL_A_BOUND: u32 = 21;
 const BETA_TERMS_BOUND: u32 = 113;
-const INVERSE_STEPS_BOUND: u32 = 14;
+const INVERSE_STEPS_BOUND: u32 = 17;
 
 fn within(measured: u32, documented: u32) -> bool {
     measured <= documented + documented / 4
@@ -162,42 +162,165 @@ fn incomplete_beta_term_counts_stay_bounded() {
     assert!(overall < incbeta::FRACTION_CAP && within(overall, BETA_TERMS_BOUND));
 }
 
+/// The parameter ranges the inverse sweeps draw from: the ordinary range,
+/// vanishing parameters (both, or one against any other), skewed pairs (the
+/// larger `1e15` to `1e250` times the smaller, which runs from `1e20` to
+/// `1e300` where the distribution is far narrower than the spacing of its
+/// root, and from 1 to `1e20` with ratios from `1e10`), and the whole range.
+#[derive(Clone, Copy, Debug)]
+enum Regime {
+    Ordinary,
+    Tiny,
+    TinyAgainstAny,
+    SkewedNarrow,
+    Skewed,
+    Wide,
+}
+
+impl Regime {
+    const ALL: [Self; 6] = [
+        Self::Ordinary,
+        Self::Tiny,
+        Self::TinyAgainstAny,
+        Self::SkewedNarrow,
+        Self::Skewed,
+        Self::Wide,
+    ];
+
+    /// `(a, b)`; the gamma sweeps use `a`.
+    fn draw(self, sequence: &mut Sequence) -> (f64, f64) {
+        let (a, b) = match self {
+            Self::Ordinary => (
+                sequence.log_uniform(-3.0, 8.0),
+                sequence.log_uniform(-3.0, 6.0),
+            ),
+            Self::Tiny => (
+                sequence.log_uniform(-300.0, -3.0),
+                sequence.log_uniform(-300.0, -3.0),
+            ),
+            Self::TinyAgainstAny => (
+                sequence.log_uniform(-300.0, -3.0),
+                sequence.log_uniform(-3.0, 300.0),
+            ),
+            Self::SkewedNarrow | Self::Skewed => {
+                let (low, high, ratio) = match self {
+                    Self::SkewedNarrow => (20.0, 60.0, (15.0, 250.0)),
+                    _ => (0.0, 20.0, (10.0, 280.0)),
+                };
+                let a = sequence.log_uniform(low, high);
+                (a, (a * sequence.log_uniform(ratio.0, ratio.1)).min(1e307))
+            }
+            Self::Wide => (
+                sequence.log_uniform(-300.0, 300.0),
+                sequence.log_uniform(-300.0, 300.0),
+            ),
+        };
+        if sequence.unit() < 0.5 {
+            (a, b)
+        } else {
+            (b, a)
+        }
+    }
+}
+
+/// Whether `x` is a root of the computed tail to within its neighbours:
+/// the tail at the double below and the one above bracket the target,
+/// allowing the forward functions a relative `64 EPSILON`; a root of 0
+/// needs the target beyond the tail at the least subnormal, a root of 1
+/// (beta) beyond the tail just below 1.
+fn brackets(tail: &dyn Fn(f64) -> f64, increasing: bool, target: f64, x: f64, top: f64) -> bool {
+    let slack = 64.0 * f64::EPSILON;
+    let below = if x > 0.0 { x.next_down() } else { 0.0 };
+    let above = if x > 0.0 {
+        x.next_up().min(top)
+    } else {
+        f64::from_bits(1)
+    };
+    let (low, high) = (tail(below), tail(above));
+    if increasing {
+        low <= target * (1.0 + slack) && high >= target * (1.0 - slack)
+    } else {
+        low >= target * (1.0 - slack) && high <= target * (1.0 + slack)
+    }
+}
+
+/// The inverses take at most [`INVERSE_STEPS_BOUND`] tail evaluations (a
+/// quarter more is allowed) on every regime, and each returned root
+/// brackets its target between its neighbours. Before the solver stepped
+/// on the exponent of skewed narrow pairs and took large downward steps
+/// through `exp` (`expm1` rounds to -1 from about -37), some targets ran
+/// into the 100-step cap and returned an unconverged value
+/// (`ibetac_inv(1e60, 1e290, 0.3)` gave `7.2e-202` for `1e-230`,
+/// `gamma_q_inv(1e-300, 1e-100)` `1.4e-120` for a root that underflows).
 #[test]
 fn inverse_steps_stay_bounded() {
     let mut sequence = Sequence(0x2545_F491_4F6C_DD1D);
     let mut worst = 0_u32;
-    let mut worst_case = (0.0, 0.0, 0.0);
-    for i in 0..20_000 {
-        let t = if sequence.unit() < 0.5 {
-            sequence.log_uniform(-307.0, -0.302)
+    let mut worst_case = (Regime::Ordinary, 0.0, 0.0, 0.0);
+    let mut by_regime = [0_u32; 6];
+    for (index, regime) in Regime::ALL.into_iter().enumerate() {
+        let count = if matches!(regime, Regime::Ordinary) {
+            20_000
         } else {
-            sequence.unit()
+            3_000
         };
-        if !(t > 0.0 && t < 1.0) {
-            continue;
-        }
-        let (p, q) = if i % 2 == 0 {
-            (t, 0.5 + (0.5 - t))
-        } else {
-            (0.5 + (0.5 - t), t)
-        };
-        let a = sequence.log_uniform(-3.0, 8.0);
-        let (x, steps) = inverse::gamma_inverse(a, p, q);
-        assert!(x >= 0.0 && x.is_finite(), "gamma {a} {p} {q} -> {x}");
-        if steps > worst {
-            worst = steps;
-            worst_case = (a, t, 0.0);
-        }
-        let a = sequence.log_uniform(-3.0, 6.0);
-        let b = sequence.log_uniform(-3.0, 6.0);
-        let (x, steps) = inverse::beta_inverse(a, b, p, q);
-        assert!((0.0..=1.0).contains(&x), "beta {a} {b} {p} {q} -> {x}");
-        if steps > worst {
-            worst = steps;
-            worst_case = (a, b, t);
+        for i in 0..count {
+            let t = if sequence.unit() < 0.5 {
+                sequence.log_uniform(-307.0, -0.302)
+            } else {
+                0.5 * sequence.unit()
+            };
+            if !(t > 0.0 && t <= 0.5) {
+                continue;
+            }
+            let lower = i % 2 == 0;
+            let (p, q) = if lower {
+                (t, 0.5 + (0.5 - t))
+            } else {
+                (0.5 + (0.5 - t), t)
+            };
+            let (a, b) = regime.draw(&mut sequence);
+            if !matches!(regime, Regime::SkewedNarrow | Regime::Skewed) {
+                let (x, steps) = inverse::gamma_inverse(a, p, q);
+                let tail = |v: f64| {
+                    let (p, q) = incgamma::gamma_pq(a, v);
+                    if lower {
+                        p
+                    } else {
+                        q
+                    }
+                };
+                assert!(
+                    x.is_finite() && brackets(&tail, lower, t, x, f64::MAX),
+                    "{regime:?}: gamma inverse at a = {a:e}, t = {t:e}, lower = {lower}: {x:e}"
+                );
+                by_regime[index] = by_regime[index].max(steps);
+                if steps > worst {
+                    worst = steps;
+                    worst_case = (regime, a, 0.0, t);
+                }
+            }
+            let (x, steps) = inverse::beta_inverse(a, b, p, q);
+            let tail = |v: f64| {
+                let (p, q) = incbeta::ibeta_pair(a, b, v);
+                if lower {
+                    p
+                } else {
+                    q
+                }
+            };
+            assert!(
+                (0.0..=1.0).contains(&x) && brackets(&tail, lower, t, x, 1.0),
+                "{regime:?}: beta inverse at a = {a:e}, b = {b:e}, t = {t:e}, lower = {lower}: {x:e}"
+            );
+            by_regime[index] = by_regime[index].max(steps);
+            if steps > worst {
+                worst = steps;
+                worst_case = (regime, a, b, t);
+            }
         }
     }
-    std::println!("inverse worst steps: {worst} at {worst_case:?}");
+    std::println!("inverse worst steps: {worst} at {worst_case:?}; by regime {by_regime:?}");
     assert!(worst < inverse::ITERATION_CAP && within(worst, INVERSE_STEPS_BOUND));
 }
 
@@ -470,4 +593,126 @@ fn inverses_at_extreme_parameters_stay_in_range() {
             }
         }
     }
+}
+
+/// For `min(a, b) <= 1` the tail computed directly is never much above 1/2
+/// (the other is `1 -` it): at most 1/2 plus the few per cent by which
+/// `small_pair`'s estimate can misjudge it, and about 0.55 where `b0 >= 40`
+/// and `b0 x0 > 0.7` (no direct method for the lower tail there). Two places
+/// compute the other tail after the first came out above 1/2 (the lower
+/// tail by `bpser` reaches about 0.7 where `x0 < 0.1`, `(x0 b0)^a0 <= 0.7`;
+/// the upper by `bup` and `bgrat` 0.8 at `x0 = 0.16`): without either, this
+/// fails.
+#[test]
+fn the_tail_computed_directly_stays_near_or_below_one_half() {
+    let mut sequence = Sequence(0x0F0F_1234_5678_9ABD);
+    let (mut worst, mut worst_large_b) = (0.0_f64, 0.0_f64);
+    for _ in 0..200_000 {
+        let small = sequence.log_uniform(-3.0, 0.0);
+        let other = sequence.log_uniform(-3.0, 4.0);
+        let (a, b) = if sequence.unit() < 0.5 {
+            (small, other)
+        } else {
+            (other, small)
+        };
+        let x = if sequence.unit() < 0.5 {
+            sequence.unit()
+        } else {
+            sequence.log_uniform(-6.0, 0.0)
+        };
+        if !(x > 0.0 && x < 1.0) {
+            continue;
+        }
+        let e = incbeta::evaluate(a, b, x);
+        let swap = x > 0.5;
+        let (b0, x0) = if swap { (a, 1.0 - x) } else { (b, x) };
+        let lower_first = match e.method {
+            incbeta::Method::Tiny => continue,
+            incbeta::Method::Bpser | incbeta::Method::BupBpser | incbeta::Method::Fpser => true,
+            _ => false,
+        };
+        let direct = if lower_first == swap {
+            e.upper
+        } else {
+            e.lower
+        };
+        if b0 >= 40.0 && b0 * x0 > 0.7 && !lower_first {
+            worst_large_b = worst_large_b.max(direct);
+        } else {
+            assert!(
+                direct <= 0.501,
+                "I_{x}({a}, {b}): {:?} computed {direct} directly",
+                e.method
+            );
+            worst = worst.max(direct);
+        }
+    }
+    std::println!(
+        "largest tail computed directly: {worst}; with b0 >= 40, b0 x0 > 0.7: {worst_large_b}"
+    );
+    assert!(worst_large_b <= 0.56, "{worst_large_b}");
+}
+
+/// Where the tails at neighbouring doubles differ by clearly more than
+/// their error (the root's conditioning `T/(x T')` is small: parameters
+/// from `1e4` near the centre), the inverses return the double at which
+/// `|ln(T/t)|` is smallest, with rare exceptions where Halley's last step
+/// stops within the evaluation noise of the root but on the farther double
+/// (counted, and bounded here): when two adjacent doubles bracket the root
+/// the tails decide between them (`nearer`), and a beta root above 1/2,
+/// found in `1 - x`, is checked against its other neighbour wherever the
+/// deviates of the two differ by `1e-12` or more (`complement_root`).
+#[test]
+fn well_conditioned_roots_are_the_nearer_double() {
+    let mut sequence = Sequence(0x1234_5678_9ABC_DEF1);
+    let (mut checked, mut farther) = ([0_u32; 2], [0_u32; 2]);
+    for i in 0..3000 {
+        let a = sequence.log_uniform(4.0, 22.0);
+        let t = sequence.log_uniform(-12.0, -0.302);
+        let lower = i % 2 == 0;
+        let (p, q) = if lower {
+            (t, 0.5 + (0.5 - t))
+        } else {
+            (0.5 + (0.5 - t), t)
+        };
+        let distance = |tail: f64| libm::fabs(libm::log(tail / t));
+        let (x, _) = inverse::gamma_inverse(a, p, q);
+        let tail = |v: f64| {
+            let (p, q) = incgamma::gamma_pq(a, v);
+            distance(if lower { p } else { q })
+        };
+        checked[0] += 1;
+        if !(tail(x) <= tail(x.next_up()) && tail(x) <= tail(x.next_down())) {
+            farther[0] += 1;
+        }
+        let b = a * sequence.log_uniform(-1.0, 1.0);
+        let (x, _) = inverse::beta_inverse(a, b, p, q);
+        let deviate = |v: f64| {
+            let e = incbeta::beta_exponent(a, b, incbeta::Arg::new(v)).hi;
+            libm::sqrt(2.0 * e.max(0.0))
+        };
+        if x > 0.5 && libm::fabs(deviate(x.next_up()) - deviate(x.next_down())) < 2e-12 {
+            continue;
+        }
+        let tail = |v: f64| {
+            let e = incbeta::evaluate(a, b, v);
+            distance(if lower { e.lower } else { e.upper })
+        };
+        checked[1] += 1;
+        if !(tail(x) <= tail(x.next_up()) && tail(x) <= tail(x.next_down())) {
+            farther[1] += 1;
+        }
+    }
+    std::println!(
+        "farther double: gamma {} of {}, beta {} of {}",
+        farther[0],
+        checked[0],
+        farther[1],
+        checked[1]
+    );
+    assert!(checked[1] > 2000, "{checked:?}");
+    assert!(
+        farther[0] * 100 <= checked[0] && farther[1] * 100 <= checked[1],
+        "{farther:?} of {checked:?}"
+    );
 }

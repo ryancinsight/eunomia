@@ -39,6 +39,10 @@ const STEP_TOLERANCE: f64 = 1e-13;
 /// function's own scale.
 const VALUE_TOLERANCE: f64 = 1e-6;
 
+/// `abs(ln(T/t))` at or below which `T` equals the target to within the
+/// tails' own rounding (a few ulps).
+const NOISE: f64 = 4.0 * f64::EPSILON;
+
 /// The lower-tail normal quantile, `z < 0` with `Phi(z) = p` for
 /// `0 < p <= 1/2`, within `4.5e-4` (Abramowitz and Stegun 26.2.23). Only an
 /// initial estimate.
@@ -100,21 +104,13 @@ fn deviate_of(target: f64, lower: bool) -> f64 {
 /// saturated to 0, 1/2 or 1 and say nothing about where between them the
 /// root is, so the root's deviate `Phi^-1(t)` is compared with theirs.
 /// Elsewhere `ln T` is linear across one spacing, and the end at which
-/// `abs(ln(T/t))` is smaller is the nearer one.
-#[allow(clippy::too_many_arguments)]
-fn nearer<D>(
-    lo: f64,
-    hi: f64,
-    lo_tail: f64,
-    hi_tail: f64,
-    target: f64,
-    lower: bool,
-    deviate: D,
-) -> f64
+/// `abs(ln(T/t))` is smaller is the nearer one; `tails` gives `T` at the
+/// two ends, called only then.
+fn nearer<T>(lo: f64, hi: f64, deviates: (f64, f64), tails: T, target: f64, lower: bool) -> f64
 where
-    D: Fn(f64) -> (f64, f64),
+    T: FnOnce() -> (f64, f64),
 {
-    let (z_lo, z_hi) = (deviate(lo).0, deviate(hi).0);
+    let (z_lo, z_hi) = deviates;
     if z_hi - z_lo >= 1e-3 {
         let z_target = deviate_of(target, lower);
         return if z_target - z_lo <= z_hi - z_target {
@@ -131,10 +127,290 @@ where
             f64::INFINITY
         }
     };
+    let (lo_tail, hi_tail) = tails();
     if distance(lo_tail) <= distance(hi_tail) {
         lo
     } else {
         hi
+    }
+}
+
+/// The least positive (subnormal) double.
+const LEAST: f64 = f64::from_bits(1);
+
+/// `v e^delta`: through `expm1` for small steps, which keeps a step below
+/// the spacing of `v` distinguishable from none, and through `exp` for
+/// large downward ones, where `expm1` rounds to -1 (from about
+/// `delta = -37`) and the product to 0.
+#[inline]
+fn shifted(v: f64, delta: f64) -> f64 {
+    if delta < -0.5 {
+        v * libm::exp(delta)
+    } else {
+        mul_add(v, libm::expm1(delta), v)
+    }
+}
+
+/// The geometric middle of `(lo, hi)` for `hi > 2 lo`, with the least
+/// subnormal standing in for a lower end of 0.
+#[inline]
+fn geometric_middle(lo: f64, hi: f64) -> f64 {
+    sqrt(lo.max(LEAST)) * sqrt(hi)
+}
+
+/// The deviate's evaluations in one call of [`deviate_root`] stop here; the
+/// largest count measured is in the design note.
+pub(super) const DEVIATE_CAP: u32 = 64;
+
+/// `|z - z_t|` below which [`deviate_root`] stops, relative to
+/// `1 + |z_t|`: far inside the spacing of `v` wherever the deviate is used
+/// to place the root (`dz/du > 1000`).
+const DEVIATE_TOLERANCE: f64 = 1e-12;
+
+/// The `v` in `(lo, hi)` at which the leading-order normal deviate `z(v)`
+/// (increasing in `v`) equals `z_target`, from `v` with `z(v) = z` and
+/// `dz/du = slope`; returns `(v, evaluations)`.
+///
+/// Only the prefactor's exponent `E = z^2/2` is evaluated, which costs a
+/// fraction of a tail. Newton on `z` in `u = ln v` is exact near the mean,
+/// where `z` is close to linear, but where `E` grows like `v` (above the
+/// mean of a skewed pair, `z` proportional to `sqrt(v)`) it moves `u` by
+/// only about 2 per step, and below the mean it overshoots. `E` is convex
+/// in `v` and in `u` (for the beta function `d^2 E/dv^2 = a/v^2 + b/(1 -
+/// v)^2` and `d^2 E/du^2 = b v/(1 - v)^2`, for the gamma function `a/x^2`
+/// and `x`), so from a point beyond the root on its side of the mean,
+/// Newton on `E` toward `z_target^2/2` in either variable does not cross
+/// the root: the farther of those two steps is the fallback. Newton on
+/// `ln E` (exact where `E` is a power of `v`) and on `z` are tried first and
+/// kept where they go farther without crossing, or cross but at least
+/// halve the distance to the root. On the other side of the mean the same
+/// steps aim at the root's mirror image `-z_target` (Newton on `z` alone
+/// moved `u` by 2 per step from far above the mean of a skewed pair toward
+/// a root below it), from which a step on `z` crosses the mean. A step that leaves the bracket is
+/// checked against the deviate at that end: beyond it, the end's
+/// neighbour is returned; short of it, `z` is interpolated linearly in `u`.
+/// Two steps in a row that fail to halve `|z - z_target|` give way to
+/// bisection.
+#[allow(clippy::too_many_arguments)]
+fn deviate_root<D>(
+    v: f64,
+    z: f64,
+    slope: f64,
+    mut lo: f64,
+    mut hi: f64,
+    z_target: f64,
+    deviate: &D,
+) -> (f64, u32)
+where
+    D: Fn(f64) -> (f64, f64),
+{
+    let (mut v, mut z, mut slope) = (v, z, slope);
+    let mut gap = (z - z_target).abs();
+    let mut missed = 0;
+    let mut evaluations = 0;
+    // The deviate at a bracket end it was evaluated at.
+    let mut end_value: Option<(f64, f64)> = None;
+    loop {
+        if evaluations >= DEVIATE_CAP {
+            // Not reached on any input measured (the tests assert it).
+            debug_assert!(false, "deviate_root: no convergence for {z_target}");
+            break;
+        }
+        if !(slope > 0.0 && z.is_finite()) || gap <= DEVIATE_TOLERANCE * (1.0 + z_target.abs()) {
+            break;
+        }
+        if z > z_target {
+            hi = v;
+        } else {
+            lo = v;
+        }
+        if lo.next_up() >= hi {
+            break;
+        }
+        let step_z = ((z_target - z) / slope).clamp(-200.0, 200.0);
+        let mut candidate = shifted(v, step_z);
+        let mut known = None;
+        // Beyond the root on its side of the mean, or beyond the root's
+        // mirror image `-z_target` on the other side (from there a step
+        // on `z` crosses the mean, near which `z` is close to linear).
+        let aim = if z * z_target < 0.0 {
+            -z_target
+        } else {
+            z_target
+        };
+        if z.abs() > aim.abs() {
+            // A Newton step `d` in `u` and the same tangent followed in `v`,
+            // `v (1 + d)`, which goes farther when moving down; on `E`
+            // (`dE/du = z dz/du`) neither crosses the aim.
+            let along = |d: f64| {
+                if d > -1.0 && d < 0.0 {
+                    v * (1.0 + d)
+                } else {
+                    shifted(v, d.clamp(-200.0, 200.0))
+                }
+            };
+            let safe = along(0.5 * (aim - z) * (aim + z) / (z * slope));
+            candidate = safe;
+            // Steps that can go farther, tried in turn and kept if they do
+            // not pass the aim: Newton on `ln E` in `u`, exact where `E` is
+            // a power of `v` (above the mean of a skewed pair it grows like
+            // `v`, then like `v^2`; the forms above then move `v` by only a
+            // factor `1 + d` that cancels to about `2^-53` per step), and
+            // on `z` in `v` and in `u`.
+            let step_aim = ((aim - z) / slope).clamp(-200.0, 200.0);
+            let log_step = z * libm::log(aim / z) / slope;
+            let farther = |w: f64| if z > aim { w < safe } else { w > safe };
+            let log_trial = if log_step.is_finite() {
+                shifted(v, log_step.clamp(-200.0, 200.0))
+            } else {
+                safe
+            };
+            // A step on `z` that lands on or past the end of the bracket
+            // (where `z` is close to linear the root may be within an ulp
+            // of it) is tried at the double next to that end.
+            let inside = |w: f64| {
+                if z > aim {
+                    w.max(lo.next_up())
+                } else {
+                    w.min(hi.next_down())
+                }
+            };
+            // The next point is the evaluated trial nearest the aim: the
+            // first that does not pass it, or one that passed it if it is
+            // nearer still and at least halves the distance (the step on
+            // `ln E` passes it slightly where `ln E` is concave in `u`). The
+            // others narrow the bracket.
+            let mut evaluated = [(f64::NAN, f64::NAN); 3];
+            let mut best: Option<(f64, f64, f64)> = None;
+            for (slot, trial) in [
+                log_trial,
+                inside(along(step_aim)),
+                inside(shifted(v, step_aim)),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                if !(farther(trial) && trial > lo && trial < hi) {
+                    continue;
+                }
+                let (z_trial, slope_trial) = deviate(trial);
+                evaluations += 1;
+                evaluated[slot] = (trial, z_trial);
+                let short = (z_trial - aim) * (z - aim) > 0.0;
+                if (short || (z_trial - aim).abs() <= 0.5 * (z - aim).abs())
+                    && best
+                        .is_none_or(|(_, z_best, _)| (z_trial - aim).abs() < (z_best - aim).abs())
+                {
+                    best = Some((trial, z_trial, slope_trial));
+                }
+                if short {
+                    break;
+                }
+            }
+            if let Some((point, z_point, slope_point)) = best {
+                candidate = point;
+                known = Some((z_point, slope_point));
+            }
+            for (trial, z_trial) in evaluated {
+                if trial == candidate || trial.is_nan() {
+                    continue;
+                }
+                if z_trial > z_target {
+                    hi = hi.min(trial);
+                } else {
+                    lo = lo.max(trial);
+                }
+            }
+        }
+        if candidate == v {
+            // A step below the spacing of `v`: the root is next to it.
+            break;
+        }
+        if !(candidate > lo && candidate < hi) {
+            // The step leaves the bracket. If the deviate at that end is
+            // still short of `z_target`, its root is outside the bracket the
+            // tails keep (the normal approximation's error), and the end is
+            // as near as this can get; otherwise it is between `v` and the
+            // end, and interpolating `z` linearly in `u` between them (the
+            // step overshot by rounding where `z` is that close to linear)
+            // places it.
+            let end = if z < z_target { hi } else { lo };
+            if end > 0.0 && end.is_finite() {
+                let z_end = match end_value {
+                    Some((point, value)) if point == end => value,
+                    _ => {
+                        evaluations += 1;
+                        let value = deviate(end).0;
+                        end_value = Some((end, value));
+                        value
+                    }
+                };
+                if (z_end - z_target) * (z - z_target) > 0.0 {
+                    v = if z < z_target {
+                        end.next_down()
+                    } else {
+                        end.next_up()
+                    };
+                    break;
+                }
+                let fraction = (z_target - z) / (z_end - z);
+                candidate = shifted(v, fraction * libm::log(end / v));
+                if candidate == v {
+                    candidate = if z < z_target {
+                        v.next_up()
+                    } else {
+                        v.next_down()
+                    };
+                } else if !(candidate > lo && candidate < hi) {
+                    // Rounded onto the end: the double next to it.
+                    candidate = if z < z_target {
+                        end.next_down()
+                    } else {
+                        end.next_up()
+                    };
+                }
+            }
+        }
+        if missed >= 2 || !(candidate > lo && candidate < hi) {
+            candidate = if lo > 0.0 && hi <= 2.0 * lo {
+                lo + 0.5 * (hi - lo)
+            } else if hi.is_finite() {
+                geometric_middle(lo, hi)
+            } else {
+                lo * 16.0
+            };
+            known = None;
+            missed = 0;
+        }
+        if candidate == v || !(candidate > lo && candidate < hi) {
+            break;
+        }
+        v = candidate;
+        (z, slope) = known.unwrap_or_else(|| {
+            evaluations += 1;
+            deviate(v)
+        });
+        let next_gap = (z - z_target).abs();
+        missed = if next_gap > 0.5 * gap { missed + 1 } else { 0 };
+        gap = next_gap;
+    }
+    (v, evaluations)
+}
+
+/// Of `0` and the least subnormal, the nearer to a root below the latter:
+/// `s` is the sample there, on the root's far side, and the tail follows
+/// the power law `T ~ v^k`, `k = d ln T/du`, across that last spacing.
+fn below_least(s: &Sample, target: f64, lower: bool) -> f64 {
+    let ratio = s.tail / target;
+    let k = if lower { s.slope } else { -s.slope } / s.tail;
+    if !(ratio > 0.0 && ratio.is_finite() && k != 0.0 && k.is_finite()) {
+        return 0.0;
+    }
+    // The root is LEAST exp(-ln(T/t)/k).
+    if -libm::log(ratio) / k >= -core::f64::consts::LN_2 {
+        LEAST
+    } else {
+        0.0
     }
 }
 
@@ -143,13 +419,27 @@ where
 /// whether `T` is the lower tail (increasing in `v`); `deviate` returns the
 /// signed normal deviate `z = sign(v - mean) sqrt(2 E(v))` of the
 /// leading-order normal approximation (`E` the prefactor's exponent) and
-/// `dz/du`. Where the distribution is narrow (`dz/du > 1000`) and the tails
-/// at `v` have saturated to 0 or 1, so that Halley's step has nothing to
-/// work with, a Newton step on `z(u) = Phi^-1(t)` takes its place
-/// (bisecting the bracket from `[0, 1/2]` down to two adjacent doubles took
-/// up to 57 steps for parameters from about `1e30`); and the deviates
-/// decide between two adjacent doubles ([`nearer`]). Returns `(v, steps)`.
-#[allow(clippy::too_many_arguments)]
+/// `dz/du`. Where the distribution is narrow (`dz/du > 1000`) and the tail
+/// at `v` has saturated to 0 or 1, so that Halley's step has nothing to
+/// work with, the root of `z(u) = Phi^-1(t)` ([`deviate_root`]) is the next
+/// point (bisecting the bracket from `[0, 1/2]` down to two adjacent
+/// doubles took up to 57 steps for parameters from about `1e30`); and the
+/// deviates decide between two adjacent doubles ([`nearer`]).
+///
+/// Two steps in a row that each fail to halve the step before them (a
+/// clamped step repeated, or Newton creeping where `ln T` is far from
+/// linear in `u`) give way to geometric bisection. With the bracket's lower
+/// end still 0, that bisection descends `2^4`, `2^8`, `2^16`, ... below the
+/// upper end, no further than halfway in exponent to the least subnormal
+/// (and to the least subnormal at once where the tail did not change over
+/// the last descent, which a vanishing parameter makes flat), so a root
+/// anywhere in the range is bracketed in a dozen steps; a root below the
+/// least subnormal returns 0 or that subnormal, the nearer. A tail within
+/// `NOISE` of the target ends the iteration with that Halley step. Returns
+/// `(v, steps)`,
+/// the steps counting the tail's evaluations; the largest measured are in
+/// the design note, and the cap is never reached on them.
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 fn solve<F, D>(
     target: f64,
     lower: bool,
@@ -169,6 +459,10 @@ where
     // The tails at the bracket's ends, once sampled.
     let mut lo_tail = f64::NAN;
     let mut hi_tail = f64::NAN;
+    let mut last_step = f64::INFINITY;
+    let mut missed = 0;
+    let mut descent = 0;
+    let mut descent_tail = f64::NAN;
     let mut steps = 0;
     while steps < ITERATION_CAP {
         steps += 1;
@@ -190,11 +484,21 @@ where
         if lo > 0.0 && hi.is_finite() && lo.next_up() >= hi {
             // Two adjacent doubles bracket the root.
             return (
-                nearer(lo, hi, lo_tail, hi_tail, target, lower, &deviate),
+                nearer(
+                    lo,
+                    hi,
+                    (deviate(lo).0, deviate(hi).0),
+                    || (lo_tail, hi_tail),
+                    target,
+                    lower,
+                ),
                 steps,
             );
         }
-        let next = if s.tail > 0.0 && s.slope > 0.0 && s.tail.is_finite() {
+        if hi == LEAST {
+            return (below_least(&s, target, lower), steps);
+        }
+        let next = if s.tail > 0.0 && s.tail < 1.0 && s.slope > 0.0 {
             // ln(T / t), not ln T - ln t: near a root of a deep tail both
             // logarithms are about -690 and their difference would carry
             // hundreds of ulps of the ratio.
@@ -220,7 +524,17 @@ where
             // Large steps are safe in u = ln v, where the tails are nearly
             // linear; the bracket rejects any that overshoot.
             let delta = delta.clamp(-200.0, 200.0);
-            let mut candidate = mul_add(v, libm::expm1(delta), v);
+            let mut candidate = shifted(v, delta);
+            if g.abs() <= NOISE {
+                // The tail equals the target to within its own rounding, and
+                // this step is as near as the computed function can say:
+                // where the root is badly conditioned (a tail nearly flat in
+                // `v`, as for a vanishing parameter) the steps from here are
+                // that rounding over a small slope, above `STEP_TOLERANCE`,
+                // and following them bisected through noise for 48 steps at
+                // `ibeta_inv(1.6e7, 0.00106, 0.326)`.
+                return (candidate.clamp(lo, hi), steps);
+            }
             if g.abs() <= VALUE_TOLERANCE && (delta.abs() <= STEP_TOLERANCE || candidate == v) {
                 // Converged: the last step is below the evaluation noise and
                 // may round onto the bracket's end, which is then the answer.
@@ -235,6 +549,10 @@ where
                 } else {
                     v.next_down()
                 };
+            } else if candidate == 0.0 && lo == 0.0 {
+                // Below the subnormal range: the least subnormal decides
+                // whether the root is there at all.
+                candidate = LEAST;
             }
             if candidate > lo && candidate < hi {
                 Some(candidate)
@@ -250,11 +568,10 @@ where
                 return None;
             }
             let z_target = *target_deviate.get_or_insert_with(|| deviate_of(target, lower));
-            let delta = ((z_target - z) / slope).clamp(-200.0, 200.0);
-            let mut candidate = mul_add(v, libm::expm1(delta), v);
+            let (mut candidate, _) = deviate_root(v, z, slope, lo, hi, z_target, &deviate);
             if candidate == v {
-                // The root is within the spacing of `v`, on the step's side.
-                candidate = if delta > 0.0 {
+                // The root is within the spacing of `v`, on the deviate's side.
+                candidate = if z_target > z {
                     v.next_up()
                 } else {
                     v.next_down()
@@ -262,29 +579,74 @@ where
             }
             (candidate > lo && candidate < hi).then_some(candidate)
         });
+        // A step that fails to halve the one before it, twice in a row, is
+        // not converging: bisect instead.
+        let next = next.filter(|&candidate| {
+            let step = libm::fabs(libm::log(candidate / v));
+            missed = if step > 0.5 * last_step {
+                missed + 1
+            } else {
+                0
+            };
+            last_step = step;
+            missed < 2 || !hi.is_finite()
+        });
         v = if let Some(candidate) = next {
             candidate
         } else {
-            // Bisect: geometrically where the bracket spans orders of
-            // magnitude, arithmetically (exactly, by Sterbenz) once its ends
-            // are within a factor of two, so that it closes to two adjacent
-            // doubles.
+            missed = 0;
+            last_step = f64::INFINITY;
+            // Bisect: arithmetically (exactly, by Sterbenz) once the ends
+            // are within a factor of two, so that the bracket closes to two
+            // adjacent doubles; geometrically where it spans more; with the
+            // lower end still 0, by a descent that squares its factor.
             let mid = if lo > 0.0 && hi <= 2.0 * lo {
                 lo + 0.5 * (hi - lo)
             } else if lo > 0.0 && hi.is_finite() {
                 sqrt(lo) * sqrt(hi)
             } else if hi.is_finite() {
-                hi * 0.0625
+                // A tail that has not changed over a descent step is flat in
+                // `v` down to 0 (a vanishing parameter): the least subnormal
+                // settles it.
+                let flat = descent > 0
+                    && hi_tail > 0.0
+                    && (hi_tail - descent_tail).abs() <= 1e-9 * hi_tail;
+                descent_tail = hi_tail;
+                let shift = 4_i32 << descent.min(8);
+                descent += 1;
+                if flat {
+                    LEAST
+                } else {
+                    libm::scalbn(hi, -shift).max(geometric_middle(0.0, hi))
+                }
             } else {
                 lo * 16.0
             };
-            if mid <= lo || mid >= hi {
-                return (v, steps);
+            if !(mid > lo && mid < hi) {
+                break;
             }
             mid
         };
     }
-    (v, steps)
+    // Not reached on any input measured (the tests assert it); the bracket's
+    // end nearer the target is consistent with it, which an unconverged
+    // iterate need not be.
+    debug_assert!(false, "inverse: no convergence at t = {target}");
+    let end = if lo > 0.0 && hi.is_finite() {
+        nearer(
+            lo,
+            hi,
+            (deviate(lo).0, deviate(hi).0),
+            || (lo_tail, hi_tail),
+            target,
+            lower,
+        )
+    } else if hi.is_finite() {
+        hi
+    } else {
+        lo
+    };
+    (end, steps)
 }
 
 /// `x` with `P(a, x) = p` (and so `Q(a, x) = q`), for finite `a > 0`,
@@ -327,10 +689,18 @@ pub(super) fn gamma_inverse(a: f64, p: f64, q: f64) -> (f64, u32) {
             power(p)
         }
     };
-    if start == 0.0 {
-        return (0.0, 0);
-    }
-    let start = if start.is_finite() { start } else { a };
+    // An estimate that underflows says only that the root is tiny (for a
+    // tiny `a`, `ln Gamma(a + 1)` is the difference of two logarithms near
+    // `-ln a`, and its rounding divided by `a` can be any size): the solver
+    // starts from the least subnormal and returns 0 there only if the tail
+    // says so.
+    let start = if start == 0.0 {
+        LEAST
+    } else if start.is_finite() {
+        start
+    } else {
+        a
+    };
     solve(
         target,
         lower,
@@ -368,12 +738,20 @@ pub(super) fn beta_inverse(a: f64, b: f64, p: f64, q: f64) -> (f64, u32) {
         return beta_inverse(0.25 * a, 0.25 * b, p, q);
     }
     // Compare the smaller tail with its value at 1/2: `1 - p` may have
-    // rounded to 1 along with `I_(1/2)`.
-    let half = incbeta::evaluate(a, b, 0.5);
-    let below_half = if p <= q {
-        p <= half.lower
+    // rounded to 1 along with `I_(1/2)`. Where 1/2 is so far from the mean
+    // that the prefactor's exponent there exceeds 1500, the tail beyond 1/2
+    // is below `e^-1500` times a prefactor of at most `sqrt(a + b)`, far
+    // below the subnormal range, and the side follows from the mean
+    // `a/(a + b)` alone, which saves an evaluation.
+    let below_half = if incbeta::beta_exponent(a, b, incbeta::Arg::new(0.5)).hi >= 1500.0 {
+        a < b
     } else {
-        q >= half.upper
+        let half = incbeta::evaluate(a, b, 0.5);
+        if p <= q {
+            p <= half.lower
+        } else {
+            q >= half.upper
+        }
     };
     if below_half {
         beta_inverse_half(a, b, p, q)
@@ -387,22 +765,35 @@ pub(super) fn beta_inverse(a: f64, b: f64, p: f64, q: f64) -> (f64, u32) {
 /// the two doubles around `1 - y`.
 ///
 /// `y` is on a grid twice as fine as `x`'s (`y <= 1/2 <= x`), so rounding
-/// `1 - y` can give the second-nearest `x`. That is within the evaluation
-/// noise unless the distribution is narrow (parameters from about `1e20`),
-/// where [`nearer`] decides between the two from the tails or the deviates.
+/// `1 - y` can give the second-nearest `x`. Where the tails at the two
+/// doubles differ by clearly more than their own error (deviates `1e-12`
+/// apart or more), [`nearer`] decides between the two from the tails or the
+/// deviates.
+///
+/// `1 - y` is rounded once: `0.5 + (0.5 - y)`, rounded twice, gave 1 for
+/// `y` just above `2^-54`, where `1 - 2^-53` is nearer, and returned it
+/// unchecked. Where one of the two doubles is 1 (`y < 2^-53`), the nearer
+/// is the one the single rounding gives: 1 exactly when `y <= 2^-54`.
 fn complement_root(a: f64, b: f64, p: f64, q: f64, y: f64) -> f64 {
-    let x = 0.5 + (0.5 - y);
+    let x = 1.0 - y;
     // Exact (Sterbenz): `x` is in [1/2, 1].
-    let back = 0.5 + (0.5 - x);
-    if back == y || x >= 1.0 {
+    let back = 1.0 - x;
+    if back == y {
         return x;
     }
     let other = if back < y { x.next_down() } else { x.next_up() };
+    if x >= 1.0 || other >= 1.0 {
+        return x;
+    }
     let (lo, hi) = if other < x { (other, x) } else { (x, other) };
     let (z_lo, z_hi) = (beta_deviate(a, b, lo).0, beta_deviate(a, b, hi).0);
-    if z_hi - z_lo < 1e-8 {
-        // The tail changes by less than about `1e-8` of itself across the
-        // spacing, which is not far above the evaluation noise.
+    if z_hi - z_lo < 1e-12 {
+        // Across the spacing `ln T` changes by less than about `1e-12`
+        // (`d ln T/dz` is near 1 for a tail up to 1/2), too little against
+        // the tails' few ulps of error to choose reliably; either double is
+        // then within an ulp of the root. (With the threshold at `1e-8`,
+        // roots above 1/2 for parameters up to about `1e15` were often the
+        // farther double although the tails told them apart.)
         return x;
     }
     let lower = p <= q;
@@ -415,9 +806,7 @@ fn complement_root(a: f64, b: f64, p: f64, q: f64, y: f64) -> f64 {
             e.upper
         }
     };
-    nearer(lo, hi, tail(lo), tail(hi), target, lower, |v| {
-        beta_deviate(a, b, v)
-    })
+    nearer(lo, hi, (z_lo, z_hi), || (tail(lo), tail(hi)), target, lower)
 }
 
 /// The signed normal deviate `sign(v - x0) sqrt(2 E)` of `I_v(a, b)`'s
@@ -461,11 +850,13 @@ fn beta_inverse_half(a: f64, b: f64, p: f64, q: f64) -> (f64, u32) {
     } else {
         power
     };
-    if start == 0.0 {
-        return (0.0, 0);
-    }
+    // As for the gamma function, an estimate that underflows (`ln a +
+    // ln B(a, b)` cancels for a tiny `a`) starts the solver at the least
+    // subnormal rather than returning 0.
     let start = if start > 0.0 && start <= 0.5 {
         start
+    } else if start == 0.0 {
+        LEAST
     } else {
         0.25
     };
