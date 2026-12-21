@@ -513,7 +513,8 @@ pub trait FloatElement: private::Sealed + NumericElement + RealElement {
     /// `P(self, x) = p`, for `self > 0` and `0 <= p <= 1`.
     ///
     /// Accurate for lower-tail probabilities down to the smallest normal
-    /// numbers. `p = 0` gives 0 and `p = 1` gives `+inf`; NaN for a NaN,
+    /// numbers; a root too small for the subnormal range (as for a tiny
+    /// `self`) is 0. `p = 0` gives 0 and `p = 1` gives `+inf`; NaN for a NaN,
     /// `self <= 0`, `self = +inf` or `p` outside `[0, 1]`.
     #[inline]
     fn gamma_p_inv(self, p: Self) -> Self {
@@ -540,9 +541,9 @@ pub trait FloatElement: private::Sealed + NumericElement + RealElement {
     /// `I_x(self, b) = p`, for finite `self, b > 0` and `0 <= p <= 1`.
     ///
     /// Accurate for tail probabilities down to the smallest normal numbers; a
-    /// solution near 0 keeps its relative accuracy. `p = 0` gives 0 and
-    /// `p = 1` gives 1; NaN for a NaN, a non-positive or infinite parameter
-    /// or `p` outside `[0, 1]`.
+    /// solution near 0 keeps its relative accuracy, and one too small for
+    /// the subnormal range is 0. `p = 0` gives 0 and `p = 1` gives 1; NaN for
+    /// a NaN, a non-positive or infinite parameter or `p` outside `[0, 1]`.
     #[inline]
     fn ibeta_inv(self, b: Self, p: Self) -> Self {
         Self::from_f64(super::special::ibeta_inv(

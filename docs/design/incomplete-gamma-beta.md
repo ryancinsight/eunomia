@@ -57,6 +57,18 @@ about 700 ulps however accurate each term is. Instead:
   `t - ln(1 + t)` from `t z - 2 z^3 sum z^(2j)/(2j + 3)`, `z = t/(2 + t)`, for
   `|t| <= 1/2` (leading terms in double words) and from a double-word
   logarithm (`2 atanh` of the reduced argument) elsewhere.
+- `lambda`, `(a + b) x` and `(a + b) y` are formed from whichever of `x`
+  and `y = 1 - x` is the exact input (`lambda = (a + b) y - b` when it is
+  `y`), never from the double word `1 - y`: the product of `a + b` with
+  that double word rounds its cross term, `(a + b) y`, which near the mean
+  is the smaller parameter, and `lambda` then cancels at the size of
+  `a + b`, an absolute error of about `2^-53 min(a, b)` against a width of
+  `sqrt(min(a, b))`. Near the mean of a skewed pair (`b/a` from about
+  `1e16`, where `y` holds all its information in the low word) that was
+  587 ulps at `1 - I_1.002e-16(1e6, 1e22)` and the wrong tail at
+  `I_1e-230(1e60, 1e290)` (1/2 for 1); the forward functions are otherwise
+  unchanged by it (bit-identical on 200 000 random points with parameters
+  up to `1e5`).
 - The gamma prefactor and the beta prefactor for `max(a, b) >= 10` are
   double words too: `m exp(-hi) (1 - lo)` with the scale `m` a double word,
   rounded once together with the sum or fraction they multiply (a rounding
@@ -255,24 +267,91 @@ A step below `1e-13` in `u` counts as converged only while `abs(G) <=
 (parameters near `1e30`), `ln T` changes by order one across a few ulps, and
 a step of `1e-13`, hundreds of ulps, had been taken for convergence:
 `gamma_q_inv` was 492 ulps from the root at `a = 1.4e29`, `ibeta_inv` 456 at
-`a, b` near `1e33`. Narrower still, the tails at every double near the root
-saturate to 0 and 1 (or 1/2) and give Halley nothing to work with; there
-the leading-order normal deviate `z = sign(v - mean) sqrt(2 E(v))`, `E` the
-prefactor's exponent, takes over: Newton steps on `z(u) = Phi^-1(t)` (with
-`dz/du = (x - a)/z` for the gamma function and `-lambda/((1 - v) z)` for
-the beta function) whenever `dz/du > 1000`, which bring the bracket from
-`[0, 1/2]` to the root in a few evaluations where bisection took 57. When
-two adjacent doubles bracket the root, the nearer is returned: from the
-deviates where they differ by more than `1e-3` (parameters above about
+`a, b` near `1e33`. A tail within `4 EPSILON` of the target (`abs(G)`)
+ends the iteration with that Halley step: where the root is badly
+conditioned (a tail nearly flat in `v`, as with a vanishing parameter) the
+steps from there are that rounding over a small slope, above `1e-13`, and
+following them took 51 steps of noise and bisection at
+`ibeta_inv(1.6e7, 0.00106, 0.326)`.
+
+Narrower still, the tails at every double near the root saturate to 0 and 1
+(or 1/2) and give Halley nothing to work with; there the leading-order
+normal deviate `z = sign(v - mean) sqrt(2 E(v))`, `E` the prefactor's
+exponent, places the root whenever `dz/du > 1000` (`dz/du = (x - a)/z` for
+the gamma function, `-lambda/((1 - v) z)` for the beta function): the next
+point is the root of `z(v) = Phi^-1(t)`, found from the exponent alone,
+which costs a fraction of a tail. Newton on `z` in `u` is exact near the
+mean, where `z` is close to linear, but above the mean of a skewed pair `E`
+grows like `v` (then like `v^2`), `z` like `sqrt(v)`, and Newton on `z`
+moved `u` by about 2 per step: with `lambda` corrected (see the prefactor),
+`ibetac_inv(8.3e34, 1.1e154, 4.4e-38)` still took the 100 steps of the cap
+and returned `6.5e-119` for `7.3e-120`. `E` is convex in `v` and in `u`
+(`d^2 E/dv^2 = a/v^2 + b/(1 - v)^2`, `d^2 E/du^2 = b v/(1 - v)^2` for the
+beta function, `a/x^2` and `x` for the gamma function), so from beyond the
+root Newton on `E` in either variable does not cross it; the farther of
+those two steps is the fallback, and Newton on `ln E` (exact where `E` is a
+power of `v`) and on `z` are tried first and kept where they go farther
+without crossing, or cross but halve the distance. From the other side of
+the mean the same steps aim at the root's mirror image `-z_t`, from which a
+step on `z` crosses the mean (aiming at the root itself, they took the
+64-evaluation cap at `ibetac_inv(2.2e211, 3.0e32, 6.6e-241)`, solved in
+`1 - x`). A step past an end of the bracket that the tails keep checks the
+deviate there: beyond it (the normal approximation's error), the end's
+neighbour is the answer; short of it, `z` is interpolated in `u`. Two steps
+that fail to halve the distance bisect. The largest count of exponent
+evaluations for one such root on the sweeps under Work is 10 (cap 64,
+asserted unreachable in debug builds). Without this, bisecting the bracket
+from `[0, 1/2]` down to two adjacent doubles took up to 57 steps for
+parameters from about `1e30`.
+
+When two adjacent doubles bracket the root, the nearer is returned: from
+the deviates where they differ by more than `1e-3` (parameters above about
 `1e25`, where the normal approximation's error is far below that), else
-from `abs(ln(T/t))` at each end. A beta root above 1/2, found in `1 - x` on
-a grid twice as fine, is rounded to the nearer of the two doubles around
-`1 - y` in the same way where the distribution is that narrow. So the
-roots of narrow distributions are correctly rounded (checked against the
-normal quantile with its first Cornish-Fisher term, which is exact to far
-below an ulp from `1e24` on, on 280 beta targets per scale from `1e25` to
-`8e307` and 200 gamma targets per scale from `1e26` to `1e300`, and in the
-fixtures).
+from `abs(ln(T/t))` at each end (the tails only then evaluated). A beta root
+above 1/2, found in `1 - x` on a grid twice as fine, is `1 - y` rounded once
+and then the nearer of the two doubles around it wherever their deviates
+differ by `1e-12` or more (the tails change by about that, far above their
+own error; below it either double is within an ulp). With the threshold at
+`1e-8`, 238 of 4000 beta roots with parameters from `1e4` to `1e22` were
+the farther double, all above 1/2 (and 2 below it); at `1e-12`, 71 above
+1/2 still are, where the deviates of the two doubles differ by less than
+that. And `0.5 + (0.5 - y)`, rounded twice,
+returned 1 for `y` just above `2^-54`
+(`ibeta_inv(5.2e227, 3.4e211, 0.249)`). So the roots of narrow
+distributions are correctly rounded (checked against the normal quantile
+with its first Cornish-Fisher term, which is exact to far below an ulp from
+`1e24` on, on 280 beta targets per scale from `1e25` to `8e307` and 200
+gamma targets per scale from `1e26` to `1e300`, on the skewed pairs below,
+and in the fixtures), and well-conditioned roots (leaving out those above
+1/2 where the neighbours' deviates differ by under `2e-12`) are the nearer
+double in all but a few in a thousand draws (a Halley step that stops within the
+evaluation noise of the root on its farther side; 0 of 3000 gamma and 2 of
+2736 beta roots with parameters from `1e4` to `1e22` in the unit tests).
+
+Vanishing parameters: a lower tail behaves like `v^a`, so for `a = 1e-300`
+a step in `u` of hundreds is ordinary, and a root can lie below the
+subnormal range. Steps move `v` by `v e^delta` (`expm1` rounds to -1 from
+`delta` about -37, and `v (1 + expm1(delta))` was then 0 and the step
+thrown away for a bisection by 16: `gamma_q_inv(1e-300, 1e-100)` ran into
+the cap and returned `1.4e-120` for a root that underflows). A step that
+underflows is tried at the least subnormal, and a root found below that
+returns 0 or the least subnormal from the local power law of the tail; a
+bracket whose lower end is still 0 bisects by a descent that squares its
+factor (`2^-4`, `2^-8`, `2^-16`, ...) and goes to the least subnormal at
+once where the tail did not change over the last descent; an initial
+estimate that underflows starts there instead of returning 0 (for a tiny
+`a`, `ln a + ln B(a, b)` cancels and its rounding over `a` can be any
+size: `ibetac_inv(9.4e-18, 8.2e237, 2.9e-100)` returned 0 for a root of
+`2.3e-236`). If the cap were reached, the bracket's end nearer the target
+would be returned rather than the last iterate (asserted unreachable in
+debug builds). For a narrow distribution whose prefactor exponent at 1/2
+exceeds 1500, the side of 1/2 the root is on follows from the mean, and
+the evaluation at 1/2 is skipped (that exponent is at most `(a + b) ln 2`,
+so it is not even computed for `a + b <= 2100`). At the other end, a gamma
+root above `f64::MAX` (for `a` near it, within some 40 standard deviations
+of `a`, far below half the spacing there) returns `f64::MAX`; the bisection
+toward an infinite upper end once overflowed there and left through the
+unconverged path.
 
 Initial estimates: for `gamma_p_inv` the power form `(t Gamma(a + 1))^(1/a)`
 (a lower bound) and, for `a > 1`, Wilson-Hilferty's cube with Abramowitz and
@@ -297,9 +376,21 @@ for the `apser` rows, against the closed forms `I_x(a, 1) = x^a` and
 `I_x(a, 2) = x^a (1 + a (1 - x))`; for parameters above `1e30` near the mean,
 where the fraction would need about `sqrt(a)` terms, from the normal deviate
 of `x`, beyond 60 (so both tails are 0 or 1 in binary64) except at an exact
-mean; inverse roots from bisection in `ln v` at 25 digits and Newton steps at
-80, and from `1e24` on from the normal quantile with its first
-Cornish-Fisher term. The fixtures cover `a` from 1e-3 to 3e8 for the gamma
+mean; for skewed pairs (the smaller parameter at least 40, the larger at
+least `1e12` times it), where the fraction near the mean would need about
+`sqrt(min(a, b))` terms at hundreds of digits, by tanh-sinh quadrature of
+the density in the deviate `(t - mean)/sd`, each tail from `x` outwards to
+`e^-200` of its density, over pieces a quarter of a unit wide each scaled by
+its largest density (mpmath's quadrature stops on an absolute tolerance;
+unscaled, a tail of `1e-99` came out `8e-7` off), checked against the
+fraction on six pairs where that is affordable, deep tails included
+(agreement to the 50 digits kept); and with `log10(max ln max)` more digits
+for a parameter beyond about `1e19`, whose `ln B` cancels to the exponent.
+`Q` for `a < 1e-10` is mpmath's `gammainc` of the upper tail directly
+(`1 - P` lost it below `a`). Inverse roots come from bisection in `ln v` at
+25 digits and Newton steps at 80, and from `1e24` on from the normal
+quantile with its first Cornish-Fisher term (for skewed pairs too: the next
+terms are a relative `min(a, b)^-3/2` of the root). The fixtures cover `a` from 1e-3 to 3e8 for the gamma
 function and `a, b` from 1e-300 to `f64::MAX` for the beta function, centre,
 transition and tails to about 1e-300: fixed grids, both sides of each method
 switch, the `apser` closed forms with `a` from `1e-20` to `2.2e-16` (and
@@ -312,10 +403,18 @@ errors were largest (240 gamma with `a` from 8 to 20 at `x` within `3 sqrt(a)`
 of `a` and the fraction just outside Temme's region; 360 beta in the band of
 `BRATIO`'s `a0 >= min(0.2, b0)` complement, with the smaller parameter in
 `[6, 12)`, and with both parameters below 1; 120 `ln_beta` with one huge and
-one small parameter or within `1e-3` of `B(a, b) = 1`): 1361 gamma rows, 2489
-beta rows, 375 `ln_beta` pairs, 258 gamma and 505 beta inverse targets (104
-and 145 of them random, 24 each from distributions as narrow as their roots'
-spacing, where the tests require the correctly rounded root).
+one small parameter or within `1e-3` of `B(a, b) = 1`), the third review's
+reproducers and seeded draws around them (72 skewed beta rows with the
+larger parameter `1e15` to `1e250` times the smaller, from 100 to `1e60`,
+at `x0 + k sd` for `k` in `[-10, 10]` and at the doubles around `x0`, half
+mirrored; 48 where `min(a, b) <= 1` computes the other tail after the
+first came out above 1/2; 60 with a parameter from `1e-300` to `1e-3`;
+inverse targets: 32 skewed narrow beta pairs, 60 beta and 40 gamma with
+such tiny parameters): 1361 gamma rows, 2669 beta rows, 375 `ln_beta`
+pairs, 299 gamma and 604 beta inverse targets (144 and 237 of them random,
+24 gamma and 60 beta from distributions as narrow as their roots' spacing,
+where the tests require the correctly rounded root). Two runs of the
+generator write identical files.
 
 Measured maxima, in ulps of the result (a reference below the normal range
 is only required to underflow), on the fixtures and on fresh random points
@@ -324,8 +423,17 @@ checked against the same references): 72 000 gamma points (`a` from 1e-3 to
 3e8, a third of them at `a` from 3 to 25 around the transition), 96 600 beta
 points (parameters from 1e-3 to 1e5, a sixth in each targeted region, and
 4000 more in each of the first two), 16 000
-in the `apser` region, 80 000 `ln_beta` pairs, 1500 gamma and 1500 beta
-inverse targets. The stated maximum is the larger of the two, rounded up,
+in the `apser` region, 80 000 `ln_beta` pairs (these with the code before the
+third review; the forward functions' outputs since are bit-identical on
+200 000 fresh beta points with parameters up to `1e5`, and the gamma
+function and `ln_beta` are unchanged); 1200 skewed beta points near the mean
+(the smaller parameter from 100 to `1e60`, the larger `1e15` to `1e250`
+times it, at `x0 + k sd` for `k` in `[-8, 8]` or at the doubles around
+`x0`, about 670 of them with neither tail saturated) and 2000 with a
+parameter from `1e-300` to `1e-3`; 1500 inverse targets (750 gamma, 750
+beta) with parameters from `1e-3` to `1e7` and `1e5`, 400 skewed narrow beta
+targets and 600 with a parameter from `1e-300` to `1e-3`. The stated
+maximum is the larger of the two, rounded up,
 plus one. Two independent 40 000-point beta samples differed by up to 1.2
 ulps in a region's maximum, so a fresh sweep of that size can be expected
 to come within about that of the measured value, and the stated one leaves
@@ -335,13 +443,24 @@ at least 1.3 more; it is still a measurement, not a bound:
 | --- | --- | --- | --- | --- |
 | `gamma_p` | `a < 1`; `1 <= a <= 20`; Temme region; `a > 20` elsewhere | 1.93; 1.42; 1.47; 1.05 | 1.99; 2.60; 2.73; 1.67 | 3; 4; 4; 3 |
 | `gamma_q` | same | 1.76; 2.39; 1.79; 1.37 | 3.29; 3.70; 3.70; 1.44 | 5; 5; 5; 3 |
-| `ibeta` | by parameter size (ten regions in `incomplete.rs`) | 2.20 to 4.18 | 3.04 to 6.45 | 8 |
+| `ibeta` | by parameter size (the ten ordinary regions in `incomplete.rs`) | 2.20 to 4.18 | 3.04 to 6.45 | 8 |
 | `ibetac` | same | 1.88 to 4.87 | 3.33 to 6.07 | 8 |
+| `ibeta`; `ibetac` | skewed pairs near the mean (min at least 40, max at least `1e12` min) | 2.12; 3.80 | 3.14; 5.31 | 5; 7 |
+| `ibeta`; `ibetac` | a parameter from `1e-300` to `1e-3` | (in the above) | 1.71; 1.39 | 3; 3 |
 | `ibetac` | `apser`, `a < 2.2e-16 min(1, b)` | (in the above) | 1.68 | 3 |
 | `ln_beta` | `abs(ln B) >= 1`; near a zero (units of `2^-53`) | 1.17; 0.99 | 2.44; 1.94 | 4; 3 |
-| `gamma_p_inv`, `gamma_q_inv` | ulps of the root over `max(1, conditioning)` | 1.26; 1.40 | 1.77; 1.64 | 3; 3 |
-| `ibeta_inv`, `ibetac_inv` | same | 3.91; 2.46 | 3.54; 3.57 | 5; 5 |
+| `gamma_p_inv`, `gamma_q_inv` | ulps of the root over `max(1, conditioning)` | 1.26; 1.40 | 1.81; 3.27 | 3; 5 |
+| `ibeta_inv`, `ibetac_inv` | same | 3.91; 2.46 | 2.68; 3.17 | 5; 5 |
+| all four inverses | narrower than the root's spacing (parameters from `1e25`, skewed included) | correctly rounded (60 beta, 24 gamma) | correctly rounded (400 skewed) | correctly rounded |
 | `f32`, all forward functions | `f32` ulps on 541 binary32-input values | 0.495 | | 0.5 |
+
+With a parameter from `1e-300` to `1e-3` the roots' conditioning is about
+the inverse of that parameter, so the conditioned error says nothing. There
+the unit test `inverse_steps_stay_bounded` checks on 3000 draws in each of
+its two tiny regimes that every root brackets its target (the tails at its
+two neighbours straddle it), and on 600 random targets (400 beta, 200
+gamma) the root is 0 exactly where the mpmath reference underflows (the
+code before the third review disagreed on 31 of them).
 
 The worst random points: `ibeta` 6.45 at `(6.22, 0.0332, 0.834)` (`bup`
 plus `bgrat`) and 5.59 at `(7.80, 31.84, 0.0279)` (`bpser` on the
@@ -353,7 +472,15 @@ transition at `a = 7.15`, where `Q = 1 - P` with `P` near 1/2, and in
 Temme's region at `a = 124`, `x = 1.35 a`. Per region of the beta tests the
 random maxima are: `ibeta` 5.18, 6.45, 5.27, 4.93, 5.59, 3.37, 3.04, 3.17,
 3.05, 4.26; `ibetac` 5.53, 6.07, 5.03, 4.85, 4.77, 3.42, 3.96, 3.62, 3.33,
-5.31 (in the order of `BETA_REGIONS`).
+5.31 (in the order of `BETA_REGIONS`, before the skewed region). Skewed:
+`ibetac` 5.31 at `(7.98e8, 1.51e254, 5.29e-246)` and `ibeta` 3.14 at
+`(1.51e20, 1.05e183, 1.44e-163)`, both `basym`. Inverses: `gamma_q_inv`
+3.27 at `(0.522, 0.185)` (as before the third review; the conditioning
+there is below 1), `ibetac_inv` 3.17 at `(0.00213, 0.332, 0.354)`, a root of
+`1.09e-88` with conditioning 257 whose own computed tail is 3 ulps from the
+target (the previous solver's root there was 1.4; a Halley step accepted
+within `NOISE` of the target lands within the forward function's noise,
+not on its best double).
 
 The conditioning of a root is `abs(t / (x T'(x)))`; for small `a` the lower
 tail is close to `x^a`, so the root is `t^(1/a)` and inherits `1/a` times the
@@ -370,8 +497,13 @@ the `2^-61` to `2^-70` remainders stated on the double-word series).
 
 No allocation. Each data-dependent loop has a cap; the largest counts measured
 over the deterministic pseudo-random grids of `traits/special/tests.rs`
-(200 000 gamma, 100 000 beta and 20 000 inverse evaluations over the whole
-parameter range) are asserted to stay within a quarter above:
+(200 000 gamma and 100 000 beta evaluations over the whole parameter range;
+inverses for 20 000 targets with parameters from `1e-3` to `1e8` and 3000
+in each of five more regimes: both parameters from `1e-300` to `1e-3`, one
+such against one from `1e-3` to `1e300`, skewed pairs with the smaller
+from `1e20` to `1e60` and the larger `1e15` to `1e250` times it, and from 1
+to `1e20` with ratios from `1e10` to `1e280`, and the whole range from
+`1e-300` to `1e300`) are asserted to stay within a quarter above:
 
 | Loop | Cap | Measured max |
 | --- | --- | --- |
@@ -379,7 +511,8 @@ parameter range) are asserted to stay within a quarter above:
 | gamma continued fraction (backward from `fraction_depth`) | 112 by construction | 112 |
 | small-`a` series | 500 | 21 |
 | beta `bpser`, `apser`, `fpser`, `bfrac` (depth) | 1000; 2000 for `bfrac` | 113 (`bpser` on the complement), 67 for `bfrac` |
-| inverse steps (Halley, deviate or bisection) | 100 | 14; 7 (beta) and 10 (gamma) on 3000 random pairs from 1 to `1e307` |
+| inverse steps (tail evaluations: Halley, deviate or bisection) | 100 | 17 (by regime 14, 15, 17, 5, 12, 17); 19 on three sweeps ten times as large with other seeds |
+| deviate evaluations for one deviate root | 64 | 10 on those sweeps |
 
 Fixed loops: Temme's gamma expansion 12 terms, `bup` at most 40 terms,
 `bgrat` at most 30 terms (O(n^2) coefficient recursion), `basym` at most 20.
@@ -396,7 +529,16 @@ their double-word last levels, `bpser(0.5, 0.7, 0.3)` 111 to 125 ns for its
 compensated sum, `ln_beta` 56 to 82 ns with one parameter below 10 and 82 to
 144 ns with both, the small-parameter beta band where the other tail is now
 computed directly 184 to 304 ns; Temme's expansions, `basym`, `bfrac` and
-`bup` plus `bgrat` within 2%.
+`bup` plus `bgrat` within 2%. After the third review (minimum of 15
+rounds of 200 calls through the public methods, three alternating runs
+per build, on 22 of the bench's cases): the forward functions and the
+ordinary inverses within 3% of before (`ibeta_inv(2.5, 3.5, 0.05)` 2.2 us,
+`ibeta_inv(1e5, 2e5, 1e-10)` 3.2 us); `ibetac_inv(1e30, 1e30, 0.3)`,
+narrower than the root's spacing, 3.9 to 3.1 us; skewed narrow roots 2.7 to
+6.2 us (`ibetac_inv(1e60, 1e290, 0.3)` was 146 us at the step cap); roots
+for a parameter near `1e-300` 7.7 to 20 us (100 to 270 us before; seven tail
+evaluations, of which the deep tails near `1e-298` and the subnormal
+arguments take most of the time).
 
 ## Limits
 
@@ -418,7 +560,21 @@ computed directly 184 to 304 ns; Temme's expansions, `basym`, `bfrac` and
 - `ln_beta` near its zeros (`B(a, b)` near 1) is accurate absolutely, not
   relatively.
 - An inverse's error grows with the conditioning of its root, as any
-  inverse's must.
+  inverse's must. With a vanishing parameter the conditioning is about the
+  inverse of that parameter, so such roots are checked by bracketing (the
+  tails at the two neighbouring doubles straddle the target) and by
+  underflowing exactly where the reference does, not by a count of ulps.
+- Correct rounding is established where the distribution is narrower than
+  about a thousandth of its root's spacing (parameters from about `1e25`,
+  skewed pairs included). Elsewhere a root is within the stated ulps; a
+  well-conditioned one is the nearer double in all but a few draws in a
+  thousand, and a root above 1/2 whose two candidates' deviates differ by
+  less than `1e-12` (parameters below about `1e7` near the centre) is
+  `1 - y` rounded once, within an ulp of the nearer.
+- Skewed pairs are measured on 1200 random points near the mean and the
+  fixtures' 72; the reference there is quadrature, checked against the
+  continued fraction only where that is affordable (the smaller parameter
+  up to `1e4`).
 - `apser` (about 1.7 ulps) costs 280 to 540 ns, where `BRATIO`'s first
   order took 50 to 120 ns: the double-word `psi`, logarithm and series terms
   are what removes its cancellation error.

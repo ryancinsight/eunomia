@@ -41,8 +41,15 @@ fn incomplete_benchmarks(c: &mut Criterion) {
         });
     }
 
-    let beta_cases: [(&str, f64, f64, f64); 9] = [
+    let beta_cases: [(&str, f64, f64, f64); 10] = [
         ("bpser_a0.5_b0.7_x0.3", 0.5, 0.7, 0.3),
+        // A skewed pair near its mean, with lambda formed from the exact y.
+        (
+            "basym_a1e6_b1e22_x1.002e-16",
+            1e6,
+            1e22,
+            1.001_999_999_999_999_9e-16,
+        ),
         ("apser_a1e-17_b1e6_x1e-6", 1e-17, 1e6, 1e-6),
         ("apser_a1e-20_b0.5_x0.3", 1e-20, 0.5, 0.3),
         ("bfrac_a2.5_b3.5_x0.2", 2.5, 3.5, 0.2),
@@ -68,8 +75,10 @@ fn incomplete_benchmarks(c: &mut Criterion) {
         b.iter(|| black_box(FloatElement::ln_beta(black_box(2.5_f64), black_box(1e6))));
     });
 
-    let inverse_cases: [(&str, f64, f64); 4] = [
+    let inverse_cases: [(&str, f64, f64); 5] = [
         ("gamma_q_inv_a2.5_q0.05", 2.5, 0.05),
+        // The root underflows: the least subnormal decides.
+        ("gamma_q_inv_a1e-300_q1e-100", 1e-300, 1e-100),
         ("gamma_q_inv_a2.5_q1e-300", 2.5, 1e-300),
         ("gamma_p_inv_a1e6_p1e-10", 1e6, 1e-10),
         ("gamma_p_inv_a0.01_p0.3", 0.01, 0.3),
@@ -83,10 +92,15 @@ fn incomplete_benchmarks(c: &mut Criterion) {
             }
         });
     }
-    let beta_inverse_cases: [(&str, f64, f64, f64); 3] = [
+    let beta_inverse_cases: [(&str, f64, f64, f64); 6] = [
         ("ibeta_inv_a2.5_b3.5_p0.05", 2.5, 3.5, 0.05),
         ("ibetac_inv_a2.5_b3.5_q1e-300", 2.5, 3.5, 1e-300),
         ("ibeta_inv_a1e5_b2e5_p1e-10", 1e5, 2e5, 1e-10),
+        // Distributions narrower than the spacing of their roots: the
+        // deviate places the root, and the nearer double is chosen.
+        ("ibetac_inv_a1e30_b1e30_q0.3", 1e30, 1e30, 0.3),
+        ("ibetac_inv_a1e60_b1e290_q0.3", 1e60, 1e290, 0.3),
+        ("ibetac_inv_a1e-300_b10_q1e-100", 1e-300, 10.0, 1e-100),
     ];
     for (name, a, bb, t) in beta_inverse_cases {
         group.bench_function(name, |b| {
