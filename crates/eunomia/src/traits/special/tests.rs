@@ -916,3 +916,51 @@ fn inverse_underflow_paths_give_the_reference_roots() {
     let tail = |x: f64| FloatElement::ibetac(a, b, x);
     assert!(brackets(&tail, false, q, root, 1.0), "root {root}");
 }
+
+/// A tiny parameter against one near `f64::MAX` with a subnormal-scale `x`
+/// and `b x` in `(1, 4]`: the scaled ratio `p 2^600 / a` overflows, and the
+/// exponent must fall back to the unscaled form (the complement was wrong
+/// in its leading digit, and the inverses returned roots probing it).
+/// References are mpmath 1.4.1 `betainc(a, b, x, 1, regularized=True)` at
+/// 400 digits, rounded once.
+#[test]
+fn overflowing_scaled_ratios_keep_the_tail() {
+    use crate::FloatElement;
+    let max = f64::MAX;
+    for (a, b, x, reference) in [
+        (
+            1.960_627_796_577_586e-160,
+            max,
+            2.225_073_858_507_201e-308,
+            7.409_903_387_812_264e-163,
+        ),
+        (
+            1e-160,
+            8.988e307,
+            2.225_073_858_507_201e-308,
+            4.890_752_270_154_218e-162,
+        ),
+        (
+            1.059_517_336_488_144_7e-128,
+            max,
+            2.225_073_858_507_201e-308,
+            4.004_289_398_933_171e-131,
+        ),
+        (1e-300, max, 1e-308, 6.492_535_566_698_007e-302),
+    ] {
+        let value = FloatElement::ibetac(a, b, x);
+        assert!(
+            ulps_apart(value, reference) <= 4,
+            "1 - I_{x}({a}, {b}) = {value}"
+        );
+    }
+    let (a, b, q) = (
+        2.102_613_698_669_741_2e-184,
+        1.176_316_756_069_487_3e308,
+        2.800_891_818_085_057_4e-185,
+    );
+    let root = FloatElement::ibetac_inv(a, b, q);
+    let tail = |x: f64| FloatElement::ibetac(a, b, x);
+    assert!(root > 0.0 && root < 2e-308, "root {root}");
+    assert!(brackets(&tail, false, q, root, 1.0), "root {root}");
+}

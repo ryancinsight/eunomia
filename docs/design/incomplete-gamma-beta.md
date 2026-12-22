@@ -78,7 +78,12 @@ about 700 ulps however accurate each term is. Instead:
   taken off the logarithm of `(a + b) x`; the ratio `(a + b) x / a` is
   compared with the range scaled by `2^600` too, so it is not formed on the
   subnormal grid unless it is in range (each subnormal operation is a
-  microcode assist on x86). On that grid the products kept only their bits
+  microcode assist on x86). Where the scaled ratio overflows or exceeds the
+  scaled upper bound (a parameter far below `(a + b) x`, as at
+  `(1.96e-160, f64::MAX, 2.2e-308)`), `(a + b) x` is itself normal and the
+  unscaled form is used; before that guard an infinite ratio made the
+  complement wrong in its leading digit there, a region the random points
+  below missed because their large-`b` band stopped at `b x = 0.7`. On that grid the products kept only their bits
   above `2^-1074` (about six of `(a + b) x` at `x = 1e-323`, `a + b =
   24.25`), and `I_1e-323(0.05, 24.2)` came out a relative `5e-4` off
   (`3.6e12` ulps). Normal inputs take the same operations as before.
@@ -522,9 +527,14 @@ the 5550 points (up to `9e15`, tails near `1e-10` to 0.7 returned as 0 or
 outputs: on 2 000 000 evaluations (250 000 of each of the eight functions,
 `x` and the targets normal), the gamma functions and their inverses are
 bit-identical, and the beta functions differ at 4 points, each an
-`ibetac` where `bgrat`'s `b z` underflows (both parameters below `1e-8`,
-`x` near `1e-305`), now within 0.82 ulps instead of 5.8 to `5e9`, and
-their inverses at 12 targets, each with a subnormal root.
+`ibetac` where `bgrat`'s `b z` underflows (a small parameter with a
+tiny `x`; in that sample both parameters were below `1e-8`, `x` near
+`1e-305`), now within 0.82 ulps instead of 5.8 to `5e9`, and their inverses
+at 12 targets, each with a subnormal root. An independent review's wider
+sample (640 000 forward evaluations with parameters up to `1e300`) found
+218 such differences in that class, with `a` up to `1.3e-18`, `b` up to
+`6.3e-4` and `x` up to `9e-297`, every one an improvement or a change of
+under 1.4 ulps (new worst 2.62 ulps).
 
 With a parameter from `1e-300` to `1e-3` the roots' conditioning is about
 the inverse of that parameter, so the conditioned error says nothing. There

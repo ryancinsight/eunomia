@@ -149,6 +149,14 @@ fn weighted_exponent(a: f64, t: Dw, p: Dw, k: i32) -> Dw {
             p.minus(Dw::exact(a)).minus(log_ratio.scaled(a))
         };
     }
+    // `r 2^k` can overflow (or exceed the range scaled back) when `a` is
+    // far below `p`: then `p` itself is normal, so the unscaled form, which
+    // takes the logarithmic branch there, is exact enough. Without this an
+    // infinite `r` reached `t_minus_log1p` (`1 - I` wrong in its leading
+    // digit at `(1.96e-160, f64::MAX, 2.2e-308)`).
+    if !r.hi.is_finite() || libm::scalbn(r.hi, -k) > RATIO_MAX {
+        return weighted_exponent(a, t, scale_dw(p, -k), 0);
+    }
     // `r 2^k`, compared with the scaled range, so that no subnormal value
     // is formed unless it is needed (a microcode assist each on x86).
     if r.hi >= libm::scalbn(RATIO_MIN, k) {

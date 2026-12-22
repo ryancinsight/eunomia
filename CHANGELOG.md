@@ -51,7 +51,8 @@ All notable changes to Eunomia are documented here.
     products and logarithms (and those of `nu y` in `bgrat`) come from the
     exact input scaled by `2^600`, and `bgrat` folds its prefactor into its
     terms rather than returning early where `b z` underflows (which also
-    corrects a few normal `x` with both parameters below `1e-8`). Neither
+    corrects some normal `x` near the bottom of the range with a small
+    parameter). Neither
     tail is formed as `1 -` a value much above 1/2 for `min(a, b) <= 1`, or
     above `1 - 1/e` for `a, b > 1`.
     Measured against 50-digit mpmath references at exact binary inputs, on
