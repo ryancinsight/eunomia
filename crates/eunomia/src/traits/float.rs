@@ -568,6 +568,105 @@ pub trait FloatElement: private::Sealed + NumericElement + RealElement {
         ))
     }
 
+    /// Derivative of [`gamma_p`](Self::gamma_p) in `x`: the gamma density
+    /// `x^(self - 1) e^-x / Gamma(self)` for finite `self > 0` and `x >= 0`.
+    ///
+    /// Neither underflows nor overflows before the result does (the scale of
+    /// `x^self` and `1/Gamma(self)` is carried apart from the value). At
+    /// `x = 0` it is `+inf` for `self < 1`, 1 for `self = 1` and 0 above;
+    /// `x = +inf` gives 0. NaN for a NaN, `self <= 0`, `self = +inf` or
+    /// `x < 0`. Evaluated natively in `f64` and rounded once (see
+    /// `docs/design/distribution-kernels.md`).
+    #[inline]
+    fn gamma_p_derivative(self, x: Self) -> Self {
+        Self::from_f64(super::special::gamma_p_derivative(
+            <Self as NumericElement>::to_f64(self),
+            <Self as NumericElement>::to_f64(x),
+        ))
+    }
+
+    /// Natural logarithm of [`gamma_p_derivative`](Self::gamma_p_derivative),
+    /// finite wherever the density is positive, also where the density itself
+    /// underflows or overflows (`ln_gamma_p_derivative(1e6, 1.0)` is about
+    /// `-1.28e7`). Accurate to a few units of `2^-53` absolute near zero and
+    /// relative elsewhere. Edges as the density's logarithms (`-inf` for a
+    /// zero density, `+inf` for an infinite one); NaN likewise.
+    #[inline]
+    fn ln_gamma_p_derivative(self, x: Self) -> Self {
+        Self::from_f64(super::special::ln_gamma_p_derivative(
+            <Self as NumericElement>::to_f64(self),
+            <Self as NumericElement>::to_f64(x),
+        ))
+    }
+
+    /// Derivative of [`ibeta`](Self::ibeta) in `x`: the beta density
+    /// `x^(self - 1) (1 - x)^(b - 1) / B(self, b)` for finite `self, b > 0` and
+    /// `0 <= x <= 1`.
+    ///
+    /// `1 - x` is never rounded where it matters (the factor of the smaller of
+    /// `x` and `1 - x` is formed from the exact argument), a subnormal `x` is
+    /// as accurate as a normal one, and nothing underflows or overflows before
+    /// the result does. At `x = 0` it is `+inf` for `self < 1`, `b` for
+    /// `self = 1` (`1/B(1, b)`) and 0 above; at `x = 1` the same with the
+    /// parameters exchanged. NaN for a NaN, a non-positive or infinite
+    /// parameter or `x` outside `[0, 1]`.
+    #[inline]
+    fn ibeta_derivative(self, b: Self, x: Self) -> Self {
+        Self::from_f64(super::special::ibeta_derivative(
+            <Self as NumericElement>::to_f64(self),
+            <Self as NumericElement>::to_f64(b),
+            <Self as NumericElement>::to_f64(x),
+        ))
+    }
+
+    /// Natural logarithm of [`ibeta_derivative`](Self::ibeta_derivative),
+    /// finite wherever the density is positive (also where it underflows or
+    /// overflows); accurate to a few units of `2^-53` absolute near zero and
+    /// relative elsewhere. Edges as the density's logarithms; NaN likewise.
+    #[inline]
+    fn ln_ibeta_derivative(self, b: Self, x: Self) -> Self {
+        Self::from_f64(super::special::ln_ibeta_derivative(
+            <Self as NumericElement>::to_f64(self),
+            <Self as NumericElement>::to_f64(b),
+            <Self as NumericElement>::to_f64(x),
+        ))
+    }
+
+    /// Scaled complementary error function `erfcx(self) = e^(self^2)
+    /// erfc(self)`, accurate for every argument: about `1/(self sqrt(pi))`
+    /// for large `self`, where `erfc` underflows (from `self = 26.6`), and
+    /// `2 e^(self^2)` for negative `self`, `+inf` once that overflows
+    /// (`self < -26.64`). 0 at `+inf`, NaN for NaN.
+    #[inline]
+    fn erfcx(self) -> Self {
+        Self::from_f64(super::special::erfcx(<Self as NumericElement>::to_f64(
+            self,
+        )))
+    }
+
+    /// Inverse error function: the `w` with `erf(w) = self`, for
+    /// `-1 <= self <= 1`; `+-inf` at `+-1`, odd (the sign of zero kept), NaN
+    /// outside `[-1, 1]` or for NaN. A tiny `self` keeps its relative
+    /// accuracy (`(1 + self)/2` is never formed).
+    #[inline]
+    fn erf_inv(self) -> Self {
+        Self::from_f64(super::special::erf_inv(<Self as NumericElement>::to_f64(
+            self,
+        )))
+    }
+
+    /// Inverse complementary error function: the `w` with `erfc(w) = self`,
+    /// for `0 <= self <= 2`; `+inf` at 0, `-inf` at 2, NaN outside `[0, 2]`
+    /// or for NaN. Accurate down to the least subnormal `self` (about 27.2),
+    /// and near 2 through `erfc_inv(2 - q) = -erfc_inv(q)`. The standard
+    /// normal quantile is `-sqrt(2) erfc_inv(2 p)`.
+    #[inline]
+    fn erfc_inv(self) -> Self {
+        Self::from_f64(super::special::erfc_inv(<Self as NumericElement>::to_f64(
+            self,
+        )))
+    }
+
     /// Machine epsilon (`nalgebra::RealField::default_epsilon` compatibility alias).
     ///
     /// Returns the smallest positive value `ε` such that `1.0 + ε != 1.0`.

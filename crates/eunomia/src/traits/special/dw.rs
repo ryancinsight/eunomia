@@ -408,3 +408,22 @@ pub(super) fn exp_neg_times(e: Dw, m: Dw) -> (Dw, i32) {
     let product = m.scaled(libm::exp(-e.hi));
     (product.plus(Dw::exact(-product.hi * e.lo)), k)
 }
+
+/// `m e^l 2^k`, rounded once, for a normalised exponent `l` and a scale
+/// `m > 0`: zero or `+inf` where the value is far outside the binary64 range
+/// (an estimate beyond `e^±1600`, so no exponent shift below reaches an
+/// integer overflow), otherwise [`exp_neg_times`] with the powers of two
+/// applied once at the end, so neither a large `m` nor a large `|l|` loses
+/// anything to an intermediate overflow or underflow.
+#[inline]
+pub(super) fn exp_scaled(l: Dw, m: Dw, k: i32) -> f64 {
+    let estimate = l.hi + f64::from(k.saturating_add(libm::ilogb(m.hi))) * core::f64::consts::LN_2;
+    if estimate < -1600.0 {
+        return 0.0;
+    }
+    if estimate > 1600.0 {
+        return f64::INFINITY;
+    }
+    let (value, j) = exp_neg_times(l.negated(), m);
+    libm::scalbn(value.hi + value.lo, j + k)
+}

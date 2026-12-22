@@ -169,8 +169,9 @@ fn beta_region(a: f64, b: f64) -> &'static str {
 #[test]
 fn incomplete_beta_matches_mpmath_at_exact_binary_inputs() {
     // Measured, in BETA_REGIONS order: I 4.18, 3.50, 3.03, 2.20, 3.75, 3.81,
-    // 2.54, 2.88, 2.31, 2.90, 2.12; 1 - I 4.87, 4.04, 3.58, 3.08, 4.77, 2.64,
-    // 2.25, 1.88, 2.37, 1.94, 3.80 ulps.
+    // 2.54, 2.88, 2.31, 2.10, 1.99; 1 - I 4.87, 4.04, 3.58, 3.08, 4.77, 2.64,
+    // 2.25, 1.88, 2.37, 1.93, 2.61 ulps (with 0.13.13's `erfcx` in `basym`;
+    // 2.90, 2.12 and 1.94, 3.80 before).
     let lower_bounds = [6.0, 5.0, 5.0, 4.0, 5.0, 5.0, 4.0, 4.0, 4.0, 4.0, 4.0];
     let upper_bounds = [6.0, 6.0, 5.0, 5.0, 6.0, 4.0, 4.0, 3.0, 4.0, 3.0, 5.0];
     let regions = |bounds: [f64; 11]| -> Vec<(&'static str, f64)> {

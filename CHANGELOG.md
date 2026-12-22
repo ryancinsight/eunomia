@@ -4,6 +4,48 @@ All notable changes to Eunomia are documented here.
 
 ## [Unreleased]
 
+## [0.13.13] - 2026-12-22
+
+### Added
+
+- [patch] Distribution kernels as provided methods on `FloatElement`, for
+  Tyche's distribution functions (every density of the normal, gamma,
+  chi-square, exponential, Poisson, beta, Student t, F and binomial
+  distributions, the normal quantile and far normal tails); see
+  `docs/design/distribution-kernels.md`.
+  - `gamma_p_derivative(x)`, `ibeta_derivative(b, x)`: the gamma and beta
+    densities `x^(a-1) e^-x / Gamma(a)` and `x^(a-1) (1-x)^(b-1) / B(a, b)`
+    (Boost.Math names), from the double-word exponents and prefactors of the
+    incomplete functions; nothing overflows or underflows before the result
+    does, and a subnormal `x` is as accurate as a normal one.
+  - `ln_gamma_p_derivative(x)`, `ln_ibeta_derivative(b, x)`: their
+    logarithms, finite where the density itself underflows or overflows.
+  - `erfcx()`: `e^(x^2) erfc(x)` for every `x`, from fitted polynomials on
+    six pieces of `[0, 4)` and in `1/x^2` beyond (Johnson's Faddeeva
+    structure), `2 e^(x^2) - erfcx(-x)` below 0.
+  - `erf_inv()`, `erfc_inv()`: fitted polynomials in `p^2` in the central
+    region, and AS 241's tail estimate refined by one Halley step written
+    through `erfcx` and `ln q + w^2` as a double word, exact down to the
+    least subnormal `q`.
+  - Measured against 50-digit mpmath references at exact binary inputs (the
+    fixtures, and 20 000 further random points per function): the densities
+    within 2.27 ulps (1.53 with both beta parameters below 10, 1.49 for the
+    gamma density) and their logarithms within 1.49 (ulps, or units of
+    `2^-53` absolute where the logarithm is below 1); `erfcx` within 0.77
+    ulps from 0 up and 1.63 below 0; `erf_inv` and `erfc_inv` within 1.18
+    ulps (0.79 in the tails, 0.50 for subnormal `q`). Timings: densities 164
+    to 176 ns (gamma) and 346 to 405 ns (beta), logarithms 118 to 476 ns,
+    `erfcx` 6.6 to 19 ns, the inverses 23 to 32 ns centrally and 149 to 223
+    ns in the tails. No allocation.
+
+### Changed
+
+- [patch] The incomplete beta function's `basym` expansion takes its
+  `erfcx` factor from the new `erfcx` (within 0.77 ulps, was up to about
+  2): its fixtures' maxima fell from 2.90 to 2.10 ulps (`ibeta`, both
+  parameters above 1000) and from 3.80 to 2.61 (`ibetac`, skewed pairs);
+  nothing else changed.
+
 ## [0.13.12] - 2026-12-21
 
 ### Added

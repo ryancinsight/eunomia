@@ -1,6 +1,6 @@
 [package]
 name = "eunomia"
-version = "0.13.12"
+version = "0.13.13"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -73,6 +73,10 @@ harness = false
 # deep-tail and large-parameter cases, one per expansion.
 [[bench]]
 name = "incomplete_gamma_beta"
+harness = false
+
+[[bench]]
+name = "distribution_kernels"
 harness = false
 
 [lints]

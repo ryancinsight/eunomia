@@ -1,13 +1,18 @@
 //! Regularized incomplete gamma and beta functions, `ln B(a, b)` and the
-//! inverses, evaluated natively in `f64`.
+//! inverses, the gamma and beta densities, `erfcx` and the inverse error
+//! functions, evaluated natively in `f64`.
 //!
 //! The algorithms, their regions, measured accuracy and iteration bounds are
-//! described in `docs/design/incomplete-gamma-beta.md`. Every entry point here
+//! described in `docs/design/incomplete-gamma-beta.md` and
+//! `docs/design/distribution-kernels.md`. Every entry point here
 //! is the `f64` evaluation behind the `FloatElement` methods of the same name;
 //! other formats widen exactly to `f64`, evaluate here and round once.
 
 mod coefficients;
+mod density;
 mod dw;
+mod erf;
+mod erf_coefficients;
 mod gamma_aux;
 mod incbeta;
 mod incgamma;
@@ -109,4 +114,39 @@ pub(crate) fn ibetac_inv(a: f64, b: f64, q: f64) -> f64 {
         return 0.0;
     }
     inverse::beta_inverse(a, b, 0.5 + (0.5 - q), q).0
+}
+
+/// `d/dx P(a, x) = x^(a-1) e^-x / Gamma(a)`.
+pub(crate) fn gamma_p_derivative(a: f64, x: f64) -> f64 {
+    density::gamma_density(a, x)
+}
+
+/// `ln d/dx P(a, x)`.
+pub(crate) fn ln_gamma_p_derivative(a: f64, x: f64) -> f64 {
+    density::ln_gamma_density(a, x)
+}
+
+/// `d/dx I_x(a, b) = x^(a-1) (1 - x)^(b-1) / B(a, b)`.
+pub(crate) fn ibeta_derivative(a: f64, b: f64, x: f64) -> f64 {
+    density::beta_density(a, b, x)
+}
+
+/// `ln d/dx I_x(a, b)`.
+pub(crate) fn ln_ibeta_derivative(a: f64, b: f64, x: f64) -> f64 {
+    density::ln_beta_density(a, b, x)
+}
+
+/// `e^(x^2) erfc(x)`.
+pub(crate) fn erfcx(x: f64) -> f64 {
+    erf::erfcx(x)
+}
+
+/// `erf^-1(p)`.
+pub(crate) fn erf_inv(p: f64) -> f64 {
+    erf::erf_inv(p)
+}
+
+/// `erfc^-1(q)`.
+pub(crate) fn erfc_inv(q: f64) -> f64 {
+    erf::erfc_inv(q)
 }
