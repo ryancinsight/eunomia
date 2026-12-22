@@ -636,7 +636,7 @@ pub trait FloatElement: private::Sealed + NumericElement + RealElement {
     /// erfc(self)`, accurate for every argument: about `1/(self sqrt(pi))`
     /// for large `self`, where `erfc` underflows (from `self = 26.6`), and
     /// `2 e^(self^2)` for negative `self`, `+inf` once that overflows
-    /// (`self < -26.6287`). 0 at `+inf`, NaN for NaN.
+    /// (`self < -26.62874`). 0 at `+inf`, NaN for NaN.
     #[inline]
     fn erfcx(self) -> Self {
         Self::from_f64(super::special::erfcx(<Self as NumericElement>::to_f64(

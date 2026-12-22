@@ -23,7 +23,7 @@ methods, so the surface is additive.
 | `a.ln_gamma_p_derivative(x)` | its logarithm | same | the logarithms of the edges |
 | `a.ibeta_derivative(b, x)` | `x^(a-1) (1-x)^(b-1) / B(a, b)` | finite `a, b > 0`, `0 <= x <= 1` | `x = 0`: `+inf`, `b`, 0 for `a <`, `=`, `> 1`; `x = 1` the same with `a` and `b` exchanged |
 | `a.ln_ibeta_derivative(b, x)` | its logarithm | same | the logarithms of the edges |
-| `x.erfcx()` | `e^(x^2) erfc(x)` | all `x` | `+inf` for `x < -26.6287` (where `2 e^(x^2)` overflows) and at `-inf`; 0 at `+inf` |
+| `x.erfcx()` | `e^(x^2) erfc(x)` | all `x` | `+inf` for `x < -26.62874` (where `2 e^(x^2)` overflows) and at `-inf`; 0 at `+inf` |
 | `p.erf_inv()` | `w` with `erf(w) = p` | `-1 <= p <= 1` | `+-inf` at `+-1`; odd, the sign of zero kept |
 | `q.erfc_inv()` | `w` with `erfc(w) = q` | `0 <= q <= 2` | `+inf` at 0, `-inf` at 2, 0 at 1 |
 
@@ -129,30 +129,30 @@ column, together with an edge sweep of 3000 gamma and 3000 beta points
 with a parameter between 9 and 11 (where the small-parameter and prefactor
 paths meet; the other parameter or `x` down to the least subnormal), 2000
 `erfcx` points within `1e-3` of each piece boundary and near `-26.64`, and
-1000 points each within `1e-3` of the inverses' region boundaries (its
-maxima are within those of the random sweep except `ln_ibeta_derivative`
-with both parameters below 10, 1.65 at `(9.32, 9.47, 0.361)`). The
-review's own sweep of about 40 000 further points per family (mpmath 1.4.1,
-other seeds) found larger maxima in six regions, and the random column
-holds the larger of the two sweeps: 1.91 for the gamma density at
-`(7.6508, 3.6486)`, 2.40 for the beta density and 2.06 for its logarithm with
-both parameters below 10 (at `(2.8153, 9.6635, 0.32609)` and
-`(4.5017, 6.0271, 0.41114)`, where the exponent's terms of size 6 to 8
-cancel), 1.82 for `erfcx` at `x = -0.51511`, 1.21 for `erf_inv` at
-`p = 0.84124` and 1.50 for `erfc_inv` at `q = 0.17943`. Logarithms
+1000 points each within `1e-3` of the inverses' region boundaries. Two
+review sweeps (mpmath 1.4.1, other seeds; about 40 000 points per family,
+then 90 000 more, denser for `a` from 0.5 to 1.5 and for skewed beta pairs
+with `x` near 0 or 1) found larger maxima, and the random column holds the
+largest of all the sweeps. The worst points: the gamma density 1.96 at
+`(0.52255, 0.92070)` and its logarithm 1.49 at `(0.51281, 0.51119)`; the beta
+density 2.55 at `(6.5633, 9.5191, 0.36350)` and its logarithm 2.25 at
+`(7.4947, 8.5348, 0.36214)` with both parameters below 10, where the
+exponent's terms of size 6 to 8 cancel, and 2.02 at
+`(1583.7, 4.5829, 0.99978)` with one; `erfcx` 1.82 at `x = -0.51511`;
+`erf_inv` 1.21 at `p = 0.84124`; `erfc_inv` 1.50 at `q = 0.17943`. Logarithms
 are measured in ulps where the reference is at least 1 in
 magnitude and in units of `2^-53` absolute below. The stated value is the
 larger maximum rounded up, plus one; it is a measurement, not a bound.
 
 | Function | Region | fixtures | random points | stated |
 | --- | --- | --- | --- | --- |
-| `gamma_p_derivative` | `a < 1`; `1 <= a < 10`; `10 <= a <= 1e6`; above | 1.31; 1.17; 1.38; 1.04 | 1.40; 1.91; 1.38; 1.34 | 3; 3; 3; 3 |
-| `ln_gamma_p_derivative` | same | 0.81; 0.62; 0.50; 0.50 | 0.94; 0.84; 0.50; 0.50 | 2; 2; 2; 2 |
-| `ibeta_derivative` | both below 10; one below 10; both in `[10, 1e6]`; both at least 10, one above `1e6` | 1.38; 2.27; 1.28; 1.07 | 2.40; 2.17; 1.35; 1.33 | 4; 4; 3; 3 |
-| `ln_ibeta_derivative` | same | 0.86; 1.49; 0.50; 0.50 | 2.06; 1.48; 0.50; 0.50 | 4; 3; 2; 2 |
-| `erfcx` | `x < 0`; `0 <= x < 4`; `x >= 4` | 1.58; 0.66; 0.50 | 1.82; 0.78; 0.50 | 3; 2; 2 |
+| `gamma_p_derivative` | `a < 1`; `1 <= a < 10`; `10 <= a <= 1e6`; above | 1.31; 1.17; 1.38; 1.04 | 1.96; 1.93; 1.38; 1.34 | 3; 3; 3; 3 |
+| `ln_gamma_p_derivative` | same | 0.81; 0.62; 0.50; 0.50 | 1.49; 1.27; 0.50; 0.50 | 3; 3; 2; 2 |
+| `ibeta_derivative` | both below 10; one below 10; both in `[10, 1e6]`; both at least 10, one above `1e6` | 1.38; 2.27; 1.28; 1.07 | 2.55; 2.37; 1.35; 1.33 | 4; 4; 3; 3 |
+| `ln_ibeta_derivative` | same | 0.86; 1.49; 0.50; 0.50 | 2.25; 2.02; 0.50; 0.50 | 4; 4; 2; 2 |
+| `erfcx` | `x < 0`; `0 <= x < 4`; `x >= 4` | 1.58; 0.66; 0.50 | 1.82; 0.78; 0.51 | 3; 2; 2 |
 | `erf_inv` | `|p| <= 0.85`; above | 0.96; 0.73 | 1.21; 0.79 | 3; 2 |
-| `erfc_inv` | `q < 0.15` normal; subnormal; `0.15 <= q <= 1.85`; above | 0.61; 0.49; 1.05; 0.70 | 0.79; 0.50; 1.50; 0.79 | 2; 2; 3; 2 |
+| `erfc_inv` | `q < 0.15` normal; subnormal; `0.15 <= q <= 1.85`; above | 0.61; 0.49; 1.05; 0.70 | 0.79; 0.50; 1.50; 0.81 | 2; 2; 3; 2 |
 
 Densities that overflow are `+inf` where the reference is (no mismatch on
 either set), and a density that underflows the normal range is checked to

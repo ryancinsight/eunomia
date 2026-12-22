@@ -35,7 +35,7 @@ const HALF_SQRT_PI: f64 = 0.886_226_925_452_758;
 const FRAC_1_SQRT_PI: f64 = 0.5 * core::f64::consts::FRAC_2_SQRT_PI;
 
 /// `e^(x^2) erfc(x)` for every `x`; `+inf` once `2 e^(x^2)` overflows
-/// (`x < -26.6287`), 0 at `+inf`, NaN for NaN.
+/// (`x < -26.62874`), 0 at `+inf`, NaN for NaN.
 pub(super) fn erfcx(x: f64) -> f64 {
     if x.is_nan() {
         return x;

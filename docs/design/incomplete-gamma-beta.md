@@ -546,7 +546,7 @@ gamma) the root is 0 exactly where the mpmath reference underflows (the
 code before the third review disagreed on 31 of them).
 
 Since 0.13.13 `basym`'s factor `erfcx(z0)` is the scaled complementary
-error function of `docs/design/distribution-kernels.md` (within 0.77 ulps;
+error function of `docs/design/distribution-kernels.md` (within 0.78 ulps;
 the `exp` times `erfc` product before it, up to about 2). On the fixtures the
 `basym` regions' maxima fell (`ibeta` both above 1000 from 2.90 to 2.10, the
 skewed region from 2.12 to 1.99; `ibetac` from 1.94 to 1.93 and from 3.80 to
