@@ -53,6 +53,7 @@ mod field;
 mod float;
 mod numeric;
 mod real;
+pub(crate) mod special;
 mod unit;
 
 pub use count::{CountRangeError, TryFromCount};

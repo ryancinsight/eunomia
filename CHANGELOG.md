@@ -4,6 +4,90 @@ All notable changes to Eunomia are documented here.
 
 ## [Unreleased]
 
+## [0.13.12] - 2026-12-21
+
+### Added
+
+- [patch] Regularized incomplete gamma and beta functions and their inverses
+  as provided methods on `FloatElement`, for Tyche's distribution functions
+  (normal, gamma and chi-square, Poisson, beta, Student t, F and binomial
+  CDFs, survival functions and quantiles); see
+  `docs/design/incomplete-gamma-beta.md`.
+  - `ln_beta(b)`: `ln B(a, b)`, accurate when one argument is large
+    (`ln Gamma(b) - ln Gamma(a + b)` is never formed).
+  - `gamma_p(x)`, `gamma_q(x)`: `P(a, x)` and `Q(a, x)`, each accurate in its
+    own tail. Power series, Legendre's continued fraction, Temme's small-`a`
+    form and Temme's uniform expansion for `a > 20` near the transition, so
+    the work stays bounded for `a` up to `1e8` and beyond.
+  - `ibeta(b, x)`, `ibetac(b, x)`: `I_x(a, b)` and `1 - I_x(a, b)`, each
+    accurate in its own tail, by the `BRATIO` (TOMS 708) expansions with
+    Temme's asymptotic expansion for large `a` and `b`.
+  - `gamma_p_inv(p)`, `gamma_q_inv(q)`, `ibeta_inv(b, p)`, `ibetac_inv(b, q)`:
+    Halley's method on the logarithm of the smaller tail from
+    Wilson-Hilferty, power-form and Cephes `incbi` estimates, accurate for
+    tail probabilities down to the smallest normal numbers. Where the
+    distribution is narrower than the spacing of its root the leading-order
+    normal deviate places the root (Newton on the exponent, on its
+    logarithm and on the deviate, safeguarded so that skewed pairs converge
+    in a few exponent evaluations), and the nearer of two doubles is chosen;
+    for vanishing parameters steps of hundreds in `ln x` are taken through
+    `exp`, a root below the subnormal range is 0, and a bracket open at 0
+    descends by squaring factors, so no input approaches the step cap.
+  - The prefactors `x^a e^-x / Gamma(a)` and `x^a y^b / B(a, b)` come from a
+    double-word exponent, so deep tails near `1e-300` stay within a few ulps
+    rather than losing the hundreds an exponent near 700 would cost; the
+    gamma prefactor and the large-parameter beta prefactor are double words
+    themselves, rounded once with the sum or fraction they multiply.
+    `apser` (a parameter below `2.2e-16` times the other) keeps the second
+    order in that parameter, with `ln x + psi(b)` as a double word, and
+    parameters whose sum overflows give the distribution's step; the
+    error-free products keep an exact residual for factors up to
+    `f64::MAX`, so results near the mean of parameters from `1e299` up do
+    not depend on the `fma` target feature. `a - (a + b) x` is formed from
+    whichever of `x` and `1 - x` is exact, with exact products, so that a
+    skewed pair (`b/a` up to `1e250`) keeps its tail near the mean, and the
+    side of `(a + b) x` that can be tiny comes from exact products too, so
+    deep tails keep full accuracy. A subnormal `x` does as well: its
+    products and logarithms (and those of `nu y` in `bgrat`) come from the
+    exact input scaled by `2^600`, and `bgrat` folds its prefactor into its
+    terms rather than returning early where `b z` underflows (which also
+    corrects some normal `x` near the bottom of the range with a small
+    parameter). Neither
+    tail is formed as `1 -` a value much above 1/2 for `min(a, b) <= 1`, or
+    above `1 - 1/e` for `a, b > 1`.
+    Measured against 50-digit mpmath references at exact binary inputs, on
+    the fixtures and on 72 000 gamma, 96 600 beta, 16 000 `apser` and
+    80 000 `ln_beta` random points, 1200 skewed beta points near the mean
+    (`b/a` from `1e15` to `1e250`, quadrature references), 2000 with a
+    parameter from `1e-300` to `1e-3`, 5550 at subnormal `x`, and 2500
+    inverse targets and 240 with subnormal roots: at most 2.73 ulps for `P`
+    and 3.70 for `Q`, 6.45 for `I_x` and 6.07 for `1 - I_x` (worst with a
+    parameter below 1), 5.24 and 5.38 for skewed pairs (`basym`, including
+    mirrored points found in review), 1.68 in the `apser` region, 4.58 and
+    3.88 at subnormal `x` (subnormal results within 2.99 units of the least
+    subnormal), `ln_beta` within 2.44 ulps (1.94 units of `2^-53` near its
+    zeros), roots within 3.27 (gamma) and 3.91 (beta) ulps scaled by their
+    conditioning (subnormal roots within 2.02 units of the least subnormal
+    so scaled) and correctly rounded where the distribution is narrower
+    than the spacing of the root (400 skewed narrow targets included);
+    `f32` results within 0.495 `f32` ulps (the tests assert half an ulp
+    plus `1e-6` for the `f64` error). These are measured maxima, not
+    derived bounds; the design note states, in the same order, 4, 5, 8, 8,
+    7 and 7, 3, 6 and 5 (4 units for subnormal results), 4 (3 near the
+    zeros), 5 and 5 (4 units for subnormal roots) as the values a fresh
+    sweep is unlikely to exceed.
+  - `f64` and `F64` evaluate natively; `f32`, `F32` and the reduced formats
+    widen exactly, evaluate in `f64` and round once.
+  - Release `f64` timings (x86-64, no `fma` target feature): forward gamma
+    200 to 570 ns, forward beta 140 ns to 1.3 us (`apser` 280 to 540 ns),
+    `ln_beta` 88 to 145 ns, inverses 0.26 to 3.3 us (skewed narrow roots
+    2.7 to 6.2 us, a parameter near `1e-300` 7.7 to 20 us). No allocation;
+    every loop has a cap and a measured worst case (the gamma fraction's
+    depth, at most 112, is known in advance; 113 terms for the beta series,
+    17 tail evaluations for an inverse on the unit test's sweep and 19 on
+    three ten times as large, at most 10 exponent evaluations for one root
+    of a distribution narrower than its roots' spacing).
+
 ### Changed
 
 - [patch] The exact complex product kernel scopes its `needless_bitwise_bool`

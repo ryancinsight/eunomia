@@ -441,6 +441,133 @@ pub trait FloatElement: private::Sealed + NumericElement + RealElement {
         Self::from_f32(super::digamma::evaluate(self.to_f32()))
     }
 
+    /// Natural logarithm of the beta function, `ln B(self, b)` for `self, b > 0`.
+    ///
+    /// Accurate when one argument is large: `ln Gamma(b) - ln Gamma(self + b)`
+    /// is never formed. NaN for a NaN or a non-positive argument; `-inf` when
+    /// either argument is `+inf`.
+    #[inline]
+    fn ln_beta(self, b: Self) -> Self {
+        Self::from_f64(super::special::ln_beta(
+            <Self as NumericElement>::to_f64(self),
+            <Self as NumericElement>::to_f64(b),
+        ))
+    }
+
+    /// Regularized lower incomplete gamma function `P(self, x) =
+    /// gamma(self, x) / Gamma(self)` for `self > 0`, `x >= 0`.
+    ///
+    /// Accurate in its own tail: a small `P` is computed directly, never as
+    /// `1 - Q`. `P(a, 0) = 0`, `P(a, +inf) = 1`; `P(+inf, x) = 0` for finite
+    /// `x`. NaN for a NaN, `self <= 0`, `x < 0`, or `self = x = +inf`.
+    /// Evaluated natively in `f64`; other formats widen exactly, evaluate in
+    /// `f64` and round once (see `docs/design/incomplete-gamma-beta.md`).
+    #[inline]
+    fn gamma_p(self, x: Self) -> Self {
+        Self::from_f64(super::special::gamma_p(
+            <Self as NumericElement>::to_f64(self),
+            <Self as NumericElement>::to_f64(x),
+        ))
+    }
+
+    /// Regularized upper incomplete gamma function `Q(self, x) = 1 - P(self, x)`,
+    /// accurate in its own tail (a small `Q` is never `1 - P`). Edges as
+    /// [`gamma_p`](Self::gamma_p), complemented.
+    #[inline]
+    fn gamma_q(self, x: Self) -> Self {
+        Self::from_f64(super::special::gamma_q(
+            <Self as NumericElement>::to_f64(self),
+            <Self as NumericElement>::to_f64(x),
+        ))
+    }
+
+    /// Regularized incomplete beta function `I_x(self, b) = B(x; self, b) /
+    /// B(self, b)` for `self, b > 0` and `0 <= x <= 1`.
+    ///
+    /// Accurate in its own tail: a small `I_x` is computed directly, never as
+    /// `1 - ` its complement, and a subnormal `x` is as accurate as a normal
+    /// one. `I_0 = 0`, `I_1 = 1`; with `self = +inf`
+    /// (and finite `b`) `I_x = 0` for `x < 1`, with `b = +inf` `I_x = 1` for
+    /// `x > 0`. NaN for a NaN, a non-positive parameter, `x` outside `[0, 1]`
+    /// or both parameters infinite at an interior `x`.
+    #[inline]
+    fn ibeta(self, b: Self, x: Self) -> Self {
+        Self::from_f64(super::special::ibeta(
+            <Self as NumericElement>::to_f64(self),
+            <Self as NumericElement>::to_f64(b),
+            <Self as NumericElement>::to_f64(x),
+        ))
+    }
+
+    /// Complement `1 - I_x(self, b)` of [`ibeta`](Self::ibeta), accurate in
+    /// its own tail; edges complemented.
+    #[inline]
+    fn ibetac(self, b: Self, x: Self) -> Self {
+        Self::from_f64(super::special::ibetac(
+            <Self as NumericElement>::to_f64(self),
+            <Self as NumericElement>::to_f64(b),
+            <Self as NumericElement>::to_f64(x),
+        ))
+    }
+
+    /// Inverse of [`gamma_p`](Self::gamma_p) in `x`: the `x >= 0` with
+    /// `P(self, x) = p`, for `self > 0` and `0 <= p <= 1`.
+    ///
+    /// Accurate for lower-tail probabilities down to the smallest normal
+    /// numbers; a root too small for the subnormal range (as for a tiny
+    /// `self`) is 0. `p = 0` gives 0 and `p = 1` gives `+inf`; NaN for a NaN,
+    /// `self <= 0`, `self = +inf` or `p` outside `[0, 1]`.
+    #[inline]
+    fn gamma_p_inv(self, p: Self) -> Self {
+        Self::from_f64(super::special::gamma_p_inv(
+            <Self as NumericElement>::to_f64(self),
+            <Self as NumericElement>::to_f64(p),
+        ))
+    }
+
+    /// Inverse of [`gamma_q`](Self::gamma_q) in `x`: the `x` with
+    /// `Q(self, x) = q`, accurate for upper-tail probabilities down to the
+    /// smallest normal numbers (`gamma_q_inv(a, 1e-300)` is not limited by
+    /// `1 - q` rounding to 1). `q = 1` gives 0 and `q = 0` gives `+inf`;
+    /// NaN as for [`gamma_p_inv`](Self::gamma_p_inv).
+    #[inline]
+    fn gamma_q_inv(self, q: Self) -> Self {
+        Self::from_f64(super::special::gamma_q_inv(
+            <Self as NumericElement>::to_f64(self),
+            <Self as NumericElement>::to_f64(q),
+        ))
+    }
+
+    /// Inverse of [`ibeta`](Self::ibeta) in `x`: the `x` in `[0, 1]` with
+    /// `I_x(self, b) = p`, for finite `self, b > 0` and `0 <= p <= 1`.
+    ///
+    /// Accurate for tail probabilities down to the smallest normal numbers; a
+    /// solution near 0 keeps its relative accuracy (a subnormal one to
+    /// within a few units of the least subnormal, scaled by its
+    /// conditioning), and one too small for the subnormal range is 0. `p = 0` gives 0 and `p = 1` gives 1; NaN for
+    /// a NaN, a non-positive or infinite parameter or `p` outside `[0, 1]`.
+    #[inline]
+    fn ibeta_inv(self, b: Self, p: Self) -> Self {
+        Self::from_f64(super::special::ibeta_inv(
+            <Self as NumericElement>::to_f64(self),
+            <Self as NumericElement>::to_f64(b),
+            <Self as NumericElement>::to_f64(p),
+        ))
+    }
+
+    /// Inverse of [`ibetac`](Self::ibetac) in `x`: the `x` with
+    /// `1 - I_x(self, b) = q`, accurate for upper-tail probabilities down to
+    /// the smallest normal numbers. `q = 0` gives 1 and `q = 1` gives 0; NaN
+    /// as for [`ibeta_inv`](Self::ibeta_inv).
+    #[inline]
+    fn ibetac_inv(self, b: Self, q: Self) -> Self {
+        Self::from_f64(super::special::ibetac_inv(
+            <Self as NumericElement>::to_f64(self),
+            <Self as NumericElement>::to_f64(b),
+            <Self as NumericElement>::to_f64(q),
+        ))
+    }
+
     /// Machine epsilon (`nalgebra::RealField::default_epsilon` compatibility alias).
     ///
     /// Returns the smallest positive value `ε` such that `1.0 + ε != 1.0`.

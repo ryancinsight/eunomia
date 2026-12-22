@@ -1,6 +1,6 @@
 [package]
 name = "eunomia"
-version = "0.13.11"
+version = "0.13.12"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -67,6 +67,12 @@ harness = false
 # naive sequential sum, and the exact long accumulator on ill-conditioned data.
 [[bench]]
 name = "fused_dot"
+harness = false
+
+# Regularized incomplete gamma and beta functions and their inverses: typical,
+# deep-tail and large-parameter cases, one per expansion.
+[[bench]]
+name = "incomplete_gamma_beta"
 harness = false
 
 [lints]

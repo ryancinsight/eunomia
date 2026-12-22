@@ -36,3 +36,8 @@ mod digamma;
 mod digamma_error_bounds;
 mod digamma_fixtures;
 mod digamma_primitive_fixtures;
+
+mod incomplete;
+mod incomplete_fixtures;
+mod incomplete_inverse;
+mod incomplete_inverse_fixtures;
