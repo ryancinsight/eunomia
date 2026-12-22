@@ -246,13 +246,24 @@ const ATANH_ODD: [f64; 12] = [
     1.0 / 25.0,
 ];
 
+/// `c[0] + x (c[1] + x (c[2] + ...))`, coefficients in ascending degree, by
+/// fused (or emulated fused) multiply-adds.
 #[inline(always)]
-fn horner(x: f64, coefficients: &[f64]) -> f64 {
+pub(super) fn horner(x: f64, coefficients: &[f64]) -> f64 {
     let mut sum = 0.0;
     for &c in coefficients.iter().rev() {
         sum = mul_add(sum, x, c);
     }
     sum
+}
+
+/// The same with coefficients in descending degree, as published tables
+/// such as AS 241 list them.
+#[inline(always)]
+pub(super) fn horner_descending(x: f64, coefficients: &[f64]) -> f64 {
+    coefficients
+        .iter()
+        .fold(0.0, |value, &coefficient| mul_add(value, x, coefficient))
 }
 
 /// `ln(hi + lo)` as a double word, for finite `hi > 0`.

@@ -8,17 +8,8 @@
 //! derivative is tiny.
 
 use super::coefficients::{RGAMMA1P_TAYLOR, STIRLING};
-use super::dw::{self, mul_add, Dw};
+use super::dw::{self, horner, mul_add, Dw};
 use crate::traits::NumericElement;
-
-#[inline(always)]
-fn horner(x: f64, coefficients: &[f64]) -> f64 {
-    let mut sum = 0.0;
-    for &c in coefficients.iter().rev() {
-        sum = mul_add(sum, x, c);
-    }
-    sum
-}
 
 #[inline(always)]
 pub(super) fn sqrt(x: f64) -> f64 {

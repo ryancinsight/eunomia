@@ -35,7 +35,7 @@ const HALF_SQRT_PI: f64 = 0.886_226_925_452_758;
 const FRAC_1_SQRT_PI: f64 = 0.5 * core::f64::consts::FRAC_2_SQRT_PI;
 
 /// `e^(x^2) erfc(x)` for every `x`; `+inf` once `2 e^(x^2)` overflows
-/// (`x < -26.64`), 0 at `+inf`, NaN for NaN.
+/// (`x < -26.6287`), 0 at `+inf`, NaN for NaN.
 pub(super) fn erfcx(x: f64) -> f64 {
     if x.is_nan() {
         return x;
@@ -61,10 +61,7 @@ pub(super) fn erfcx_positive(x: f64) -> f64 {
     for piece in &ERFCX_PIECES {
         if x < piece.end {
             let u = x - piece.mid;
-            let mut sum = 0.0;
-            for &c in piece.tail.iter().rev() {
-                sum = dw::mul_add(sum, u, c);
-            }
+            let sum = dw::horner(u, piece.tail);
             return piece.head[0] + dw::mul_add(sum, u, piece.head[1]);
         }
     }
@@ -73,10 +70,7 @@ pub(super) fn erfcx_positive(x: f64) -> f64 {
     }
     // `(1 + s G(s)) / (x sqrt(pi))`, `s = 1/x^2` (0 once `x^2` overflows).
     let s = 1.0 / (x * x);
-    let mut g = 0.0;
-    for &c in ERFCX_ASYMPTOTIC.iter().rev() {
-        g = dw::mul_add(g, s, c);
-    }
+    let g = dw::horner(s, &ERFCX_ASYMPTOTIC);
     let lead = Dw {
         hi: FRAC_1_SQRT_PI,
         lo: FRAC_1_SQRT_PI_LO,
@@ -195,15 +189,6 @@ const FAR_DENOMINATOR: [f64; 8] = [
     1.0,
 ];
 
-#[inline]
-fn horner(coefficients: &[f64; 8], r: f64) -> f64 {
-    coefficients[1..]
-        .iter()
-        .fold(coefficients[0], |value, &coefficient| {
-            dw::mul_add(value, r, coefficient)
-        })
-}
-
 /// `erf^-1(p)` for `0 <= p <= 0.85`: `p R(p^2)` with `R(t) = erf^-1(sqrt t) /
 /// sqrt t` from the fitted pieces, `R` a double word until the one rounding of
 /// the product.
@@ -215,10 +200,7 @@ fn central(p: f64) -> f64 {
         .find(|piece| t < piece.end)
         .unwrap_or(&ERF_INV_PIECES[last]);
     let u = t - piece.mid;
-    let mut sum = 0.0;
-    for &c in piece.tail.iter().rev() {
-        sum = dw::mul_add(sum, u, c);
-    }
+    let sum = dw::horner(u, piece.tail);
     Dw::sum(piece.head[0], dw::mul_add(sum, u, piece.head[1]))
         .scaled(p)
         .value()
@@ -229,9 +211,9 @@ fn central(p: f64) -> f64 {
 fn tail_magnitude(r: f64) -> f64 {
     if r <= 5.0 {
         let r = r - 1.6;
-        horner(&NEAR_NUMERATOR, r) / horner(&NEAR_DENOMINATOR, r)
+        dw::horner_descending(r, &NEAR_NUMERATOR) / dw::horner_descending(r, &NEAR_DENOMINATOR)
     } else {
         let r = r - 5.0;
-        horner(&FAR_NUMERATOR, r) / horner(&FAR_DENOMINATOR, r)
+        dw::horner_descending(r, &FAR_NUMERATOR) / dw::horner_descending(r, &FAR_DENOMINATOR)
     }
 }

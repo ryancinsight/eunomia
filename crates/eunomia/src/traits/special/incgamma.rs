@@ -19,7 +19,7 @@
 
 use super::coefficients::RGAMMA1P_TAYLOR;
 use super::coefficients::TEMME_GAMMA;
-use super::dw::{self, mul_add, Dw, EULER_HI, EULER_LO};
+use super::dw::{self, horner, mul_add, Dw, EULER_HI, EULER_LO};
 use super::gamma_aux::{rgamma1pm1, rgamma_small_dw, scaled_rgamma_parts_dw, sqrt};
 
 /// Relative stopping tolerance of the series and the continued fraction.
@@ -279,15 +279,6 @@ fn upper_small_a(a: f64, x: f64) -> (f64, u32) {
     let g = h_over_a.hi + p_over_a + h * p_over_a;
     let small = p_excess + h * p_over_a + a * g * s.hi;
     (-a * (core.hi + (core.lo + small)), n)
-}
-
-#[inline(always)]
-fn horner(x: f64, coefficients: &[f64]) -> f64 {
-    let mut sum = 0.0;
-    for &c in coefficients.iter().rev() {
-        sum = mul_add(sum, x, c);
-    }
-    sum
 }
 
 /// Temme's uniform expansion (DLMF 8.12.3, 8.12.4, 8.12.8):

@@ -28,12 +28,13 @@ All notable changes to Eunomia are documented here.
     through `erfcx` and `ln q + w^2` as a double word, exact down to the
     least subnormal `q`.
   - Measured against 50-digit mpmath references at exact binary inputs (the
-    fixtures, and 20 000 further random points per function): the densities
-    within 2.27 ulps (1.53 with both beta parameters below 10, 1.49 for the
-    gamma density) and their logarithms within 1.65 (ulps, or units of
-    `2^-53` absolute where the logarithm is below 1); `erfcx` within 0.77
-    ulps from 0 up and 1.63 below 0; `erf_inv` and `erfc_inv` within 1.18
-    ulps (0.79 in the tails, 0.50 for subnormal `q`). Timings: densities 164
+    fixtures, 20 000 further random points per function and a review sweep
+    of about 40 000 per family): the densities within 2.40 ulps (2.27 with
+    one beta parameter below 10, 1.91 for the gamma density) and their
+    logarithms within 2.06 (ulps, or units of `2^-53` absolute where the
+    logarithm is below 1); `erfcx` within 0.78 ulps from 0 up and 1.82
+    below 0; `erf_inv` and `erfc_inv` within 1.50 ulps (0.79 in the tails,
+    0.50 for subnormal `q`). Timings: densities 164
     to 176 ns (gamma) and 346 to 405 ns (beta), logarithms 118 to 476 ns,
     `erfcx` 6.6 to 19 ns, the inverses 23 to 32 ns centrally and 149 to 223
     ns in the tails. No allocation.
