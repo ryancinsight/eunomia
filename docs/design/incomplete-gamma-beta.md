@@ -83,10 +83,11 @@ about 700 ulps however accurate each term is. Instead:
   `(1.96e-160, f64::MAX, 2.2e-308)`), `(a + b) x` is itself normal and the
   unscaled form is used; before that guard an infinite ratio made the
   complement wrong in its leading digit there, a region the random points
-  below missed because their large-`b` band stopped at `b x = 0.7`. On that grid the products kept only their bits
-  above `2^-1074` (about six of `(a + b) x` at `x = 1e-323`, `a + b =
-  24.25`), and `I_1e-323(0.05, 24.2)` came out a relative `5e-4` off
-  (`3.6e12` ulps). Normal inputs take the same operations as before.
+  below missed because their large-`b` band stopped at `b x = 0.7`.
+  On that grid the products kept only their bits above `2^-1074` (about
+  six of `(a + b) x` at `x = 1e-323`, `a + b = 24.25`), and
+  `I_1e-323(0.05, 24.2)` came out a relative `5e-4` off (`3.6e12` ulps).
+  Normal inputs take the same operations as before.
 - The gamma prefactor and the beta prefactor for `max(a, b) >= 10` are
   double words too: `m exp(-hi) (1 - lo)` with the scale `m` a double word,
   rounded once together with the sum or fraction they multiply (a rounding
@@ -501,7 +502,7 @@ at least 1.3 more; it is still a measurement, not a bound:
 | `ibeta` | by parameter size (the ten ordinary regions in `incomplete.rs`) | 2.20 to 4.18 | 3.04 to 6.45 | 8 |
 | `ibetac` | same | 1.88 to 4.87 | 3.33 to 6.07 | 8 |
 | `ibeta`; `ibetac` | skewed pairs near the mean (min at least 40, max at least `1e12` min) | 2.12; 3.80 | 5.24; 5.38 | 7; 7 |
-| `ibeta`; `ibetac` | a parameter from `1e-300` to `1e-3` | (in the above) | 1.71; 1.39 | 3; 3 |
+| `ibeta`; `ibetac` | a parameter from `1e-300` to `1e-3` | (in the above) | 1.71; 2.89 | 3; 4 |
 | `ibetac` | `apser`, `a < 2.2e-16 min(1, b)` | (in the above) | 1.68 | 3 |
 | `ln_beta` | `abs(ln B) >= 1`; near a zero (units of `2^-53`) | 1.17; 0.99 | 2.44; 1.94 | 4; 3 |
 | `gamma_p_inv`, `gamma_q_inv` | ulps of the root over `max(1, conditioning)` | 1.26; 1.40 | 1.81; 3.27 | 3; 5 |
