@@ -552,8 +552,10 @@ the `exp` times `erfc` product before it, up to about 2). On the fixtures the
 skewed region from 2.12 to 1.99; `ibetac` from 1.94 to 1.93 and from 3.80 to
 2.61) and nothing else moved; on 4000 fresh points with both parameters from
 `1e3` to `1e5` within 6 standard deviations of the mean, `ibeta` fell from
-4.25 to 3.66 and `ibetac` stayed at 3.88. The random-point maxima in the
-table and below were measured with the earlier factor.
+4.25 to 3.66 and `ibetac` stayed at 3.88, and on 500 fresh skewed points
+(drawn as below, quadrature references) from 3.09 to 2.90 and from 3.76 to
+3.01. The random-point maxima in the table and below were measured with the
+earlier factor.
 
 The worst random points: `ibeta` 6.45 at `(6.22, 0.0332, 0.834)` (`bup`
 plus `bgrat`) and 5.59 at `(7.80, 31.84, 0.0279)` (`bpser` on the
