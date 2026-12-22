@@ -125,7 +125,14 @@ points (from `-26.64` to `f64::MAX`), 1256 `erf_inv` and 1610 `erfc_inv`
 points (subnormal `q` included). A second, independent sweep of 20 000
 points per function (other seeds; parameters log-uniform from `1e-8` to
 `1e8` and in a fifth of the draws from `1e-300` to `1e300`) gives the random
-column. Logarithms are measured in ulps where the reference is at least 1 in
+column, together with an edge sweep of 3000 gamma and 3000 beta points
+with a parameter between 9 and 11 (where the small-parameter and prefactor
+paths meet; the other parameter or `x` down to the least subnormal), 2000
+`erfcx` points within `1e-3` of each piece boundary and near `-26.64`, and
+1000 points each within `1e-3` of the inverses' region boundaries (its
+maxima are within those of the random sweep except `ln_ibeta_derivative`
+with both parameters below 10, 1.65 at `(9.32, 9.47, 0.361)`). Logarithms
+are measured in ulps where the reference is at least 1 in
 magnitude and in units of `2^-53` absolute below. The stated value is the
 larger maximum rounded up, plus one; it is a measurement, not a bound.
 
@@ -134,7 +141,7 @@ larger maximum rounded up, plus one; it is a measurement, not a bound.
 | `gamma_p_derivative` | `a < 1`; `1 <= a < 10`; `10 <= a <= 1e6`; above | 1.31; 1.17; 1.38; 1.04 | 1.40; 1.49; 1.38; 1.34 | 3; 3; 3; 3 |
 | `ln_gamma_p_derivative` | same | 0.81; 0.62; 0.50; 0.50 | 0.94; 0.84; 0.50; 0.50 | 2; 2; 2; 2 |
 | `ibeta_derivative` | both below 10; one below 10; both in `[10, 1e6]`; both at least 10, one above `1e6` | 1.38; 2.27; 1.28; 1.07 | 1.53; 2.17; 1.35; 1.33 | 3; 4; 3; 3 |
-| `ln_ibeta_derivative` | same | 0.86; 1.49; 0.50; 0.50 | 0.94; 1.48; 0.50; 0.50 | 2; 3; 2; 2 |
+| `ln_ibeta_derivative` | same | 0.86; 1.49; 0.50; 0.50 | 1.65; 1.48; 0.50; 0.50 | 3; 3; 2; 2 |
 | `erfcx` | `x < 0`; `0 <= x < 4`; `x >= 4` | 1.58; 0.66; 0.50 | 1.63; 0.77; 0.50 | 3; 2; 2 |
 | `erf_inv` | `|p| <= 0.85`; above | 0.96; 0.73 | 1.15; 0.79 | 3; 2 |
 | `erfc_inv` | `q < 0.15` normal; subnormal; `0.15 <= q <= 1.85`; above | 0.61; 0.49; 1.05; 0.70 | 0.79; 0.50; 1.18; 0.79 | 2; 2; 3; 2 |

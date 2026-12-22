@@ -30,7 +30,7 @@ All notable changes to Eunomia are documented here.
   - Measured against 50-digit mpmath references at exact binary inputs (the
     fixtures, and 20 000 further random points per function): the densities
     within 2.27 ulps (1.53 with both beta parameters below 10, 1.49 for the
-    gamma density) and their logarithms within 1.49 (ulps, or units of
+    gamma density) and their logarithms within 1.65 (ulps, or units of
     `2^-53` absolute where the logarithm is below 1); `erfcx` within 0.77
     ulps from 0 up and 1.63 below 0; `erf_inv` and `erfc_inv` within 1.18
     ulps (0.79 in the tails, 0.50 for subnormal `q`). Timings: densities 164
