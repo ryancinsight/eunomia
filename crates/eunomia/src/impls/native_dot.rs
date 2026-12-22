@@ -140,7 +140,16 @@ use crate::ops::two_sum;
 const LANES: usize = 4;
 
 /// Longest input either certificate takes (`n·u ≤ 2^-21`).
-const MAX_TERMS: usize = 1 << 32;
+///
+/// A `u64`, not a `usize`: `2^32` does not fit a 32-bit `usize`, where no
+/// slice can be that long anyway.
+const MAX_TERMS: u64 = 1 << 32;
+
+/// Whether a `len`-term input is beyond either certificate.
+#[inline(always)]
+fn too_long(len: usize) -> bool {
+    u64::try_from(len).is_ok_and(|terms| terms > MAX_TERMS)
+}
 
 /// Inputs up to this length replay whenever the bound cannot place the
 /// rounding: the replay costs about one more pass of the kernel, a fraction of
@@ -173,7 +182,7 @@ fn padded<T: Copy, const N: usize>(rest: &[T], fill: T) -> [T; N] {
 pub(super) mod binary64 {
     //! `f64` dot products and sums.
 
-    use super::{padded, two_sum, Verdict, LANES, MAX_TERMS, SHORT};
+    use super::{padded, too_long, two_sum, Verdict, LANES, SHORT};
 
     /// `2^-968`: least product magnitude with an exact residual.
     const LOW: f64 = f64::from_bits((1023 - 968) << 52);
@@ -571,7 +580,7 @@ pub(super) mod binary64 {
     /// The certified `Σ left[i]·right[i]`, or `None`. Equal, nonzero lengths.
     #[inline(always)]
     fn dot<const FUSED: bool>(left: &[f64], right: &[f64]) -> Option<f64> {
-        if left.len() > MAX_TERMS {
+        if too_long(left.len()) {
             return None;
         }
         let mut lanes = Lanes::new();
@@ -596,7 +605,7 @@ pub(super) mod binary64 {
     /// The certified `Σ values[i]`, or `None`. A nonzero length.
     #[inline]
     pub(in crate::impls) fn sum(values: &[f64]) -> Option<f64> {
-        if values.len() > MAX_TERMS {
+        if too_long(values.len()) {
             return None;
         }
         let mut lanes = Lanes::new();
@@ -673,7 +682,7 @@ pub(super) mod binary64 {
     /// [`dot`], or `None` where that pass falls back. Equal lengths.
     #[inline(always)]
     fn dot_parts<const FUSED: bool>(left: &[f64], right: &[f64]) -> Option<(f64, f64, f64)> {
-        if left.len() > MAX_TERMS {
+        if too_long(left.len()) {
             return None;
         }
         let mut lanes = Lanes::new();
@@ -754,7 +763,7 @@ pub(super) mod binary64 {
 pub(super) mod binary32 {
     //! `f32` dot products and sums, through exact `f64` products.
 
-    use super::{padded, two_sum, Verdict, LANES, MAX_TERMS, SHORT};
+    use super::{padded, too_long, two_sum, Verdict, LANES, SHORT};
 
     /// `2·u = 2^-52`, the `f64` sum's bound per term.
     const BOUND_SCALE: f64 = f64::EPSILON;
@@ -920,7 +929,7 @@ pub(super) mod binary32 {
     /// The certified `Σ left[i]·right[i]`, or `None`. Equal, nonzero lengths.
     #[inline]
     pub(in crate::impls) fn certified_dot(left: &[f32], right: &[f32]) -> Option<f32> {
-        if left.len() > MAX_TERMS {
+        if too_long(left.len()) {
             return None;
         }
         let mut sums = [-0.0; WIDE];
@@ -958,7 +967,7 @@ pub(super) mod binary32 {
         left: &[f32],
         right: &[f32],
     ) -> Option<(f32, f32, f32)> {
-        if left.len() > MAX_TERMS {
+        if too_long(left.len()) {
             return None;
         }
         let mut sums = [-0.0; WIDE];
@@ -1007,7 +1016,7 @@ pub(super) mod binary32 {
     /// The certified `Σ values[i]`, or `None`. A nonzero length.
     #[inline]
     pub(in crate::impls) fn sum(values: &[f32]) -> Option<f32> {
-        if values.len() > MAX_TERMS {
+        if too_long(values.len()) {
             return None;
         }
         let mut sums = [-0.0; WIDE];
