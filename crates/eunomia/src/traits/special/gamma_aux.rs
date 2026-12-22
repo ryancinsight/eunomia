@@ -8,17 +8,8 @@
 //! derivative is tiny.
 
 use super::coefficients::{RGAMMA1P_TAYLOR, STIRLING};
-use super::dw::{self, mul_add, Dw};
+use super::dw::{self, horner, mul_add, Dw};
 use crate::traits::NumericElement;
-
-#[inline(always)]
-fn horner(x: f64, coefficients: &[f64]) -> f64 {
-    let mut sum = 0.0;
-    for &c in coefficients.iter().rev() {
-        sum = mul_add(sum, x, c);
-    }
-    sum
-}
 
 #[inline(always)]
 pub(super) fn sqrt(x: f64) -> f64 {
@@ -183,7 +174,7 @@ pub(super) fn ln_gamma(a: f64) -> f64 {
 /// up to 3/2, `ln(product) - ln(1 + h(f))` above ([`gamma_parts`]), with
 /// [`dw::ln_split`] logarithms, so the absolute error is a few `2^-56`
 /// rather than half an ulp of `ln Gamma(a)` and of `ln a`.
-fn ln_gamma_small_dw(a: f64) -> Dw {
+pub(super) fn ln_gamma_small_dw(a: f64) -> Dw {
     if a <= 1.5 {
         dw::ln_split(a)
             .negated()
@@ -244,6 +235,23 @@ pub(super) fn beta_scaled_small(a: f64, b: f64) -> f64 {
     gamma_one_plus(a) * gamma_one_plus(b) * rgamma_of_sum(a, b)
 }
 
+/// `ln B(a, b)` for `0 < a, b < 10` as a double word: `ln Gamma(a) +
+/// ln Gamma(b) - ln Gamma(a + b)` from [`ln_gamma_small_dw`], the last for the
+/// rounded sum `s` corrected by `psi(s) e` for its exact residual `e`, so the
+/// absolute error is a few `2^-56`.
+pub(super) fn ln_beta_small_dw(a: f64, b: f64) -> Dw {
+    let (sum, residual) = dw::two_sum(a, b);
+    let correction = if residual == 0.0 {
+        0.0
+    } else {
+        crate::traits::digamma::evaluate(sum) * residual
+    };
+    ln_gamma_small_dw(a)
+        .plus(ln_gamma_small_dw(b))
+        .minus(ln_gamma_small_dw(sum))
+        .plus(Dw::exact(-correction))
+}
+
 /// `ln B(a, b)` for `a, b > 0`.
 ///
 /// * both below 10: `ln Gamma(a) + ln Gamma(b) - ln Gamma(a + b)` from
@@ -262,17 +270,7 @@ pub(super) fn ln_beta(a: f64, b: f64) -> f64 {
         // units of `2^-53`, and up to 3 ulps elsewhere: so `ln Gamma(a) +
         // ln Gamma(b) - ln Gamma(a + b)` in double words, the last for the
         // rounded sum `s` corrected by `psi(s) e` for its exact residual `e`.
-        let (sum, residual) = dw::two_sum(a, b);
-        let correction = if residual == 0.0 {
-            0.0
-        } else {
-            crate::traits::digamma::evaluate(sum) * residual
-        };
-        ln_gamma_small_dw(a)
-            .plus(ln_gamma_small_dw(b))
-            .minus(ln_gamma_small_dw(sum))
-            .plus(Dw::exact(-correction))
-            .value()
+        ln_beta_small_dw(a, b).value()
     } else if a < 10.0 {
         // `ln Gamma(a)` and `a ln b` can cancel (`B(a, b)` near 1 for `a`
         // near `1/b`), and `a ln b` alone carries half an ulp of `ln b`, up
@@ -293,28 +291,4 @@ pub(super) fn ln_beta(a: f64, b: f64) -> f64 {
         let constant = 0.5 * libm::log(core::f64::consts::TAU);
         (u - v) + ((constant - 0.5 * libm::log(b)) + w)
     }
-}
-
-/// `exp(x^2) erfc(x)` for `x >= 0`.
-///
-/// `exp` of the double word `x^2` (so the large factor carries no rounding of
-/// `x^2`) times `erfc` up to 26; beyond, the asymptotic series
-/// `(x sqrt pi)^-1 sum (-1)^k (2k - 1)!! / (2 x^2)^k` to `k = 8`, whose first
-/// omitted term is below `2^-60` there.
-pub(super) fn erfcx(x: f64) -> f64 {
-    if x < 0.5 {
-        return libm::exp(x * x) * libm::erfc(x);
-    }
-    if x < 26.0 {
-        let (square, residual) = super::dw::two_prod(x, x);
-        return libm::exp(square) * (1.0 + residual) * libm::erfc(x);
-    }
-    let inverse = 1.0 / (2.0 * x * x);
-    let mut term = 1.0;
-    let mut sum = 1.0;
-    for k in 1..=8 {
-        term *= -f64::from(2 * k - 1) * inverse;
-        sum += term;
-    }
-    sum * (0.5 * core::f64::consts::FRAC_2_SQRT_PI) / x
 }

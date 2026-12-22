@@ -246,13 +246,24 @@ const ATANH_ODD: [f64; 12] = [
     1.0 / 25.0,
 ];
 
+/// `c[0] + x (c[1] + x (c[2] + ...))`, coefficients in ascending degree, by
+/// fused (or emulated fused) multiply-adds.
 #[inline(always)]
-fn horner(x: f64, coefficients: &[f64]) -> f64 {
+pub(super) fn horner(x: f64, coefficients: &[f64]) -> f64 {
     let mut sum = 0.0;
     for &c in coefficients.iter().rev() {
         sum = mul_add(sum, x, c);
     }
     sum
+}
+
+/// The same with coefficients in descending degree, as published tables
+/// such as AS 241 list them.
+#[inline(always)]
+pub(super) fn horner_descending(x: f64, coefficients: &[f64]) -> f64 {
+    coefficients
+        .iter()
+        .fold(0.0, |value, &coefficient| mul_add(value, x, coefficient))
 }
 
 /// `ln(hi + lo)` as a double word, for finite `hi > 0`.
@@ -407,4 +418,23 @@ pub(super) fn exp_neg_times(e: Dw, m: Dw) -> (Dw, i32) {
     }
     let product = m.scaled(libm::exp(-e.hi));
     (product.plus(Dw::exact(-product.hi * e.lo)), k)
+}
+
+/// `m e^l 2^k`, rounded once, for a normalised exponent `l` and a scale
+/// `m > 0`: zero or `+inf` where the value is far outside the binary64 range
+/// (an estimate beyond `e^±1600`, so no exponent shift below reaches an
+/// integer overflow), otherwise [`exp_neg_times`] with the powers of two
+/// applied once at the end, so neither a large `m` nor a large `|l|` loses
+/// anything to an intermediate overflow or underflow.
+#[inline]
+pub(super) fn exp_scaled(l: Dw, m: Dw, k: i32) -> f64 {
+    let estimate = l.hi + f64::from(k.saturating_add(libm::ilogb(m.hi))) * core::f64::consts::LN_2;
+    if estimate < -1600.0 {
+        return 0.0;
+    }
+    if estimate > 1600.0 {
+        return f64::INFINITY;
+    }
+    let (value, j) = exp_neg_times(l.negated(), m);
+    libm::scalbn(value.hi + value.lo, j + k)
 }

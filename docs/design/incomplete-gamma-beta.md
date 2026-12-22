@@ -499,9 +499,9 @@ at least 1.3 more; it is still a measurement, not a bound:
 | --- | --- | --- | --- | --- |
 | `gamma_p` | `a < 1`; `1 <= a <= 20`; Temme region; `a > 20` elsewhere | 1.93; 1.42; 1.47; 1.05 | 1.99; 2.60; 2.73; 1.67 | 3; 4; 4; 3 |
 | `gamma_q` | same | 1.76; 2.39; 1.79; 1.37 | 3.29; 3.70; 3.70; 1.44 | 5; 5; 5; 3 |
-| `ibeta` | by parameter size (the ten ordinary regions in `incomplete.rs`) | 2.20 to 4.18 | 3.04 to 6.45 | 8 |
+| `ibeta` | by parameter size (the ten ordinary regions in `incomplete.rs`) | 2.10 to 4.18 | 3.04 to 6.45 | 8 |
 | `ibetac` | same | 1.88 to 4.87 | 3.33 to 6.07 | 8 |
-| `ibeta`; `ibetac` | skewed pairs near the mean (min at least 40, max at least `1e12` min) | 2.12; 3.80 | 5.24; 5.38 | 7; 7 |
+| `ibeta`; `ibetac` | skewed pairs near the mean (min at least 40, max at least `1e12` min) | 1.99; 2.61 | 5.24; 5.38 | 7; 7 |
 | `ibeta`; `ibetac` | a parameter from `1e-300` to `1e-3` | (in the above) | 1.71; 2.89 | 3; 4 |
 | `ibetac` | `apser`, `a < 2.2e-16 min(1, b)` | (in the above) | 1.68 | 3 |
 | `ln_beta` | `abs(ln B) >= 1`; near a zero (units of `2^-53`) | 1.17; 0.99 | 2.44; 1.94 | 4; 3 |
@@ -544,6 +544,18 @@ its two tiny regimes that every root brackets its target (the tails at its
 two neighbours straddle it), and on 600 random targets (400 beta, 200
 gamma) the root is 0 exactly where the mpmath reference underflows (the
 code before the third review disagreed on 31 of them).
+
+Since 0.13.13 `basym`'s factor `erfcx(z0)` is the scaled complementary
+error function of `docs/design/distribution-kernels.md` (within 0.78 ulps;
+the `exp` times `erfc` product before it, up to about 2). On the fixtures the
+`basym` regions' maxima fell (`ibeta` both above 1000 from 2.90 to 2.10, the
+skewed region from 2.12 to 1.99; `ibetac` from 1.94 to 1.93 and from 3.80 to
+2.61) and nothing else moved; on 4000 fresh points with both parameters from
+`1e3` to `1e5` within 6 standard deviations of the mean, `ibeta` fell from
+4.25 to 3.66 and `ibetac` stayed at 3.88, and on 500 fresh skewed points
+(drawn as below, quadrature references) from 3.09 to 2.90 and from 3.76 to
+3.01. The random-point maxima in the table and below were measured with the
+earlier factor.
 
 The worst random points: `ibeta` 6.45 at `(6.22, 0.0332, 0.834)` (`bup`
 plus `bgrat`) and 5.59 at `(7.80, 31.84, 0.0279)` (`bpser` on the

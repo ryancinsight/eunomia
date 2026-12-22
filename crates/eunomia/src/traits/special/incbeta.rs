@@ -20,9 +20,10 @@
 //! `y^b` for a large `b` is never the power of a rounded `1 - x`.
 
 use super::dw::{self, mul_add, Dw};
+use super::erf::erfcx_positive;
 use super::gamma_aux::{
-    beta_scaled_small, digamma_shifted, erfcx, rgamma1pm1, scaled_rgamma_parts_dw, scaled_trigamma,
-    sqrt, stirling_remainder,
+    beta_scaled_small, digamma_shifted, rgamma1pm1, scaled_rgamma_parts_dw, scaled_trigamma, sqrt,
+    stirling_remainder,
 };
 use super::incgamma;
 
@@ -58,7 +59,7 @@ impl Arg {
     }
 
     /// `x` exactly, as a double word.
-    fn x_dw(self) -> Dw {
+    pub(super) fn x_dw(self) -> Dw {
         if self.x <= self.y {
             Dw::exact(self.x)
         } else {
@@ -229,7 +230,7 @@ pub(super) fn beta_exponent(a: f64, b: f64, arg: Arg) -> Dw {
 /// For `s < 10`, `d` is `s` minus the remainders: rounded once, it carried
 /// half an ulp of `s` into the exponent, up to 4 ulps of the result for `s`
 /// just below 10 (8 measured with the other roundings at `s = 8.88`).
-fn central_factor(a: f64, b: f64) -> (Dw, Dw) {
+pub(super) fn central_factor(a: f64, b: f64) -> (Dw, Dw) {
     let (s, l) = if a <= b { (a, b) } else { (b, a) };
     let (multiplier, shift) = scaled_rgamma_parts_dw(s);
     let d = stirling_remainder(a + b) - stirling_remainder(l);
@@ -780,7 +781,7 @@ fn basym(a: f64, b: f64, arg: Arg) -> f64 {
     a0[0] = r1 * (2.0 / 3.0);
     c[0] = a0[0] * -0.5;
     d[0] = -c[0];
-    let mut j0 = 0.5 / E0 * erfcx(z0);
+    let mut j0 = 0.5 / E0 * erfcx_positive(z0);
     let mut j1 = E1;
     let mut sum = j0 + d[0] * w0 * j1;
     let mut s = 1.0;
