@@ -15,8 +15,8 @@ pub mod relative_eq;
 mod traits;
 mod types;
 
-// Exact `scale * A / (A ± B)` for bounded positive binary64 products.
-pub use ops::positive_scaled_product_ratio;
+// Range-preserving scalar operations.
+pub use ops::{positive_scaled_product_ratio, scaled_exp};
 
 // Re-export core traits
 pub use traits::{

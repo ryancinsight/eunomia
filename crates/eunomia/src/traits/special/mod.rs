@@ -20,6 +20,12 @@ mod inverse;
 #[cfg(test)]
 mod tests;
 
+// Shared exponent-carried evaluation for the finite, positive-scale tail.
+#[inline]
+pub(crate) fn positive_scaled_exp_tail(scale: f64, exponent: f64) -> f64 {
+    dw::exp_scaled(dw::Dw::exact(exponent), dw::Dw::exact(scale), 0)
+}
+
 /// `P(a, x)`.
 pub(crate) fn gamma_p(a: f64, x: f64) -> f64 {
     incgamma::gamma_pq(a, x).0
