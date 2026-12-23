@@ -4,6 +4,23 @@ All notable changes to Eunomia are documented here.
 
 ## [Unreleased]
 
+## [0.13.14] - 2026-12-23
+
+### Added
+
+- [patch] `scaled_exp(scale, exponent)` evaluates a scaled real exponential
+  without prematurely rounding an out-of-range intermediate exponential
+  (#374, #375). The monomorphized binary32/64 ordinary paths retain native
+  arithmetic; the cold wide path shares the existing double-word,
+  exponent-carried kernel. Reduced formats narrow once at the end. This is
+  range-preserving approximate evaluation, not a universal correctly rounded
+  transcendental. IEEE nonfinite and signed-zero handling and finite-only
+  saturation follow the documented scalar contracts.
+- [patch] Independent Decimal-oracle regressions cover 131,584 reduced-format
+  input pairs, with additional native binary32/64 range and exceptional-value
+  tests. Paired optimized allocation measurements recorded zero attempted
+  requests and requested bytes in the six sampled profiles.
+
 ## [0.13.13] - 2026-12-22
 
 ### Added
