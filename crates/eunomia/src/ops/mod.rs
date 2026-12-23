@@ -1,5 +1,6 @@
 mod eft;
 mod floats;
+mod scaled_exp;
 
 pub(crate) use eft::two_sum;
 
@@ -10,3 +11,4 @@ pub(crate) use floats::{
 mod ints;
 
 pub use floats::positive_scaled_product_ratio;
+pub use scaled_exp::scaled_exp;

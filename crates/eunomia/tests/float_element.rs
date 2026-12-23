@@ -26,6 +26,8 @@ mod powi_saturation;
 mod powi_subnormal;
 #[path = "float_element/reduced_arithmetic.rs"]
 mod reduced_arithmetic;
+#[path = "float_element/scaled_exponential.rs"]
+mod scaled_exponential;
 mod support;
 
 /// Assert the full float `NumericElement` + `FloatElement` contract for one
