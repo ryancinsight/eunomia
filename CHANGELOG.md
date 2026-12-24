@@ -4,6 +4,8 @@ All notable changes to Eunomia are documented here.
 
 ## [Unreleased]
 
+## [0.13.15] - 2026-12-24
+
 ### Fixed
 
 - [patch] The complex square root keeps its smaller component. It came from
