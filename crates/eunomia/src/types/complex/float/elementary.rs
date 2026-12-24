@@ -37,6 +37,10 @@ mod single {
     fn log_abs(x: F, y: F) -> F {
         log_magnitude(x.into(), y.into()) as F
     }
+    /// `ln|x + iy| / unit`, divided before the only rounding to `f32`.
+    fn log_abs_in(x: F, y: F, unit: f64) -> F {
+        (log_magnitude(x.into(), y.into()) / unit) as F
+    }
     fn log_abs_1p(x: F, y: F) -> F {
         log_magnitude_1p(x.into(), y.into()) as F
     }
@@ -50,5 +54,8 @@ mod double {
         asinh as real_asinh, atan2, exp, exp2 as real_exp2, expm1, hypot, log1p, sin, sincos, sqrt,
         tan as libm_tan, tanh as real_tanh,
     };
+    fn log_abs_in(x: F, y: F, unit: f64) -> F {
+        log_abs(x, y) / unit
+    }
     include!("elementary/kernels.rs");
 }

@@ -45,10 +45,10 @@ pub(super) fn ln_1p(x: F, y: F) -> Pair {
     (log_abs_1p(x, y), atan2(y, 1.0 + x))
 }
 pub(super) fn log2(x: F, y: F) -> Pair {
-    (log_abs(x, y) / LN_2, atan2(y, x) / LN_2)
+    (log_abs_in(x, y, core::f64::consts::LN_2), atan2(y, x) / LN_2)
 }
 pub(super) fn log10(x: F, y: F) -> Pair {
-    (log_abs(x, y) / LN_10, atan2(y, x) / LN_10)
+    (log_abs_in(x, y, core::f64::consts::LN_10), atan2(y, x) / LN_10)
 }
 pub(super) fn tan(x: F, y: F) -> Pair {
     if y == 0.0 {

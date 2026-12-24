@@ -9,13 +9,15 @@ All notable changes to Eunomia are documented here.
 - [patch] `Complex::ln`, `log2`, `log10`, `ln_1p` and `powf` keep the relative accuracy of
   `ln|z|` near the unit circle (#327). It was formed by cancellation: `ln(1 + 1e-8i)` had the
   real part 0 in place of 5e-17, and `(1 + 1e-8i)^1e16` the magnitude 1 in place of
-  1.6487. One kernel now sums `x² + y² - 1` from exact products. The largest error found for
-  `f64` is 2.2 ulp. Formats narrower than `f64` evaluate there and round once.
+  1.6487. One kernel now sums `x² + y² - 1` from exact products. The largest errors found for
+  `f64` are 2.2 ulp, and 3 ulp for `ln_1p`. The real part of the logarithms in formats
+  narrower than `f64` is evaluated there. So is `powf`, whose `f32` form takes 84 ns in place
+  of 64 ns; `f32` `ln` takes 32 ns in place of 26 ns.
 - [patch] The `f64` and `f32` complex quotients no longer lose accuracy when their cross
   products cancel (#325). The error reached 7e5 ulp for `f64` and 540 ulp for `f32`. The
-  `f64` quotient is now within 8 ulp for ordinary operands, with 3.4 the largest found, and
-  the `f32` quotient is formed in `f64`. An `f64` quotient of random operands takes 11 to
-  13 ns in place of 7 ns.
+  `f64` quotient is now within 8 ulp for ordinary operands, with 5.2 the largest found, and
+  the `f32` quotient is formed in `f64`. An `f64` quotient of random operands takes 10 to
+  13 ns in place of 7 ns, and 18 to 20 ns when the products cancel mildly.
 
 ## [0.13.15] - 2026-12-24
 

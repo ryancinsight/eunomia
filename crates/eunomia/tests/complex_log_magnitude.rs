@@ -4,7 +4,7 @@
     clippy::excessive_precision,
     reason = "reference values as printed by the multiprecision program"
 )]
-use eunomia::Complex;
+use eunomia::{Complex, F16};
 
 /// `x`, `y` and `ln|x + iy|`.
 const PLAIN: [(f64, f64, f64); 12] = [
@@ -28,6 +28,15 @@ const PLAIN: [(f64, f64, f64); 12] = [
     (1e+300, -1e+299, 690.7805030636403),
     (5e-324, 5e-324, -744.0934983311013),
     (-1.0, 1.1e-16, 6.05e-33),
+];
+/// The same, where the rounding of `x² + y²` alone costs up to eight units.
+const BESIDE: [(f64, f64, f64); 6] = [
+    (0.2767, 0.7206, -0.258902251462207),
+    (0.3622, 0.7691, -0.16237801510045244),
+    (0.5494, 0.7726, -0.05337456188620689),
+    (0.7545, 0.7298, 0.048508129992582825),
+    (0.3462, 1.0458, 0.09677583122265453),
+    (0.5744, 1.039, 0.17160203487945588),
 ];
 /// `x`, `y` and `ln|1 + x + iy|`.
 const PLUS_ONE: [(f64, f64, f64); 8] = [
@@ -60,7 +69,7 @@ fn close(got: f64, want: f64) {
 
 #[test]
 fn logarithms_keep_their_relative_accuracy() {
-    for (x, y, want) in PLAIN {
+    for (x, y, want) in PLAIN.into_iter().chain(BESIDE) {
         for z in [Complex::new(x, y), Complex::new(y, -x)] {
             close(z.ln().re, want);
             close(z.log2().re, want / core::f64::consts::LN_2);
@@ -93,4 +102,26 @@ fn special_values_are_unchanged() {
     assert!(Complex::new(f64::NAN, 1.0).ln().re.is_nan());
     assert_eq!(Complex::new(-1.0, 0.0).ln().re, 0.0);
     assert_eq!(Complex::new(0.0, 1.0).ln().re, 0.0);
+}
+
+/// Narrow formats evaluate the real part of `ln` and `log2`, and `powf`, in `f64`.
+#[test]
+fn narrow_formats_round_the_wide_result() {
+    for (x, y) in [
+        (1.0_f32, 1e-3_f32),
+        (0.6, 0.8),
+        (1.452_783_1, -1.297_376_9),
+        (-0.25, 0.5),
+    ] {
+        let (z, wide) = (Complex::new(x, y), Complex::new(f64::from(x), f64::from(y)));
+        assert_eq!(z.ln().re.to_bits(), (wide.ln().re as f32).to_bits());
+        assert_eq!(z.log2().re.to_bits(), (wide.log2().re as f32).to_bits());
+        assert_eq!(z.log10().re.to_bits(), (wide.log10().re as f32).to_bits());
+        let (power, want) = (z.powf(7.5), wide.powf(7.5));
+        assert!((f64::from(power.re) - want.re).abs() <= 1e-7 * want.norm());
+        assert!((f64::from(power.im) - want.im).abs() <= 1e-7 * want.norm());
+    }
+    let half = Complex::new(F16::from_f32(1.0), F16::from_f32(0.031_25));
+    let want = 0.5 * 0.031_25_f64.powi(2).ln_1p();
+    assert_eq!(half.ln().re.to_f32(), F16::from_f32(want as f32).to_f32());
 }

@@ -174,7 +174,7 @@ macro_rules! native_quotient {
 }
 
 /// Quotient of components within the ordinary `f32` range. The products are exact in
-/// `f64`. Only a sum that keeps fewer than about 30 bits needs the exact accumulator.
+/// `f64`, so each sum rounds once however much it cancels.
 #[inline(always)]
 fn cross32(num: Complex<f32>, den: Complex<f32>) -> Option<Complex<f32>> {
     let (a, b) = (f64::from(num.re), f64::from(num.im));
@@ -182,9 +182,6 @@ fn cross32(num: Complex<f32>, den: Complex<f32>) -> Option<Complex<f32>> {
     let real = (a * c, b * d);
     let imag = (b * c, -(a * d));
     let sums = (real.0 + real.1, imag.0 + imag.1);
-    if cancels(real, sums.0, DEEP32) || cancels(imag, sums.1, DEEP32) {
-        return None;
-    }
     let denominator = c * c + d * d;
     if denominator == 0.0 {
         return None;
@@ -204,7 +201,7 @@ fn cross32(num: Complex<f32>, den: Complex<f32>) -> Option<Complex<f32>> {
 /// bits is formed again with the rounding errors of its products.
 ///
 /// Without that step the two products add at most eight half-units to the error, so the
-/// quotient stays within eight units in the last place. The largest error found is 3.4.
+/// quotient stays within eight units in the last place. The largest error found is 5.2.
 #[inline(always)]
 fn cross64(num: Complex<f64>, den: Complex<f64>) -> Option<Complex<f64>> {
     let denominator = den.re * den.re + den.im * den.im;
@@ -240,8 +237,7 @@ fn corrected_sum(a: [f64; 2], b: [f64; 2]) -> Option<f64> {
     Some(sum + (sum_low + (first_low + second_low)))
 }
 
-/// Cancellation beyond which a product pair goes to the exact accumulator.
-const DEEP32: f64 = 1e-7;
+/// Cancellation beyond which an `f64` product pair goes to the exact accumulator.
 const DEEP64: f64 = 1e-12;
 
 /// The sum of a nonzero product pair keeps at most `share` of its terms.

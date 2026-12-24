@@ -66,3 +66,52 @@ fn exact_products_divide_back() {
         }
     }
 }
+
+/// Relative error, in units of `f64::EPSILON`, of `got` against `num / den`.
+fn error_of_ratio(got: f64, num: i128, den: i128) -> f64 {
+    let split = |v: i128| {
+        let high = v as f64;
+        (high, (v - high as i128) as f64)
+    };
+    let ((nh, nl), (dh, dl)) = (split(num), split(den));
+    let residual = got.mul_add(dh, -nh) + got.mul_add(dl, -nl);
+    (residual / nh / f64::EPSILON).abs()
+}
+
+/// Random 53-bit operands, whose sums keep any share of their products. Integers give the
+/// exact quotient, and the parts with mild cancellation are counted to show that they occur.
+#[test]
+fn mild_cancellation_keeps_its_digits() {
+    let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+    let mut draw = || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        i128::from((state >> 11).cast_signed() - (1_i64 << 52))
+    };
+    let (mut mild, mut worst) = (0, 0.0_f64);
+    for _ in 0..100_000 {
+        let (a, b, c, d) = (draw(), draw(), draw(), draw());
+        // `(a + ib) / (c + id)`, near the unit circle.
+        let unit = f64::EPSILON;
+        let part = |v: i128| v as f64 * unit;
+        let q = Complex::new(part(a), part(b)) / Complex::new(part(c), part(d));
+        let den = c * c + d * d;
+        for (got, first, second) in [(q.re, a * c, b * d), (q.im, b * c, -(a * d))] {
+            let num = first + second;
+            let share = num as f64 / (first.abs() + second.abs()) as f64;
+            mild += i32::from((1e-3..0.25).contains(&share.abs()));
+            worst = worst.max(error_of_ratio(got, num, den));
+        }
+    }
+    assert!(mild > 10_000, "{mild}");
+    assert!(worst <= 8.0, "{worst}");
+}
+
+/// Operands with the largest error found, then the real part rounded once.
+#[test]
+fn largest_known_error_stays_within_the_bound() {
+    let z = Complex::new(1.140_434_920_956_134_f64, -0.611_965_400_285_825_4);
+    let w = Complex::new(1.003_657_826_152_582_6, 1.032_607_840_740_611_2);
+    assert!(distance((z / w).re.to_bits(), 0x3fcf_a5ad_12fa_c87a) <= 8);
+}
