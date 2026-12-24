@@ -7,7 +7,7 @@ use crate::layout::cast_slice;
 use crate::ops::{
     dot_digits, dot_pieces, exact_dot, exact_sum, fused_limbs, fused_sum, sum_pieces, window_digits,
 };
-use crate::traits::{private::ComplexComponent, NumericElement, RealElement};
+use crate::traits::{private::ComplexComponent, FloatElement, NumericElement, RealElement};
 use crate::types::{Bf16, Bf4, Bf8, F16, F32, F4, F64, F8, I16, I32, I8};
 
 macro_rules! impl_integer_components {
@@ -45,6 +45,10 @@ macro_rules! impl_integer_components {
                         .iter()
                         .fold(<Self as NumericElement>::ZERO, |sum, &value| sum.wrapping_add(value))
                 }
+
+                fn component_narrow(_: f64) -> Self {
+                    unreachable!("integer complex roots are exact")
+                }
             }
         )+
     };
@@ -80,6 +84,11 @@ macro_rules! impl_float_component {
                 impl_float_component!(@sum $ty, $policy, $exponent, $fraction, $encode, $decode)(
                     values,
                 )
+            }
+
+            #[inline(always)]
+            fn component_narrow(value: f64) -> Self {
+                <Self as FloatElement>::from_f64(value)
             }
         }
     };
@@ -132,6 +141,11 @@ macro_rules! impl_float_component {
                             @sum $ty, Ieee, $exponent, $fraction, <$ty>::to_bits, <$ty>::from_bits
                         )(values),
                     }
+                }
+
+                #[inline(always)]
+                fn component_narrow(value: f64) -> Self {
+                    <Self as FloatElement>::from_f64(value)
                 }
 
                 // Always inlined: its one caller per format is the correctly
@@ -298,6 +312,11 @@ macro_rules! impl_float_component {
             #[inline]
             fn component_sum(values: &[Self]) -> Self {
                 $ty(<$native>::component_sum(cast_slice(values)))
+            }
+
+            #[inline(always)]
+            fn component_narrow(value: f64) -> Self {
+                <Self as FloatElement>::from_f64(value)
             }
         }
     };
