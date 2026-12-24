@@ -38,34 +38,11 @@ pub(super) fn exp_m1(x: F, y: F) -> Pair {
     };
     (re, project(r, s, h))
 }
-fn log_abs(x: F, y: F) -> F {
-    if x.is_nan() || y.is_nan() {
-        return ln(hypot(x, y));
-    }
-    let m = x.abs().max(y.abs());
-    if (0.75..=1.25).contains(&m) {
-        let n = x.abs().min(y.abs());
-        return 0.5 * log1p((m - 1.0) * (m + 1.0) + n * n);
-    }
-    if m > F::MAX * 0.5 {
-        ln(hypot(x * 0.5, y * 0.5)) + LN_2
-    } else if m > 0.0 && m < F::MIN_POSITIVE {
-        ln(hypot(x * F::MAX, y * F::MAX)) - ln(F::MAX)
-    } else {
-        ln(hypot(x, y))
-    }
-}
 pub(super) fn ln_1p(x: F, y: F) -> Pair {
     if y == 0.0 && x >= -1.0 {
         return (log1p(x), y);
     }
-    let a = 1.0 + x;
-    let r = if x.abs() < 2.5 && y.abs() < 1.5 && a.abs().max(y.abs()) > 0.5 {
-        0.5 * log1p(x * (2.0 + x) + y * y)
-    } else {
-        log_abs(a, y)
-    };
-    (r, atan2(y, a))
+    (log_abs_1p(x, y), atan2(y, 1.0 + x))
 }
 pub(super) fn log2(x: F, y: F) -> Pair {
     (log_abs(x, y) / LN_2, atan2(y, x) / LN_2)

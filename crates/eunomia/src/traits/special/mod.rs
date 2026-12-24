@@ -20,6 +20,8 @@ mod inverse;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use dw::two_prod;
+
 // Shared exponent-carried evaluation for the finite, positive-scale tail.
 #[inline]
 pub(crate) fn positive_scaled_exp_tail(scale: f64, exponent: f64) -> f64 {
