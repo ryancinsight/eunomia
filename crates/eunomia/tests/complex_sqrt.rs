@@ -161,8 +161,8 @@ fn exact_squares_and_the_imaginary_axis_are_exact() {
 #[test]
 fn narrow_formats_round_the_wide_root() {
     fn check<T: FloatElement>(root: impl Fn(T, T) -> Complex<T>) {
-        for re in [-300.0, -1.25, 0.0078125, 1.0, 96.0] {
-            for im in [-0.0625, 0.0078125, 1.5, 224.0] {
+        for re in [-300.0, -1.25, 0.007_812_5, 1.0, 96.0] {
+            for im in [-0.0625, 0.007_812_5, 1.5, 224.0] {
                 let wide = Complex::new(re, im).sqrt();
                 let narrow = root(T::from_f64(re), T::from_f64(im));
                 assert_eq!(narrow.re.to_f64(), T::from_f64(wide.re).to_f64());
