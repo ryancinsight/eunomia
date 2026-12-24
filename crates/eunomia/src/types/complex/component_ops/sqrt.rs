@@ -6,31 +6,45 @@ use crate::{NumericElement, RealElement};
 
 use super::super::Complex;
 
-/// Halve an exact power-of-two step down. A named step rather than inline
-/// division: `RealElement` provides no `DivAssign`, so the scaling loops
-/// below cannot use the compound form.
-#[inline]
-fn halve<T: NumericElement>(x: T, two: T) -> T {
-    x / two
-}
+/// Below `2^-500` or from `2^510` upward the squares lose digits or overflow.
+const SMALL: f64 = f64::from_bits((1023 - 500) << 52);
+const LARGE: f64 = f64::from_bits((1023 + 510) << 52);
+/// Even powers of two that bring such a magnitude into range, and their roots.
+const UP: (f64, f64) = (
+    f64::from_bits((1023 + 600) << 52),
+    f64::from_bits((1023 - 300) << 52),
+);
+const DOWN: (f64, f64) = (
+    f64::from_bits((1023 - 600) << 52),
+    f64::from_bits((1023 + 300) << 52),
+);
 
-/// Double an exact power-of-two step up; see [`halve`].
+/// `sqrt((|z| + |re|) / 2)` of the magnitudes of a finite nonzero number.
 #[inline]
-fn double<T: NumericElement>(x: T, two: T) -> T {
-    x * two
+fn larger_component(re: f64, im: f64) -> f64 {
+    let largest = re.max(im);
+    let (scale, root) = if largest < SMALL {
+        UP
+    } else if largest >= LARGE {
+        DOWN
+    } else {
+        (1.0, 1.0)
+    };
+    let (re, im) = (re * scale, im * scale);
+    let magnitude = NumericElement::sqrt(re * re + im * im);
+    NumericElement::sqrt(0.5 * (magnitude + re)) * root
 }
 
 /// Single principal-square-root strategy shared by the inherent,
-/// `ComplexField`, and `NumericElement` routes: the scaled rectangular form
-/// with an explicit signed-zero branch on the imaginary component's sign bit.
+/// `ComplexField`, and `NumericElement` routes.
 ///
-/// Both components are loop-scaled by exact powers of two into `[1, 2)` (an
-/// extra halving keeps the count even so the rescaling is exact), so neither
-/// the squared magnitude nor the rectangular assembly can overflow or
-/// underflow. The `(mag ± re)` arguments are mathematically non-negative; a
-/// rounding step that pushes one below zero is clamped so a borderline
-/// cancellation yields `+0`, never `NaN`. Non-finite inputs follow the C99
-/// Annex G classes.
+/// The component with the larger magnitude is `sqrt((|z| + |re|) / 2)`, a sum
+/// of nonnegative terms. The other is `|im|` over twice that value, since
+/// `2 re(w) im(w) = im(z)`. The textbook `sqrt((|z| - |re|) / 2)` cancels: it
+/// returns zero once `|im|` is below about `sqrt(epsilon) |re|`.
+///
+/// Every component format converts to `f64` exactly, so the work happens there
+/// and narrows once. Non-finite inputs follow the C99 Annex G classes.
 #[inline]
 pub(crate) fn principal_sqrt<T>(z: Complex<T>) -> Complex<T>
 where
@@ -73,50 +87,15 @@ where
         // `±0 ± i0` → `+0 ± i0`, keeping the imaginary zero's sign.
         return Complex::new(T::ZERO, if im_negative { -T::ZERO } else { T::ZERO });
     }
-    let two = T::ONE + T::ONE;
-    let mut re = z.re;
-    let mut im = z.im;
-    let abs_re = re.abs();
-    let abs_im = im.abs();
-    let mut magnitude = if abs_re > abs_im { abs_re } else { abs_im };
-    let mut scale = 0i32;
-    while magnitude >= two {
-        re = halve(re, two);
-        im = halve(im, two);
-        magnitude = halve(magnitude, two);
-        scale += 1;
-    }
-    while magnitude < T::ONE {
-        re = double(re, two);
-        im = double(im, two);
-        magnitude = double(magnitude, two);
-        scale -= 1;
-    }
-    if scale % 2 != 0 {
-        re = halve(re, two);
-        im = halve(im, two);
-        scale += 1;
-    }
-    let mag = (re * re + im * im).sqrt();
-    let half = T::ONE / two;
-    let up = mag + re;
-    let down = mag - re;
-    let up = if up < T::ZERO { T::ZERO } else { up };
-    let down = if down < T::ZERO { T::ZERO } else { down };
-    let u = (up * half).sqrt();
-    let v_mag = (down * half).sqrt();
-    let v = if im_negative { -v_mag } else { v_mag };
-    let mut result = Complex::new(u, v);
-    let mut shift = scale / 2;
-    while shift > 0 {
-        result.re = double(result.re, two);
-        result.im = double(result.im, two);
-        shift -= 1;
-    }
-    while shift < 0 {
-        result.re = halve(result.re, two);
-        result.im = halve(result.im, two);
-        shift += 1;
-    }
-    result
+    let (re, im) = (z.re.abs().to_f64(), z.im.abs().to_f64());
+    let large = larger_component(re, im);
+    // A purely imaginary number has two equal components.
+    let small = if re == 0.0 { large } else { im / (2.0 * large) };
+    let (u, v) = if z.re < T::ZERO {
+        (small, large)
+    } else {
+        (large, small)
+    };
+    let (u, v) = (T::component_narrow(u), T::component_narrow(v));
+    Complex::new(u, if im_negative { -v } else { v })
 }

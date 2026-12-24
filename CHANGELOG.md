@@ -4,6 +4,16 @@ All notable changes to Eunomia are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- [patch] The complex square root keeps its smaller component. It came from
+  `sqrt((|z| - |re|) / 2)`, which cancels: `sqrt(1 + 1e-9i)` had the imaginary
+  part 0 in place of 5e-10. It is now `|im|` over twice the larger component.
+  Both components are within 1.8 ulp on 60,000 random `f64` operands over the
+  whole exponent range. The scaling loops are gone: 13 ns in place of 72 ns
+  for each `f64` root on operands between 1e-12 and 1e12. Every format narrower
+  than `f64` now rounds an `f64` root once.
+
 ## [0.13.14] - 2026-12-23
 
 ### Added

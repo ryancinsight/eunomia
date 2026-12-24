@@ -30,6 +30,11 @@ pub(crate) mod private {
         /// `RealElement::fused_sum`.
         fn component_sum(values: &[Self]) -> Self;
 
+        /// Nearest component of a result computed in `f64`, for the complex
+        /// square root. Integer components have an exact root of their own
+        /// and never reach it.
+        fn component_narrow(value: f64) -> Self;
+
         /// The complex product `[l₀·r₀ - l₁·r₁, l₀·r₁ + l₁·r₀]`, each
         /// component `component_fmadd` with the signed-zero addend `zero`.
         /// The native formats override it to share work between the two.
