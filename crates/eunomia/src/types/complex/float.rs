@@ -6,7 +6,10 @@ use crate::traits::{FloatElement, NumericElement};
 use core::ops::Neg;
 
 mod elementary;
+mod magnitude;
 mod power;
+
+use magnitude::log_magnitude;
 
 /// Euclidean remainder of an integral-valued finite dividend modulo the
 /// positive divisor `4`, without the `std`-only [`f64::rem_euclid`].
@@ -184,7 +187,8 @@ impl<T: FloatElement + Neg<Output = T>> Complex<T> {
 
     /// Principal complex natural logarithm `ln|z| + i·arg z`, keeping the
     /// logarithmic magnitude separate from the norm so a non-finite norm
-    /// does not hide a finite logarithm.
+    /// does not hide a finite logarithm. The real part keeps a small relative
+    /// error near the unit circle, where it vanishes.
     #[inline]
     pub fn ln(self) -> Self {
         if !self.re.is_finite() || !self.im.is_finite() {
@@ -193,19 +197,14 @@ impl<T: FloatElement + Neg<Output = T>> Complex<T> {
                 im: self.arg(),
             };
         }
-        let abs_re = self.re.abs();
-        let abs_im = self.im.abs();
-        let max = if abs_re > abs_im { abs_re } else { abs_im };
-        if max == T::ZERO {
+        if self.re == T::ZERO && self.im == T::ZERO {
             return Self {
                 re: T::ZERO.ln(),
                 im: self.arg(),
             };
         }
-        let x = self.re / max;
-        let y = self.im / max;
         Self {
-            re: max.ln() + (x * x + y * y).ln() * T::from_f32(0.5),
+            re: T::from_f64(log_magnitude(self.re.to_f64(), self.im.to_f64())),
             im: self.arg(),
         }
     }
@@ -241,10 +240,7 @@ impl<T: FloatElement + Neg<Output = T>> Complex<T> {
                 im: r_n * n_theta.sin(),
             };
         }
-        let abs_re = self.re.abs();
-        let abs_im = self.im.abs();
-        let max = if abs_re > abs_im { abs_re } else { abs_im };
-        if max == T::ZERO {
+        if self.re == T::ZERO && self.im == T::ZERO {
             let r_n = self.norm().powf(n);
             let n_theta = self.arg() * n;
             return Self {
@@ -252,14 +248,14 @@ impl<T: FloatElement + Neg<Output = T>> Complex<T> {
                 im: r_n * n_theta.sin(),
             };
         }
-        let x = self.re / max;
-        let y = self.im / max;
-        let log_magnitude = max.ln() + (x * x + y * y).ln() * T::from_f32(0.5);
-        let r_n = (n * log_magnitude).exp();
-        let n_theta = self.arg() * n;
+        // Every component format converts to `f64` exactly, so the result of a narrower
+        // format rounds once. A large exponent amplifies any earlier rounding.
+        let (re, im, n) = (self.re.to_f64(), self.im.to_f64(), n.to_f64());
+        let r_n = FloatElement::exp(n * log_magnitude(re, im));
+        let n_theta = n * libm::atan2(im, re);
         Self {
-            re: r_n * n_theta.cos(),
-            im: r_n * n_theta.sin(),
+            re: T::from_f64(r_n * FloatElement::cos(n_theta)),
+            im: T::from_f64(r_n * FloatElement::sin(n_theta)),
         }
     }
 

@@ -64,7 +64,7 @@ const SHIFT_DOWN: f64 = 1.0 / SHIFT_UP;
 /// `1e133` widths of the distribution, and `I_x` came out 1/2 or the
 /// opposite tail.)
 #[inline(always)]
-pub(super) fn two_prod(a: f64, b: f64) -> (f64, f64) {
+pub(crate) fn two_prod(a: f64, b: f64) -> (f64, f64) {
     let p = a * b;
     if FUSED {
         return (p, <f64 as NumericElement>::scalar_fmadd(a, b, -p));
