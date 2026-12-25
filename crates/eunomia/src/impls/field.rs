@@ -98,6 +98,14 @@ impl RealField for f64 {
         libm::j1(self)
     }
     #[inline]
+    fn bessel_k0(self) -> Self {
+        super::bessel::bessel_k(self, false)
+    }
+    #[inline]
+    fn bessel_k1(self) -> Self {
+        super::bessel::bessel_k(self, true)
+    }
+    #[inline]
     fn compensated_dot(left: &[Self], right: &[Self]) -> CompensatedDot<Self> {
         assert_eq!(
             left.len(),
@@ -201,6 +209,14 @@ impl RealField for F64 {
     #[inline]
     fn bessel_j1(self) -> Self {
         F64(libm::j1(self.0))
+    }
+    #[inline]
+    fn bessel_k0(self) -> Self {
+        F64(super::bessel::bessel_k(self.0, false))
+    }
+    #[inline]
+    fn bessel_k1(self) -> Self {
+        F64(super::bessel::bessel_k(self.0, true))
     }
     #[inline]
     fn compensated_dot(left: &[Self], right: &[Self]) -> CompensatedDot<Self> {
