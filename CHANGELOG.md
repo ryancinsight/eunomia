@@ -12,9 +12,9 @@ All notable changes to Eunomia are documented here.
   `ln|z|` near the unit circle (#327). It was formed by cancellation: `ln(1 + 1e-8i)` had the
   real part 0 in place of 5e-17, and `(1 + 1e-8i)^1e16` the magnitude 1 in place of
   1.6487. One kernel now sums `x² + y² - 1` from exact products. The largest errors found for
-  `f64` are 2.2 ulp, and 3 ulp for `ln_1p`. The real part of the logarithms in formats
-  narrower than `f64` is evaluated there. So is `powf`, whose `f32` form takes 84 ns in place
-  of 64 ns; `f32` `ln` takes 32 ns in place of 26 ns.
+  `f64` are 2.2 ulp for `ln` and `log2`, 2.7 for `log10` and 3 for `ln_1p`. The real part of the logarithms in formats
+  narrower than `f64` is evaluated there. So is `powf`, whose `f32` form takes 1.3 to
+  1.6 times as long as before; `f32` `ln` takes 1.2 to 1.6 times as long.
 - [patch] The `f64` and `f32` complex quotients no longer lose accuracy when their cross
   products cancel (#325). The error reached 7e5 ulp for `f64` and 540 ulp for `f32`. The
   `f64` quotient is now within 8 ulp for ordinary operands, with 5.2 the largest found, and
