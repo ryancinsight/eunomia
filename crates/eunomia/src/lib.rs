@@ -15,7 +15,8 @@ pub mod relative_eq;
 mod traits;
 mod types;
 
-// Range-preserving scalar operations.
+// Native scalar operations.
+pub use impls::native_j::{cylindrical_j0, cylindrical_j1};
 pub use ops::{positive_scaled_product_ratio, scaled_exp};
 
 // Re-export core traits
