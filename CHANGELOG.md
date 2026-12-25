@@ -4,6 +4,8 @@ All notable changes to Eunomia are documented here.
 
 ## [Unreleased]
 
+## [0.13.16] - 2026-12-25
+
 ### Fixed
 
 - [patch] `Complex::ln`, `log2`, `log10`, `ln_1p` and `powf` keep the relative accuracy of
