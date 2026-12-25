@@ -1,6 +1,7 @@
 //! Trait impls for the primitive and wrapper scalar types, one trait per leaf
 //! module.
 
+mod bessel;
 mod compensated;
 pub(crate) mod complex_integer;
 mod field;
