@@ -11,7 +11,7 @@ All notable changes to Eunomia are documented here.
 - [patch] Export the `Pod` and `Zeroable` derive macros in every configuration
   again, as 0.12.0 and 0.12.1 did. 0.12.2 put them behind a new `derive` feature
   in a patch release, so published crates that depend on `eunomia ^0.12.1` with
-  `default-features = false`, such as `hephaestus-core` 0.30 to 0.32, stopped
+  `default-features = false`, such as `hephaestus-core` 0.29 to 0.32, stopped
   compiling (#384). The `derive` feature stays and does nothing, so a manifest
   that names it still resolves. The derives are optional from 0.13.0 on. Only
   the `eunomia` crate moves to 0.12.4; `eunomia-derive` stays at 0.12.2.
