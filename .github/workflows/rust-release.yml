@@ -68,5 +68,5 @@ jobs:
     with:
       rust-toolchain: "1.97.0"
       maintenance-branch: release/eunomia-0.12.x
-      cohort-json: '{"eunomia":"0.12.3"}'
+      cohort-json: '{"eunomia":"0.12.4"}'
       tag-prefix: crate-

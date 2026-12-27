@@ -68,13 +68,11 @@ oracle for Eunomia's native reduced-precision conversion tests.
 
 ## Feature flags
 
-The default configuration enables `std` and `derive`. The `derive` feature
-exports the `Pod` and `Zeroable` derive macros; the native marker traits and
-byte-layout operations remain available without it. A consumer that disables
-default features and uses either derive macro must explicitly enable
-`features = ["derive"]` on its Eunomia dependency. The selected Eunomia
-release or Git revision must advertise that feature before Cargo can resolve
-the dependency.
+The default configuration enables `std` and `derive`. On the 0.12 line the
+`Pod` and `Zeroable` derive macros are always exported, and the `derive` feature
+does nothing. From 0.13.0 on they are exported only with that feature, so a
+consumer that disables default features and uses either macro should name it
+now: `features = ["derive"]`.
 
 ## Provenance
 
