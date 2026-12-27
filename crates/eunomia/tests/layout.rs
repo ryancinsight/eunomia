@@ -156,80 +156,36 @@ fn active_dependency_ids(metadata: &serde_json::Value, member_id: &str) -> Vec<S
         .collect()
 }
 
+/// A crate that asked for `eunomia ^0.12.1` without default features got the
+/// derives, so every configuration of the 0.12 line has to resolve them.
 #[test]
-fn derive_feature_controls_only_the_optional_macro_crate() {
-    let default_metadata = cargo_metadata(&[]);
-    let derive_metadata = cargo_metadata(&["--no-default-features", "--features", "derive"]);
-    let no_default_metadata = cargo_metadata(&["--no-default-features"]);
-
-    let derive_member_id = workspace_member_id(&default_metadata, "eunomia-derive");
-    let eunomia_id = workspace_member_id(&default_metadata, "eunomia");
-
-    for (configuration, metadata) in [("default", &default_metadata), ("derive", &derive_metadata)]
-    {
-        assert!(
-            active_dependency_ids(metadata, &eunomia_id).contains(&derive_member_id),
-            "the {configuration} configuration must depend on the workspace member {derive_member_id}"
-        );
-    }
-    assert!(
-        !active_dependency_ids(&no_default_metadata, &eunomia_id).contains(&derive_member_id),
-        "the no-default configuration must not depend on the derive package"
-    );
-
-    let default_tree = cargo_dependency_tree("eunomia", &[]);
-    assert!(
-        default_tree
-            .lines()
-            .any(|line| line.trim() == cargo_package_line("eunomia-derive")),
-        "the default graph must resolve the workspace eunomia-derive package:\n{default_tree}"
-    );
-
-    let no_default_tree = cargo_dependency_tree("eunomia", &["--no-default-features"]);
-    assert!(
-        !no_default_tree
-            .lines()
-            .any(|line| line.starts_with("eunomia-derive ")),
-        "the no-default graph must omit eunomia-derive:\n{no_default_tree}"
-    );
-
-    let mut no_default_packages: Vec<_> = no_default_tree
-        .lines()
-        .filter_map(|line| line.split_whitespace().next())
-        .collect();
-    no_default_packages.sort_unstable();
-    assert_eq!(
-        no_default_packages.as_slice(),
-        ["bytemuck", "eunomia", "libm"],
-        "the no-default graph must contain only the native runtime dependencies:\n{no_default_tree}"
-    );
-
-    let derive_tree = cargo_dependency_tree(
-        "eunomia",
+fn every_configuration_resolves_the_derive_macros() {
+    let derive_line = cargo_package_line("eunomia-derive");
+    for features in [
+        &[][..],
+        &["--no-default-features"],
+        &["--no-default-features", "--features", "std"],
         &["--no-default-features", "--features", "derive"],
-    );
-    assert!(
-        derive_tree
-            .lines()
-            .any(|line| line.trim() == cargo_package_line("eunomia-derive")),
-        "the derive feature must resolve the workspace eunomia-derive package:\n{derive_tree}"
-    );
-
-    for tree in [&default_tree, &no_default_tree, &derive_tree] {
+        &["--no-default-features", "--features", "serde"],
+    ] {
+        let metadata = cargo_metadata(features);
+        let derive_member_id = workspace_member_id(&metadata, "eunomia-derive");
+        let eunomia_id = workspace_member_id(&metadata, "eunomia");
         assert!(
-            !bytemuck_derive_enabled(tree),
+            active_dependency_ids(&metadata, &eunomia_id).contains(&derive_member_id),
+            "eunomia with {features:?} must depend on the workspace member {derive_member_id}"
+        );
+
+        let tree = cargo_dependency_tree("eunomia", features);
+        assert!(
+            tree.lines().any(|line| line.trim() == derive_line),
+            "eunomia with {features:?} must resolve {derive_line}:\n{tree}"
+        );
+        assert!(
+            !bytemuck_derive_enabled(&tree),
             "bytemuck's procedural derive feature must stay disabled:\n{tree}"
         );
     }
-}
-
-#[test]
-fn eunomia_derive_stays_off_when_another_provider_enables_its_derive_feature() {
-    let tree = cargo_dependency_tree("eunomia", &["--no-default-features", "--features", "serde"]);
-    assert!(
-        !tree.lines().any(|line| line.starts_with("eunomia-derive ")),
-        "another provider's derive feature must not enable eunomia's derive macros:\n{tree}"
-    );
 }
 
 #[test]

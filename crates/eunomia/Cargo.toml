@@ -1,6 +1,6 @@
 [package]
 name = "eunomia"
-version = "0.12.3"
+version = "0.12.4"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -11,7 +11,7 @@ description = "Atlas datatype law: the Single Source of Truth for numeric/scalar
 
 [dependencies]
 bytemuck = { workspace = true }
-eunomia-derive = { workspace = true, optional = true }
+eunomia-derive = { workspace = true }
 libm = { version = "0.2.8", default-features = false }
 rkyv = { workspace = true, optional = true }
 serde = { version = "1", optional = true, default-features = false, features = ["derive"] }
@@ -21,7 +21,9 @@ pyo3 = { version = "0.30", optional = true }
 [features]
 default = ["std", "derive"]
 std = []
-derive = ["dep:eunomia-derive"]
+# 0.12.2 and 0.12.3 exported the derives only with this feature. The 0.12 line
+# always exports them; the name stays so that a manifest asking for it resolves.
+derive = []
 # `bytecheck` is not optional decoration: RUSTSEC-2026-0235 was an archive
 # validation flaw, and validated access is the only way to read an archive from
 # an untrusted source without it being an unsafe operation.
@@ -44,10 +46,6 @@ criterion = "0.5"
 
 [target.'cfg(target_family = "wasm")'.dev-dependencies]
 criterion = { version = "0.5", default-features = false }
-
-[[test]]
-name = "layout_derive"
-required-features = ["derive"]
 
 # Reduced-precision conversion throughput: F16C-accelerated bulk paths vs the
 # scalar kernel, and the SIMD packed-unpack dispatch. Baselines gate regressions.

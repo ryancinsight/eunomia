@@ -49,11 +49,10 @@ pub unsafe trait Pod: Sized {
 
 ## Derive macros
 
-The default configuration exports `Pod` and `Zeroable` derive macros beside
-the marker traits. Consumers that set `default-features = false` retain the
-native traits and byte-layout operations without the procedural macro
-dependency. Such a consumer must add `features = ["derive"]` to its Eunomia
-dependency when it derives either marker trait.
+The `Pod` and `Zeroable` derive macros are exported beside the marker traits in
+every configuration of the 0.12 line. From 0.13.0 on they need the `derive`
+feature, which is on by default. A consumer that sets `default-features = false`
+and derives either trait should name it: `features = ["derive"]`.
 
 ## Outline of this chapter
 
