@@ -38,10 +38,7 @@ pub(crate) fn widen_f16(src: &[u16], dst: &mut [f32]) {
     #[cfg(not(all(target_arch = "aarch64", target_feature = "neon", not(miri))))]
     let start = 0;
     #[cfg(all(target_arch = "aarch64", target_feature = "neon", not(miri)))]
-    let start = neon_prefix(n, |i| {
-        // SAFETY: each iteration covers eight lanes inside both slices.
-        unsafe { widen_eight(src.as_ptr().add(i), dst.as_mut_ptr().add(i)) }
-    });
+    let start = arm::widen(src, dst);
     for i in start..n {
         dst[i] = f32::from_bits(widen::<5, 10>(u32::from(src[i])));
     }
@@ -71,10 +68,7 @@ pub(crate) fn narrow_f16(src: &[f32], dst: &mut [u16]) {
     #[cfg(not(all(target_arch = "aarch64", target_feature = "neon", not(miri))))]
     let start = 0;
     #[cfg(all(target_arch = "aarch64", target_feature = "neon", not(miri)))]
-    let start = neon_prefix(n, |i| {
-        // SAFETY: each iteration covers eight lanes inside both slices.
-        unsafe { narrow_eight(src.as_ptr().add(i), dst.as_mut_ptr().add(i)) }
-    });
+    let start = arm::narrow(src, dst);
     for i in start..n {
         dst[i] = narrow::<5, 10>(src[i].to_bits()) as u16;
     }
@@ -283,82 +277,5 @@ unsafe fn narrow_bf16_x86(src: &[f32], dst: &mut [u16]) {
     }
 }
 
-/// Convert complete blocks only in the default floating-point environment.
-/// FCVTN honors rounding direction, and both instructions observe DN and AHP.
-/// Reject all nonzero controls (including trap enables) without changing FPCR.
-/// Save and restore sticky flags once per slice, never once per block.
 #[cfg(all(target_arch = "aarch64", target_feature = "neon", not(miri)))]
-#[inline]
-fn neon_prefix(n: usize, mut block: impl FnMut(usize)) -> usize {
-    use core::arch::asm;
-
-    let end = n & !7;
-    if end == 0 {
-        return 0;
-    }
-    let control: u64;
-    // SAFETY: read-only access to the current thread's control register.
-    unsafe { asm!("mrs {}, fpcr", out(reg) control, options(nostack, preserves_flags)) };
-    if control != 0 {
-        return 0;
-    }
-
-    let status: u64;
-    // SAFETY: the two private block operations below cannot unwind. Keep
-    // the asm barriers around them, even when this function is inlined.
-    unsafe { asm!("mrs {}, fpsr", out(reg) status, options(nostack, preserves_flags)) };
-    let mut i = 0;
-    while i < end {
-        block(i);
-        i += 8;
-    }
-    // SAFETY: restore exactly this thread's incoming status, including QC.
-    unsafe { asm!("msr fpsr, {}", in(reg) status, options(nostack)) };
-    end
-}
-
-/// # Safety
-/// The pointers must allow nonoverlapping reads and writes of eight lanes.
-#[cfg(all(target_arch = "aarch64", target_feature = "neon", not(miri)))]
-#[inline]
-unsafe fn widen_eight(src: *const u16, dst: *mut f32) {
-    // SAFETY: LD1 and ST1 access exactly the specified lanes. All vector
-    // temporaries are declared clobbered. Conversion may set FPSR flags.
-    unsafe {
-        core::arch::asm!(
-            "ld1 {{v0.8h}}, [{src}]",
-            "fcvtl v1.4s, v0.4h",
-            "fcvtl2 v2.4s, v0.8h",
-            "st1 {{v1.4s, v2.4s}}, [{dst}]",
-            src = in(reg) src,
-            dst = in(reg) dst,
-            out("v0") _,
-            out("v1") _,
-            out("v2") _,
-            options(nostack),
-        );
-    }
-}
-
-/// # Safety
-/// The pointers must allow nonoverlapping reads and writes of eight lanes.
-#[cfg(all(target_arch = "aarch64", target_feature = "neon", not(miri)))]
-#[inline]
-unsafe fn narrow_eight(src: *const f32, dst: *mut u16) {
-    // SAFETY: LD1 and ST1 access exactly the specified lanes. All vector
-    // temporaries are declared clobbered. Conversion may set FPSR flags.
-    unsafe {
-        core::arch::asm!(
-            "ld1 {{v0.4s, v1.4s}}, [{src}]",
-            "fcvtn v2.4h, v0.4s",
-            "fcvtn2 v2.8h, v1.4s",
-            "st1 {{v2.8h}}, [{dst}]",
-            src = in(reg) src,
-            dst = in(reg) dst,
-            out("v0") _,
-            out("v1") _,
-            out("v2") _,
-            options(nostack),
-        );
-    }
-}
+mod arm;

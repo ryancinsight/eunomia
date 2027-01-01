@@ -24,6 +24,14 @@ fn every_encoding_and_signed_rounding_boundary() {
     let src: Vec<_> = (0..=u16::MAX).map(F16).collect();
     let mut dst = vec![0.0; src.len()];
     F16::widen_slice(&src, &mut dst);
+    // Exercise the short converters separately, including signaling NaNs.
+    for (input, expected) in src.chunks_exact(8).zip(dst.chunks_exact(8)) {
+        let mut small = [0.0; 8];
+        F16::widen_slice(input, &mut small);
+        for (a, b) in small.iter().zip(expected) {
+            assert_eq!(a.to_bits(), b.to_bits());
+        }
+    }
     for (x, y) in src.iter().zip(&dst) {
         assert_eq!(y.to_bits(), wide(x.0), "half={:04x}", x.0);
     }
@@ -52,6 +60,13 @@ fn every_encoding_and_signed_rounding_boundary() {
     }
     let mut out = vec![F16(0); inputs.len()];
     F16::narrow_slice(&inputs, &mut out);
+    for (input, expected) in inputs.chunks_exact(8).zip(out.chunks_exact(8)) {
+        let mut small = [F16(0); 8];
+        F16::narrow_slice(input, &mut small);
+        for (a, b) in small.iter().zip(expected) {
+            assert_eq!(a.0, b.0);
+        }
+    }
     for (x, y) in inputs.iter().zip(out) {
         assert_eq!(y.0, half(x.to_bits()), "single={:08x}", x.to_bits());
     }
@@ -131,6 +146,8 @@ mod arm {
             0x3f80_1000,
         ]
         .map(f32::from_bits);
+        let h: [F16; 35] = core::array::from_fn(|i| h[i % h.len()]);
+        let f: [f32; 35] = core::array::from_fn(|i| f[i % f.len()]);
         let expected_w = h.map(|v| wide(v.0));
         let expected_n = f.map(|v| half(v.to_bits()));
         for mode in [
@@ -145,24 +162,26 @@ mod arm {
             1,
             2,
         ] {
-            let mut w = [0.; 9];
-            let mut n = [F16(0); 9];
-            let restore = Restore(read());
-            // SAFETY: no trap enables. Only bit transport and the functions
-            // under test run before restoration. Unsupported bits read as zero.
-            unsafe {
-                asm!("msr fpcr, {}", "msr fpsr, {}", in(reg) mode, in(reg) 0x0800_0002u64, options(nostack));
+            for len in [4, 7, 8, 9, 12, 16, 31, 35] {
+                let mut w = [0.; 35];
+                let mut n = [F16(0); 35];
+                let restore = Restore(read());
+                // SAFETY: no trap enables. Only bit transport and the functions
+                // under test run before restoration. Unsupported bits read as zero.
+                unsafe {
+                    asm!("msr fpcr, {}", "msr fpsr, {}", in(reg) mode, in(reg) 0x0800_0002u64, options(nostack));
+                }
+                let before = read();
+                F16::widen_slice(&h[..len], &mut w);
+                let after_w = read();
+                F16::narrow_slice(&f[..len], &mut n);
+                let after_n = read();
+                drop(restore);
+                assert_eq!(before, after_w);
+                assert_eq!(before, after_n);
+                assert_eq!(w.map(f32::to_bits)[..len], expected_w[..len], "{before:?}");
+                assert_eq!(n.map(|v| v.0)[..len], expected_n[..len], "{before:?}");
             }
-            let before = read();
-            F16::widen_slice(&h, &mut w);
-            let after_w = read();
-            F16::narrow_slice(&f, &mut n);
-            let after_n = read();
-            drop(restore);
-            assert_eq!(before, after_w);
-            assert_eq!(before, after_n);
-            assert_eq!(w.map(f32::to_bits), expected_w, "{before:?}");
-            assert_eq!(n.map(|v| v.0), expected_n, "{before:?}");
         }
     }
 }
