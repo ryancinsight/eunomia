@@ -268,19 +268,27 @@ fn exact_short(
     [b, d]: [DoubleWord; 2],
     e: DoubleWord,
 ) -> Option<DoubleWord> {
+    if ![a, b, c, d, e].iter().all(|x| x.lo == 0.0) {
+        return None;
+    }
+    promoted(a.hi, b.hi, c.hi, d.hi, e.hi)
+}
+
+#[inline]
+fn promoted(a: f64, b: f64, c: f64, d: f64, e: f64) -> Option<DoubleWord> {
     use crate::ops::eft::{two_prod, two_sum};
     const MIN: f64 = f64::from_bits((1023 - 450) << 52);
     const MAX: f64 = f64::from_bits((1023 + 450) << 52);
     if ![a, b, c, d, e]
         .iter()
-        .all(|x| x.lo == 0.0 && (x.hi == 0.0 || (MIN..=MAX).contains(&x.hi.abs())))
+        .all(|x| *x == 0.0 || (MIN..=MAX).contains(&x.abs()))
     {
         return None;
     }
-    let (p, r) = two_prod(a.hi, b.hi);
-    let (q, s) = two_prod(c.hi, d.hi);
+    let (p, r) = two_prod(a, b);
+    let (q, s) = two_prod(c, d);
     let (h, t) = two_sum(p, q);
-    let (head, u) = two_sum(h, e.hi);
+    let (head, u) = two_sum(h, e);
     let (v, x) = two_sum(r, s);
     let (w, y) = two_sum(t, u);
     let (tail, z) = two_sum(v, w);
@@ -289,6 +297,80 @@ fn exact_short(
     }
     let (hi, lo) = two_sum(head, tail);
     (hi != 0.0).then(|| DoubleWord::from_raw(hi, if lo == 0.0 { 0.0 } else { lo }))
+}
+
+/// Exact reductions for opposite products and common-weight interpolation.
+/// Sign-sensitive exact zeros and special operands go to the accumulator.
+#[inline]
+fn reduce_pair(
+    [a, c]: [DoubleWord; 2],
+    [b, d]: [DoubleWord; 2],
+    e: DoubleWord,
+) -> Option<DoubleWord> {
+    if a.hi == -c.hi && b.hi == d.hi {
+        // Opposite finite products cancel even outside binary64 range.
+        if a.lo == -c.lo
+            && b.lo == d.lo
+            && a.is_finite()
+            && b.is_finite()
+            && e.is_finite()
+            && e.hi != -e.lo
+        {
+            let pair = DoubleWord::from_sum(e.hi, e.lo);
+            return Some(if !pair.hi.is_finite() || pair.lo == 0.0 {
+                DoubleWord::from_f64(pair.hi)
+            } else {
+                pair
+            });
+        }
+        // (h+x)(k+y) - (h-x)(k-y) = 2hy + 2xk.
+        // Doubling finite tails is exact unless it overflows, which
+        // the bounded product certificate rejects.
+        if a.lo == c.lo && b.lo == -d.lo && e.lo == 0.0 {
+            return promoted(a.hi, 2.0 * b.lo, 2.0 * a.lo, b.hi, e.hi);
+        }
+    }
+    if b == d && b.lo == 0.0 && a.lo == 0.0 && c.lo == 0.0 && e.lo == 0.0 {
+        return tiny_weighted(a.hi, c.hi, b.hi, e.hi);
+    }
+    None
+}
+
+/// For inputs up to the first normal binade, bits are integer ticks
+/// of 2^-1074. A shared weight in [2^-16, 1) has at most 68 fractional
+/// bits, so the exact numerator fits in 124 signed bits. Only return
+/// a result when one binary64 word suffices, including the zero sign.
+#[inline]
+fn tiny_weighted(a: f64, c: f64, w: f64, e: f64) -> Option<DoubleWord> {
+    const LIMIT: u64 = 1 << 53;
+    if !(1.0 / 65536.0..1.0).contains(&w) || [a, c, e].iter().any(|x| x.abs().to_bits() >= LIMIT) {
+        return None;
+    }
+    let ticks = |x: f64| {
+        let n = i128::from(x.abs().to_bits());
+        if x.is_sign_negative() {
+            -n
+        } else {
+            n
+        }
+    };
+    let bits = w.to_bits();
+    let shift = 1075 - (bits >> 52);
+    let sig = i128::from((bits & ((1 << 52) - 1)) | (1 << 52));
+    let total = (ticks(a) + ticks(c)) * sig + (ticks(e) << shift);
+    if total == 0 {
+        return None;
+    }
+    let n = total.unsigned_abs();
+    let q = n >> shift;
+    let half = 1_u128 << (shift - 1);
+    let rem = n & ((half << 1) - 1);
+    let rounded = q + u128::from(rem > half || (rem == half && q & 1 != 0));
+    if rounded >= u128::from(LIMIT) {
+        return None;
+    }
+    let sign = u64::from(total < 0) << 63;
+    Some(DoubleWord::from_f64(f64::from_bits(sign | rounded as u64)))
 }
 
 impl ComplexComponent for DoubleWord {
@@ -300,6 +382,9 @@ impl ComplexComponent for DoubleWord {
     ) -> Self {
         let second = if SUBTRACT { -left[1] } else { left[1] };
         if let Some(pair) = exact_short([left[0], second], right, addend) {
+            return pair;
+        }
+        if let Some(pair) = reduce_pair([left[0], second], right, addend) {
             return pair;
         }
         crate::ops::double_word_total(

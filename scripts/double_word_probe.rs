@@ -37,7 +37,19 @@ fn main() {
         ("promoted", [d(3.125), d(1.25)], [d(0.25); 2], d(1.25)),
         ("nonzero_lo", mixed, mixed, d(1.25)),
         ("subnormal", [t(3), t(1)], [h, h], t(1)),
-        ("wide_spill", [d(f64::MAX); 2], [d(2.); 2], t(1)),
+        ("opposite", [d(f64::MAX); 2], [d(2.); 2], t(1)),
+        (
+            "wide_spill",
+            [d(f64::MAX), d(f64::MAX / 2.)],
+            [d(2.), d(4.)],
+            t(1),
+        ),
+        (
+            "general_pair",
+            mixed,
+            [D::from_raw(1.5, -u), D::from_raw(1.25, u)],
+            d(0.625),
+        ),
     ] {
         let mut runs = [0u128; 11];
         let mut alloc = 0;

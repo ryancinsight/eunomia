@@ -183,3 +183,38 @@ fn logical_zeros_and_nonfinite_operands() {
     assert!(D::from_raw(1., f64::NAN).scalar_fmadd(o, z).is_nan());
     assert!(D::from_raw(1., -1.).scalar_fmadd(inf, o).is_nan());
 }
+
+#[test]
+fn common_weights_and_opposite_products_match_the_integer_oracle() {
+    let mut rng = Random::new(0x0407_0001);
+    for i in 0..2048 {
+        let mut tick = || {
+            let sign = rng.next() & (1 << 63);
+            D::from_f64(f64::from_bits(sign | (1 + rng.below((1 << 53) - 1))))
+        };
+        let (a, c, e) = (tick(), tick(), tick());
+        let w = D::from_f64(match i % 5 {
+            0 => 0.5,
+            1 => 0.25,
+            2 => 2f64.powi(-16),
+            3 => 1f64.next_down(),
+            _ => f64::from_bits((1021 << 52) | rng.below(1 << 52)),
+        });
+        check([a, c], [w, w], e);
+        let (x, y) = (finite_small(&mut rng), finite_small(&mut rng));
+        let (h, k) = (1.0 + f64::from(i), 2.0 - f64::from(i));
+        check(
+            [D::from_raw(h, x), D::from_raw(h, -x)],
+            [D::from_raw(k, y), D::from_raw(k, -y)],
+            D::from_f64(h),
+        );
+    }
+    let m = D::from_f64(f64::MAX);
+    for e in [
+        D::from_raw(1., -0.75),
+        D::from_raw(f64::MAX, f64::MAX),
+        D::from_raw(-1., 1.),
+    ] {
+        check([m, m], [m, m], e);
+    }
+}
