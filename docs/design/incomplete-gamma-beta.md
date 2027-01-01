@@ -436,7 +436,13 @@ for a parameter beyond about `1e19`, whose `ln B` cancels to the exponent.
 (`1 - P` lost it below `a`). Inverse roots come from bisection in `ln v` at
 25 digits and Newton steps at 80, and from `1e24` on from the normal
 quantile with its first Cornish-Fisher term (for skewed pairs too: the next
-terms are a relative `min(a, b)^-3/2` of the root). The fixtures cover `a` from 1e-3 to 3e8 for the gamma
+terms are a relative `min(a, b)^-3/2` of the root). For beta with `a = 1`,
+the generator inverts `1 - (1 - x)^b` directly at 400 digits. When `b = 2`
+and `t = 2^-1074`, the `t^2/8` term puts the root just above `t/2`.
+Rounding subnormal values directly in units of `2^-1074` preserves which
+side of a midpoint they lie on.
+
+The fixtures cover `a` from 1e-3 to 3e8 for the gamma
 function and `a, b` from 1e-300 to `f64::MAX` for the beta function, centre,
 transition and tails to about 1e-300: fixed grids, both sides of each method
 switch, the `apser` closed forms with `a` from `1e-20` to `2.2e-16` (and
@@ -464,10 +470,10 @@ and the expansions take `x` as their `x`; `a` from `1e-20` to `1e-3` against
 `b` from `1e-2` to `1e300`, where the complement is computed directly from
 the exchanged pair, with the subnormal argument as the expansions' `y`; and
 `a` from 0.9 to 1.3 against `b` from `1e-3` to `1e5`, whose lower tails are
-subnormal themselves or below the subnormal range; and 43 beta inverse
+subnormal themselves or below the subnormal range; and 44 beta inverse
 targets with subnormal roots, the three reproducers among them): 1361
 gamma rows, 2669 beta rows and 458 at subnormal `x`, 375 `ln_beta` pairs,
-299 gamma and 647 beta inverse targets (144 and 237 of them random, 24
+299 gamma and 648 beta inverse targets (144 and 237 of them random, 24
 gamma and 60 beta from distributions as narrow as their roots' spacing,
 where the tests require the correctly rounded root). Two runs of the
 generator write identical files.

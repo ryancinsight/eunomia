@@ -70,7 +70,7 @@ fn gamma_inverses_match_mpmath_roots() {
 
 #[test]
 fn beta_inverses_match_mpmath_roots() {
-    // Measured: 3.91 and 2.46 conditioned ulps; 1.50 for the 43 subnormal
+    // Measured: 3.91 and 2.46 conditioned ulps; 1.50 for the 44 subnormal
     // roots, in units of the least subnormal over the conditioning.
     let mut worst = Worst::new(
         "ibeta_inv/ibetac_inv",

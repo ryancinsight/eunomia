@@ -434,10 +434,20 @@ def check_closed_form(a, b, x, upper):
         assert abs(upper / exact - 1) < mp.mpf(10) ** -(DIGITS + 5), (a, b, x)
 
 
+def binary64(value):
+    """Round once to binary64, including the fixed spacing below 2^-1022."""
+    if 0 < abs(value) < sys.float_info.min:
+        # float(mpf) can round to 53 significant bits before rounding again
+        # to the subnormal grid. Round in units of 2^-1074 instead.
+        units = mp.nint(mp.ldexp(value, 1074))
+        return math.ldexp(float(units), -1074)
+    return float(value)
+
+
 def split(value):
     """A 50-digit value as binary64 (hi, lo) with value ~ hi + lo."""
-    hi = float(value)
-    return hi, float(value - mp.mpf(hi))
+    hi = binary64(value)
+    return hi, binary64(mp.fsub(value, hi, exact=True))
 
 
 def gamma_points():
@@ -997,6 +1007,7 @@ def beta_inverse_points():
             for t in [1e-300, 1e-50, 1e-8, 0.05, 0.5]:
                 for upper in [False, True]:
                     rows.append((a, b, t, upper))
+    rows.append((1.0, 2.0, math.ulp(0.0), False))
     rows.append((0.142063, 1.29872, 0.292778, True))
     rng = random.Random(0x5EED_1B7D)
     for k in range(120):
@@ -1068,6 +1079,12 @@ def beta_inverse_reference(a, b, t, upper):
         return narrow_beta_root(a, b, t, upper)
     a_m, b_m = mp.mpf(a), mp.mpf(b)
     target = mp.mpf(t)
+    if a == 1.0:
+        # I_x(1, b) = 1 - (1 - x)^b. At t = 2^-1074 and b = 2 the
+        # t^2/8 term decides which side of the midpoint the root is on.
+        with mp.workdps(400):
+            log_upper = mp.log(target) if upper else mp.log1p(-target)
+            return -mp.expm1(log_upper / b_m)
     with mp.workdps(mp.mp.dps + extra_digits(a, b)):
         log_beta = mp.loggamma(a_m) + mp.loggamma(b_m) - mp.loggamma(a_m + b_m)
 
