@@ -192,10 +192,10 @@ impl F16 {
         self.encoded_is_nan()
     }
 
-    /// Widen a slice of `F16` into `f32` — F16C-accelerated on x86-64, scalar
-    /// elsewhere. Finite values and infinities are bit-exact; hardware may
-    /// quiet signaling NaNs while preserving their NaN value class. Writes
-    /// `min(src.len(), dst.len())` elements.
+    /// Widen the first `min(src.len(), dst.len())` lanes without allocation.
+    /// NaNs retain their sign and payload and are quieted. Uses F16C on
+    /// supported x86-64 CPUs or NEON on enabled `AArch64` targets with default
+    /// FP controls. The `AArch64` path preserves FPCR and FPSR.
     #[inline]
     pub fn widen_slice(src: &[Self], dst: &mut [f32]) {
         // `F16` is `#[repr(transparent)]` over `u16`, so the reinterpret is a
@@ -204,7 +204,9 @@ impl F16 {
     }
 
     /// Narrow a slice of `f32` into `F16`, rounding to nearest with ties to even
-    /// — F16C-accelerated on x86-64. Writes `min(src.len(), dst.len())` elements.
+    /// without allocation. Writes `min(src.len(), dst.len())` elements. NaNs
+    /// keep their sign and high payload bits and are quieted. Dispatch and
+    /// `AArch64` environment handling match [`Self::widen_slice`].
     #[inline]
     pub fn narrow_slice(src: &[f32], dst: &mut [Self]) {
         crate::convert::narrow_f16(src, crate::layout::cast_slice_mut::<Self, u16>(dst));
