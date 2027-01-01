@@ -2,14 +2,15 @@
 //! companion to the scalar [`widen`](super::widen)/[`narrow`](super::narrow)
 //! kernel.
 //!
-//! `binary16` uses F16C on x86-64 (one `vcvtph2ps`/`vcvtps2ph` per eight lanes),
+//! `binary16` uses F16C on x86-64 (one `vcvtph2ps`/`vcvtps2ph` per eight lanes)
+//! and baseline ARMv8-A NEON (`fcvtl`/`fcvtl2`, `fcvtn`/`fcvtn2`) on `AArch64`,
 //! falling back to the scalar kernel elsewhere. `bfloat16` is the high 16 bits
 //! of an `f32`: its widen is a shift the plain loop already autovectorizes
 //! (eight lanes of unpack-with-zero), while its narrow is a round-and-truncate
-//! whose loop autovectorizes only four-wide at the SSE2 baseline, so it gets
-//! an AVX2 dispatch (eight lanes) with the scalar loop as fallback. Every
-//! path rounds `f32`→reduced to nearest, ties to even, and is verified
-//! bit-for-bit against the kernel and the `half` reference.
+//! whose loop already autovectorizes on `AArch64` and only four-wide at the SSE2
+//! baseline on x86-64, so it gets an AVX2 dispatch (eight lanes) with the
+//! scalar loop as fallback. Every path rounds `f32`→reduced to nearest, ties to
+//! even, and is verified bit-for-bit against the kernel and the `half` reference.
 
 use super::{narrow, widen};
 
@@ -33,9 +34,20 @@ pub(crate) fn widen_f16(src: &[u16], dst: &mut [f32]) {
             return;
         }
     }
-    let n = src.len().min(dst.len());
-    for i in 0..n {
-        dst[i] = f32::from_bits(widen::<5, 10>(u32::from(src[i])));
+    #[cfg(target_arch = "aarch64")]
+    {
+        // SAFETY: NEON (`fcvtl`/`fcvtl2`) is baseline on aarch64; the kernel
+        // bounds its reads/writes to the shorter of the two slices.
+        unsafe {
+            widen_f16_aarch64(src, dst);
+        }
+    }
+    #[cfg(not(target_arch = "aarch64"))]
+    {
+        let n = src.len().min(dst.len());
+        for i in 0..n {
+            dst[i] = f32::from_bits(widen::<5, 10>(u32::from(src[i])));
+        }
     }
 }
 
@@ -59,9 +71,20 @@ pub(crate) fn narrow_f16(src: &[f32], dst: &mut [u16]) {
             return;
         }
     }
-    let n = src.len().min(dst.len());
-    for i in 0..n {
-        dst[i] = narrow::<5, 10>(src[i].to_bits()) as u16;
+    #[cfg(target_arch = "aarch64")]
+    {
+        // SAFETY: NEON (`fcvtn`/`fcvtn2`) is baseline on aarch64; the kernel
+        // bounds its reads/writes to the shorter of the two slices.
+        unsafe {
+            narrow_f16_aarch64(src, dst);
+        }
+    }
+    #[cfg(not(target_arch = "aarch64"))]
+    {
+        let n = src.len().min(dst.len());
+        for i in 0..n {
+            dst[i] = narrow::<5, 10>(src[i].to_bits()) as u16;
+        }
     }
 }
 
@@ -264,6 +287,68 @@ unsafe fn narrow_bf16_x86(src: &[f32], dst: &mut [u16]) {
     }
     while i < n {
         dst[i] = round_f32_to_bf16(src[i].to_bits());
+        i += 1;
+    }
+}
+
+/// # Safety
+/// Must run on `aarch64`, where baseline `AdvSIMD` provides `fcvtl`/`fcvtl2`.
+/// Reads and writes stay within the shorter of the two slices.
+#[cfg(target_arch = "aarch64")]
+unsafe fn widen_f16_aarch64(src: &[u16], dst: &mut [f32]) {
+    let n = src.len().min(dst.len());
+    let mut i = 0;
+    while i + 8 <= n {
+        // SAFETY: the loop guard keeps eight lanes inside both slices.
+        unsafe {
+            core::arch::asm!(
+                "ld1 {{v0.8h}}, [{src}]",
+                "fcvtl v1.4s, v0.4h",
+                "fcvtl2 v2.4s, v0.8h",
+                "st1 {{v1.4s, v2.4s}}, [{dst}]",
+                src = in(reg) src.as_ptr().add(i),
+                dst = in(reg) dst.as_mut_ptr().add(i),
+                out("v0") _,
+                out("v1") _,
+                out("v2") _,
+                options(nostack),
+            );
+        }
+        i += 8;
+    }
+    while i < n {
+        dst[i] = f32::from_bits(widen::<5, 10>(u32::from(src[i])));
+        i += 1;
+    }
+}
+
+/// # Safety
+/// Must run on `aarch64`, where baseline `AdvSIMD` provides `fcvtn`/`fcvtn2`.
+/// Reads and writes stay within the shorter of the two slices.
+#[cfg(target_arch = "aarch64")]
+unsafe fn narrow_f16_aarch64(src: &[f32], dst: &mut [u16]) {
+    let n = src.len().min(dst.len());
+    let mut i = 0;
+    while i + 8 <= n {
+        // SAFETY: the loop guard keeps eight lanes inside both slices.
+        unsafe {
+            core::arch::asm!(
+                "ld1 {{v0.4s, v1.4s}}, [{src}]",
+                "fcvtn v2.4h, v0.4s",
+                "fcvtn2 v2.8h, v1.4s",
+                "st1 {{v2.8h}}, [{dst}]",
+                src = in(reg) src.as_ptr().add(i),
+                dst = in(reg) dst.as_mut_ptr().add(i),
+                out("v0") _,
+                out("v1") _,
+                out("v2") _,
+                options(nostack),
+            );
+        }
+        i += 8;
+    }
+    while i < n {
+        dst[i] = narrow::<5, 10>(src[i].to_bits()) as u16;
         i += 1;
     }
 }
