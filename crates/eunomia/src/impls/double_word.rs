@@ -256,6 +256,41 @@ impl RelativeEq for DoubleWord {
 
 impl Sealed for DoubleWord {}
 
+/// Certify an exactly representable two-word result for promoted inputs.
+/// Nonzero factors in [2^-450, 2^450] have products on the 2^-1004
+/// lattice and below 2^901. Even Dekker's split intermediates are safe.
+/// Require each correction addition to be exact. Then the last `TwoSum`
+/// rounds the exact total and supplies its exact residual. A zero head
+/// delegates logical signed-zero handling to the accumulator.
+#[inline]
+fn exact_short(
+    [a, c]: [DoubleWord; 2],
+    [b, d]: [DoubleWord; 2],
+    e: DoubleWord,
+) -> Option<DoubleWord> {
+    use crate::ops::eft::{two_prod, two_sum};
+    const MIN: f64 = f64::from_bits((1023 - 450) << 52);
+    const MAX: f64 = f64::from_bits((1023 + 450) << 52);
+    if ![a, b, c, d, e]
+        .iter()
+        .all(|x| x.lo == 0.0 && (x.hi == 0.0 || (MIN..=MAX).contains(&x.hi.abs())))
+    {
+        return None;
+    }
+    let (p, r) = two_prod(a.hi, b.hi);
+    let (q, s) = two_prod(c.hi, d.hi);
+    let (h, t) = two_sum(p, q);
+    let (head, u) = two_sum(h, e.hi);
+    let (v, x) = two_sum(r, s);
+    let (w, y) = two_sum(t, u);
+    let (tail, z) = two_sum(v, w);
+    if x != 0.0 || y != 0.0 || z != 0.0 {
+        return None;
+    }
+    let (hi, lo) = two_sum(head, tail);
+    (hi != 0.0).then(|| DoubleWord::from_raw(hi, if lo == 0.0 { 0.0 } else { lo }))
+}
+
 impl ComplexComponent for DoubleWord {
     #[inline]
     fn component_fmadd<const SUBTRACT: bool>(
@@ -263,31 +298,24 @@ impl ComplexComponent for DoubleWord {
         right: [Self; 2],
         addend: Self,
     ) -> Self {
-        let p0 = left[0] * right[0];
-        let p1 = left[1] * right[1];
-        if SUBTRACT {
-            (p0 - p1) + addend
-        } else {
-            (p0 + p1) + addend
+        let second = if SUBTRACT { -left[1] } else { left[1] };
+        if let Some(pair) = exact_short([left[0], second], right, addend) {
+            return pair;
         }
+        crate::ops::double_word_total(
+            &[left[0], second, addend],
+            Some(&[right[0], right[1], Self::ONE]),
+        )
     }
 
     #[inline]
     fn component_dot(left: &[Self], right: &[Self]) -> Self {
-        let mut acc = Self::from_raw(0.0, 0.0);
-        for (&a, &b) in left.iter().zip(right.iter()) {
-            acc += a * b;
-        }
-        acc
+        crate::ops::double_word_total(left, Some(right))
     }
 
     #[inline]
     fn component_sum(values: &[Self]) -> Self {
-        let mut acc = Self::from_raw(0.0, 0.0);
-        for &v in values {
-            acc += v;
-        }
-        acc
+        crate::ops::double_word_total(values, None)
     }
 
     #[inline]
@@ -314,7 +342,8 @@ impl NumericElement for DoubleWord {
 
     #[inline]
     fn scalar_fmadd(self, b: Self, c: Self) -> Self {
-        self * b + c
+        // A negative zero padding term preserves an all-negative zero sum.
+        Self::component_fmadd::<false>([self, Self::from_f64(-0.0)], [b, Self::ONE], c)
     }
 
     #[inline]

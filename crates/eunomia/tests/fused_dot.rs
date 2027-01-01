@@ -865,3 +865,6 @@ impl Random {
         sign * (1.0 + fraction) * 2.0_f64.powi(exponent)
     }
 }
+
+#[path = "fused_dot/double_word.rs"]
+mod double_word;
