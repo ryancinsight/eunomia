@@ -218,3 +218,27 @@ fn common_weights_and_opposite_products_match_the_integer_oracle() {
         check([m, m], [m, m], e);
     }
 }
+
+#[test]
+fn rescaled_cancellation_and_exact_groups() {
+    let u = 2f64.powi(-54);
+    let t = D::from_f64(f64::from_bits(1));
+    for h in [f64::MAX, f64::MAX.next_down(), 1., 2f64.powi(-600)] {
+        for k in [h / 2., (h / 2.).next_down()] {
+            check(
+                [D::from_f64(h), D::from_f64(k)],
+                [D::from_f64(2.), D::from_f64(4.)],
+                t,
+            );
+        }
+    }
+    for x in [u, u.next_up(), u.next_down(), -u] {
+        for y in [u, -u, 0.] {
+            check(
+                [D::from_raw(1., x), D::from_raw(1., -y)],
+                [D::from_raw(1.5, -u), D::from_raw(1.25, u)],
+                D::from_f64(0.625),
+            );
+        }
+    }
+}

@@ -39,7 +39,7 @@ fn main() {
         ("subnormal", [t(3), t(1)], [h, h], t(1)),
         ("opposite", [d(f64::MAX); 2], [d(2.); 2], t(1)),
         (
-            "wide_spill",
+            "rescaled_opposite",
             [d(f64::MAX), d(f64::MAX / 2.)],
             [d(2.), d(4.)],
             t(1),
@@ -49,6 +49,18 @@ fn main() {
             mixed,
             [D::from_raw(1.5, -u), D::from_raw(1.25, u)],
             d(0.625),
+        ),
+        (
+            "wide_spill",
+            [d(f64::MAX), d(f64::MAX.next_down())],
+            [d(2.); 2],
+            t(1),
+        ),
+        (
+            "dense",
+            [D::from_raw(1.125, u.next_up()), D::from_raw(1.75, -u)],
+            [D::from_raw(1.375, -u), D::from_raw(1.5, u.next_down())],
+            d(0.375),
         ),
     ] {
         let mut runs = [0u128; 11];
