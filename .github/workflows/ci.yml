@@ -199,6 +199,22 @@ jobs:
       - name: Run the tests on aarch64
         run: cargo test --locked -p eunomia --features rkyv,serde
 
+  double-word:
+    name: DoubleWord release arithmetic and allocations
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - name: Verify optimized dyadic rounding and compare with the registry
+        run: |
+          cargo test --locked --release -p eunomia --test fused_dot double_word
+          bash scripts/qualify_double_word.sh
+
   numpy:
     name: NumPy feature contract
     runs-on: ubuntu-latest

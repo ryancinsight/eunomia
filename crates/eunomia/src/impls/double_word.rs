@@ -256,6 +256,8 @@ impl RelativeEq for DoubleWord {
 
 impl Sealed for DoubleWord {}
 
+mod short;
+
 impl ComplexComponent for DoubleWord {
     #[inline]
     fn component_fmadd<const SUBTRACT: bool>(
@@ -263,31 +265,27 @@ impl ComplexComponent for DoubleWord {
         right: [Self; 2],
         addend: Self,
     ) -> Self {
-        let p0 = left[0] * right[0];
-        let p1 = left[1] * right[1];
-        if SUBTRACT {
-            (p0 - p1) + addend
-        } else {
-            (p0 + p1) + addend
+        let second = if SUBTRACT { -left[1] } else { left[1] };
+        if let Some(pair) = short::exact_short([left[0], second], right, addend) {
+            return pair;
         }
+        if let Some(pair) = short::reduce_pair([left[0], second], right, addend) {
+            return pair;
+        }
+        crate::ops::double_word_total(
+            &[left[0], second, addend],
+            Some(&[right[0], right[1], Self::ONE]),
+        )
     }
 
     #[inline]
     fn component_dot(left: &[Self], right: &[Self]) -> Self {
-        let mut acc = Self::from_raw(0.0, 0.0);
-        for (&a, &b) in left.iter().zip(right.iter()) {
-            acc += a * b;
-        }
-        acc
+        crate::ops::double_word_total(left, Some(right))
     }
 
     #[inline]
     fn component_sum(values: &[Self]) -> Self {
-        let mut acc = Self::from_raw(0.0, 0.0);
-        for &v in values {
-            acc += v;
-        }
-        acc
+        crate::ops::double_word_total(values, None)
     }
 
     #[inline]
@@ -314,7 +312,8 @@ impl NumericElement for DoubleWord {
 
     #[inline]
     fn scalar_fmadd(self, b: Self, c: Self) -> Self {
-        self * b + c
+        // A negative zero padding term preserves an all-negative zero sum.
+        Self::component_fmadd::<false>([self, Self::from_f64(-0.0)], [b, Self::ONE], c)
     }
 
     #[inline]

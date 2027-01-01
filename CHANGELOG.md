@@ -4,6 +4,14 @@ All notable changes to Eunomia are documented here.
 
 ## [Unreleased]
 
+## [0.14.8] - 2027-01-01
+
+### Fixed
+
+- [patch] Round DoubleWord fused product sums, differences, scalar FMAs, dots
+  and sums from the exact total, including cancellation across the subnormal
+  boundary (#407, leto#684).
+
 ## [0.14.7] - 2026-12-31
 
 ### Performance

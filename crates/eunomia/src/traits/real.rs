@@ -51,6 +51,12 @@ pub trait RealElement: NumericElement + private::ComplexComponent {
     /// share their native format's result bit for bit. Integer formats use their
     /// wrapping multiply-add.
     ///
+    /// For [`DoubleWord`](crate::DoubleWord) the target is a pair, not a
+    /// fixed-width significand. For exact total `s`, the leading word is
+    /// `RN64(s)` and the correction is `RN64(s − hi)`, both nearest-even.
+    /// A zero correction is +0. A zero or nonfinite head has no correction.
+    /// This convention also applies to fused sums, dots and scalar FMAs.
+    ///
     /// This is the kernel behind the correctly rounded complex product. It is
     /// the provider-owned route for two-term weighted sums such as a type-7
     /// quantile interpolation `l·c + u·r`, where rounding either product or
@@ -128,7 +134,7 @@ pub trait RealElement: NumericElement + private::ComplexComponent {
     /// cancellation, a result very near a rounding midpoint, non-finite
     /// inputs, or products and totals outside the kernel's range. Every other
     /// floating format uses the long accumulator. The accumulator is a fixed
-    /// array on the stack (1080 bytes for `f64`), so nothing allocates, and
+    /// array on the stack (two banks of 1080 bytes for full-width `f64`), so nothing allocates, and
     /// the cost is linear in the length.
     ///
     /// # Panics

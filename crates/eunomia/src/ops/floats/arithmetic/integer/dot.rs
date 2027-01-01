@@ -62,6 +62,9 @@
 //! zero (the IEEE 754 sum of signed zeros); every other exact cancellation is
 //! `+0`. A nonzero total that rounds to zero keeps its sign.
 
+mod double_word;
+pub(crate) use double_word::double_word_total;
+
 use crate::convert::SpecialValues;
 
 use super::format::{decode_wide, infinity_wide, nan_wide, round_pack_wide, Class, Significand};
