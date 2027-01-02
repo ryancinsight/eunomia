@@ -147,13 +147,51 @@ impl F16 {
     #[inline]
     #[must_use]
     pub fn to_f32(self) -> f32 {
-        f32::from_bits(widen::<5, 10>(self.0 as u32))
+        #[cfg(target_arch = "aarch64")]
+        {
+            let out: f32;
+            // SAFETY: baseline ARMv8-A provides scalar `fcvt s, h`; all
+            // registers are compiler-allocated and no memory or flags are touched.
+            unsafe {
+                core::arch::asm!(
+                    "fmov {tmp:s}, {in_bits:w}",
+                    "fcvt {tmp:s}, {tmp:h}",
+                    in_bits = in(reg) u32::from(self.0),
+                    tmp = out(vreg) out,
+                    options(pure, nomem, nostack, preserves_flags),
+                );
+            }
+            out
+        }
+        #[cfg(not(target_arch = "aarch64"))]
+        {
+            f32::from_bits(widen::<5, 10>(self.0 as u32))
+        }
     }
     /// Narrow from `f32`, rounding to nearest with ties to even.
     #[inline]
     #[must_use]
     pub fn from_f32(value: f32) -> Self {
-        Self(narrow::<5, 10>(value.to_bits()) as u16)
+        #[cfg(target_arch = "aarch64")]
+        {
+            let bits: u32;
+            // SAFETY: baseline ARMv8-A provides scalar `fcvt h, s` (round to
+            // nearest, ties to even under the ABI default `FPCR.RMode = RN`).
+            unsafe {
+                core::arch::asm!(
+                    "fcvt {val:h}, {val:s}",
+                    "fmov {out:w}, {val:s}",
+                    val = inout(vreg) value => _,
+                    out = out(reg) bits,
+                    options(pure, nomem, nostack, preserves_flags),
+                );
+            }
+            Self(bits as u16)
+        }
+        #[cfg(not(target_arch = "aarch64"))]
+        {
+            Self(narrow::<5, 10>(value.to_bits()) as u16)
+        }
     }
     /// Narrow from `f64`, rounding to nearest with ties to even.
     ///
