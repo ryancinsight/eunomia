@@ -199,6 +199,34 @@ jobs:
       - name: Run the tests on aarch64
         run: cargo test --locked -p eunomia --features rkyv,serde
 
+  binary16:
+    name: Binary16 release checks (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04-arm, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: aarch64-unknown-none-softfloat
+      - name: Verify native architecture, FP state, tails and portable build
+        run: |
+          set -euo pipefail
+          rustc -Vv
+          rustc -Vv | grep '^host: aarch64-'
+          rustc --print cfg | grep '^target_feature="neon"'
+          cargo build --locked --release -p eunomia --no-default-features --target aarch64-unknown-none-softfloat
+          cargo test --locked --release -p eunomia --test bulk_binary16 --test native_f16_storage
+          cargo test --locked --release -p eunomia --no-default-features --test bulk_binary16
+      - name: Verify allocations and compare with both registry baselines
+        run: bash scripts/qualify_binary16.sh
+
   double-word:
     name: DoubleWord release arithmetic and allocations
     runs-on: ubuntu-latest
